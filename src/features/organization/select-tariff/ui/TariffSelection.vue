@@ -268,6 +268,21 @@ async function retryAcceptedRead(): Promise<void> {
     if (run === epoch) busy.value = false
   }
 }
+function matchesAssignment(
+  assignment: Schema<'OrganizationTariff'>['assignment'] | undefined,
+  body: Schema<'SelectTariff'>,
+): boolean {
+  return (
+    assignment?.tariffId === body.tariffId &&
+    assignment.termsVersion === body.termsVersion &&
+    assignment.revision > body.expectedRevision
+  )
+}
+async function completeFromRead(run: number): Promise<void> {
+  command.value = null
+  rememberPending(null)
+  await complete(run)
+}
 async function reconcile(): Promise<void> {
   const pending = uncertain.value
   if (!pending || busy.value) return
@@ -280,11 +295,13 @@ async function reconcile(): Promise<void> {
     const result = await current.refetch()
     if (run !== epoch) return
     if (result.isError) throw result.error
-    const assignment = result.data?.assignment
-    confirmedCurrent.value =
-      assignment?.tariffId === pending.body.tariffId &&
-      assignment.termsVersion === pending.body.termsVersion &&
-      assignment.revision > pending.body.expectedRevision
+    confirmedCurrent.value = matchesAssignment(result.data?.assignment, pending.body)
+    // В мастере для перехода дальше достаточно актуального назначения.
+    // На сравнении из аккаунта совпадение не подтверждает исходную команду.
+    if (!props.workspace && confirmedCurrent.value) {
+      await completeFromRead(run)
+      return
+    }
     readChecked.value = true
   } catch (failure) {
     if (run === epoch) error.value = failure
@@ -294,9 +311,7 @@ async function reconcile(): Promise<void> {
 }
 function continueWithCurrent(): void {
   if (!uncertain.value || !confirmedCurrent.value || !canContinue.value || busy.value) return
-  command.value = null
-  rememberPending(null)
-  void complete(epoch)
+  void completeFromRead(epoch)
 }
 async function replay(): Promise<void> {
   const pending = uncertain.value
@@ -306,6 +321,15 @@ async function replay(): Promise<void> {
   busy.value = true
   error.value = null
   try {
+    if (!props.workspace) {
+      const result = await current.refetch()
+      if (run !== epoch) return
+      if (result.isError) throw result.error
+      if (matchesAssignment(result.data?.assignment, pending.body)) {
+        await completeFromRead(run)
+        return
+      }
+    }
     await selectOrganizationTariff(tenant, pending.body, pending.key)
     if (run !== epoch) return
     command.value = { ...pending, accepted: true }

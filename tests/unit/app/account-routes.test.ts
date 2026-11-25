@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   createMemoryHistory,
   createRouter,
+  isNavigationFailure,
+  NavigationFailureType,
   type RouteLocationNormalized,
   type RouteRecordRaw,
 } from 'vue-router'
@@ -64,10 +66,20 @@ describe('маршруты безопасности учётной записи'
 
   it('перенаправляет прежний маршрут на сеансовый аккаунт без права роли', async () => {
     const router = createRouter({ history: createMemoryHistory(), routes })
-    await router.push('/settings/account')
-    expect(router.currentRoute.value.fullPath).toBe('/account')
-    expect(router.currentRoute.value.meta.access).toBe('session')
-    expect(router.currentRoute.value.meta.permission).toBeUndefined()
+    const targets: RouteLocationNormalized[] = []
+    router.beforeEach((to) => {
+      targets.push(to)
+      return false
+    })
+    // До загрузки views guard получает уже разрешённый редирект.
+    const result = await router.push('/settings/account')
+    expect(isNavigationFailure(result, NavigationFailureType.aborted)).toBe(true)
+    expect(targets).toHaveLength(1)
+    const target = targets[0]!
+    expect(target.redirectedFrom?.fullPath).toBe('/settings/account')
+    expect(target.fullPath).toBe('/account')
+    expect(target.meta.access).toBe('session')
+    expect(target.meta.permission).toBeUndefined()
   })
 
   it('страницы ссылок не требуют сессии и не записывают путь возврата с токеном', () => {

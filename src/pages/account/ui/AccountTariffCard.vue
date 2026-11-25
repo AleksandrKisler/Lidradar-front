@@ -18,7 +18,7 @@ const freeAccess = computed(() => current.data.value?.freeAccess)
 const freeAccessCopy = computed(() => {
   const free = freeAccess.value
   if (!free || free.status === 'UNKNOWN') {
-    return assignment.value ? 'Дата окончания бесплатного периода пока недоступна.' : null
+    return 'Дата окончания бесплатного периода пока недоступна.'
   }
   if (free.status !== 'KNOWN') return null
   const date = parseInstant(free.endsAt)
@@ -132,26 +132,28 @@ const comparison = computed(() =>
           {{ assignment ? tariffLabel(assignment.tariffId) : 'Тариф не выбран' }}
         </p>
       </div>
-      <div v-if="freeAccess?.status === 'UNAVAILABLE'" class="grid gap-3">
-        <UiAlert privacy-page tone="danger" title="Не удалось загрузить дату окончания">
-          Попробуйте ещё раз.
-        </UiAlert>
-        <UiButton
-          class="account-button justify-self-end"
-          variant="secondary"
-          :loading="current.isFetching.value"
-          @click="current.refetch()"
-        >
-          Повторить
-        </UiButton>
+      <div class="grid gap-2">
+        <p v-if="!assignment && !session.can('organization.manage')" class="text-account-muted">
+          Тариф выбирает владелец компании.
+        </p>
+        <p v-else-if="!assignment && current.data.value?.required" class="text-account-muted">
+          Выберите тариф, чтобы продолжить настройку компании.
+        </p>
+        <template v-if="freeAccess?.status === 'UNAVAILABLE'">
+          <UiAlert privacy-page tone="danger" title="Не удалось загрузить дату окончания">
+            Попробуйте ещё раз.
+          </UiAlert>
+          <UiButton
+            class="account-button justify-self-end"
+            variant="secondary"
+            :loading="current.isFetching.value"
+            @click="current.refetch()"
+          >
+            Повторить
+          </UiButton>
+        </template>
+        <p v-else-if="freeAccessCopy" class="text-account-muted">{{ freeAccessCopy }}</p>
       </div>
-      <p v-else-if="freeAccessCopy" class="text-account-muted">{{ freeAccessCopy }}</p>
-      <p v-else-if="!assignment && !session.can('organization.manage')" class="text-account-muted">
-        Тариф выбирает владелец компании.
-      </p>
-      <p v-else-if="!assignment && current.data.value?.required" class="text-account-muted">
-        Выберите тариф, чтобы продолжить настройку компании.
-      </p>
     </div>
     <RouterLink
       v-if="showAction"

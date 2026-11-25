@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { components } from '../../src/shared/api/generated/schema'
 import { keepEventStreamOpen, mockOwner, TENANT_ID } from './fixtures/api'
 
 const USER_ID = '01990000-0000-7000-8000-000000000101'
@@ -15,12 +16,21 @@ const plans = ['START', 'GROWTH', 'PRO'].map((id) => ({
   sourceLimit: 2,
   seatLimit: 2,
 }))
+type Tariff = components['schemas']['OrganizationTariff']
 const knownPeriod = {
   status: 'KNOWN',
   endsAt: '2027-04-14T21:00:00Z',
   timeZone: 'Europe/Moscow',
   expired: false,
-}
+} satisfies Tariff['freeAccess']
+const startAssignment = {
+  tenantId: TENANT_ID,
+  tariffId: 'START',
+  termsVersion,
+  revision: 4,
+  selectedBy: USER_ID,
+  selectedAt: '2026-11-23T10:00:00Z',
+} satisfies Tariff['assignment']
 
 async function accountFixture(page: Page, role: 'OWNER' | 'MANAGER' | null = 'OWNER') {
   await page.route('**/api/v1/**', (route) => route.abort('blockedbyclient'))
@@ -41,21 +51,15 @@ async function accountFixture(page: Page, role: 'OWNER' | 'MANAGER' | null = 'OW
     },
   }
   const fixture = {
-    posts: [] as { tariffId: string; expectedRevision: number; termsVersion: string }[],
+    posts: [] as components['schemas']['SelectTariff'][],
     reads: [] as (string | undefined)[],
     failedReadAfterPost: false,
     denyRead: false,
     profileUnavailable: false,
     lostPost: false,
-    freeAccess: knownPeriod as Record<string, unknown> | undefined,
-    assignment: {
-      tenantId: TENANT_ID,
-      tariffId: 'START',
-      termsVersion,
-      revision: 4,
-      selectedBy: USER_ID,
-      selectedAt: '2026-11-23T10:00:00Z',
-    },
+    freeAccess: knownPeriod as Tariff['freeAccess'],
+    assignment: startAssignment as Tariff['assignment'],
+    required: false,
   }
   await page.route('**/api/v1/auth/me', (route) =>
     fixture.profileUnavailable
@@ -70,7 +74,7 @@ async function accountFixture(page: Page, role: 'OWNER' | 'MANAGER' | null = 'OW
       const body = route.request().postDataJSON() as (typeof fixture.posts)[number]
       fixture.posts.push(body)
       fixture.assignment = {
-        ...fixture.assignment,
+        ...startAssignment,
         tariffId: body.tariffId,
         termsVersion: body.termsVersion,
         revision: body.expectedRevision + 1,
@@ -84,7 +88,7 @@ async function accountFixture(page: Page, role: 'OWNER' | 'MANAGER' | null = 'OW
       return route.fulfill({ status: 503, json: { error: { code: 'INTERNAL_ERROR' } } })
     return route.fulfill({
       json: {
-        required: false,
+        required: fixture.required,
         assignment: fixture.assignment,
         locationUsed: 0,
         locationLimit: 1,
@@ -231,6 +235,53 @@ test('локальная ошибка срока сохраняет назнач
   await expect(page.getByRole('link', { name: 'Сменить тариф' })).toHaveCount(0)
   await expect(page.getByTestId('export-account-open')).toBeVisible()
   expect(fixture.reads.every((tenant) => tenant === TENANT_ID)).toBe(true)
+})
+
+const unavailableDate = 'Дата окончания бесплатного периода пока недоступна.'
+const unassignedPeriods = [
+  { name: 'UNKNOWN', freeAccess: { status: 'UNKNOWN' }, copy: unavailableDate },
+  { name: 'старый ответ', freeAccess: undefined, copy: unavailableDate },
+  {
+    name: 'KNOWN',
+    freeAccess: knownPeriod,
+    copy: 'Бесплатный период закончится 15 апреля 2027 в 00:00.',
+  },
+  { name: 'NONE', freeAccess: { status: 'NONE' }, copy: null },
+] satisfies { name: string; freeAccess: Tariff['freeAccess']; copy: string | null }[]
+
+for (const { name, freeAccess, copy } of unassignedPeriods) {
+  test(`срок до назначения тарифа · ${name}`, async ({ page }) => {
+    const fixture = await accountFixture(page)
+    fixture.assignment = null
+    fixture.required = true
+    fixture.freeAccess = freeAccess
+    await page.goto('/account')
+    await expect(page.getByText('Тариф не выбран', { exact: true })).toBeVisible()
+    await expect(
+      page.getByText('Выберите тариф, чтобы продолжить настройку компании.'),
+    ).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Выбрать тариф', exact: true })).toBeVisible()
+    if (copy) await expect(page.getByText(copy, { exact: true })).toBeVisible()
+    else await expect(page.getByText(/Бесплатный период|Дата окончания/)).toHaveCount(0)
+    expect(fixture.reads).toEqual([TENANT_ID])
+    expect(fixture.posts).toEqual([])
+  })
+}
+
+test('менеджер видит одновременно подсказку о выборе владельцем и неизвестный срок', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const fixture = await accountFixture(page, 'MANAGER')
+  fixture.assignment = null
+  fixture.freeAccess = { status: 'UNKNOWN' }
+  await page.goto('/account')
+  await expect(page.getByText('Тариф не выбран', { exact: true })).toBeVisible()
+  await expect(page.getByText('Тариф выбирает владелец компании.')).toBeVisible()
+  await expect(page.getByText(unavailableDate, { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Выбрать тариф', exact: true })).toHaveCount(0)
+  expect(fixture.reads).toEqual([TENANT_ID])
+  expect(fixture.posts).toEqual([])
 })
 
 test('отмена сравнения возвращает в аккаунт и сохраняет черновик шага мастера', async ({

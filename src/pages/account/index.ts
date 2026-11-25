@@ -1,1 +1,8 @@
 export { default as AccountPage } from './ui/AccountPage.vue'
+export { default as accountBackgroundDesktop } from './ui/assets/background-desktop.svg?no-inline'
+export { default as accountBackgroundDesktopPersonal } from './ui/assets/background-desktop-personal.svg?no-inline'
+export { default as accountBackgroundTablet } from './ui/assets/background-tablet.svg?no-inline'
+export { default as accountBackgroundTabletPersonal } from './ui/assets/background-tablet-personal.svg?no-inline'
+export { default as accountBackgroundMobile } from './ui/assets/background-mobile.svg?no-inline'
+export { default as accountBackgroundMobileManager } from './ui/assets/background-mobile-manager.svg?no-inline'
+export { default as accountBackgroundMobilePersonal } from './ui/assets/background-mobile-personal.svg?no-inline'

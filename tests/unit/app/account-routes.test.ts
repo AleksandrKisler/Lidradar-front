@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router'
+import {
+  createMemoryHistory,
+  createRouter,
+  type RouteLocationNormalized,
+  type RouteRecordRaw,
+} from 'vue-router'
+import {
+  accountAfterComparison,
+  accountComparisonLocation,
+  accountLocation,
+  accountOriginLocation,
+  hasAccountComparison,
+} from '@/shared/lib'
 import { resolveAccess } from '@/app/router/guards'
 import { routes } from '@/app/router/routes'
 
@@ -50,10 +62,12 @@ describe('маршруты безопасности учётной записи'
     expect(resolveAccess(route('/forgot-password', meta), signedIn)).toEqual({ name: 'radar' })
   })
 
-  it('«Аккаунт» относится к пользователю: нужна организация, но не право роли', () => {
-    const meta = byName('settings-account')?.meta ?? {}
-    expect(meta.access).toBe('tenant')
-    expect(meta.permission).toBeUndefined()
+  it('перенаправляет прежний маршрут на сеансовый аккаунт без права роли', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/settings/account')
+    expect(router.currentRoute.value.fullPath).toBe('/account')
+    expect(router.currentRoute.value.meta.access).toBe('session')
+    expect(router.currentRoute.value.meta.permission).toBeUndefined()
   })
 
   it('страницы ссылок не требуют сессии и не записывают путь возврата с токеном', () => {
@@ -74,4 +88,42 @@ describe('маршруты безопасности учётной записи'
       query: { redirect: '/account' },
     })
   })
+})
+
+describe('возврат из аккаунта', () => {
+  const identity = { userId: 'account-a', tenantId: 'tenant-a' }
+
+  it('сохраняет только параметры раздела и того же пользователя и tenant через сравнение', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push(
+      accountLocation(
+        router.resolve('/analytics?tab=payments&from=2026-11-01&token=secret#secret'),
+        identity,
+      ),
+    )
+    const verifiedOrigin = () => accountOriginLocation(router, identity, () => true)
+    expect(router.resolve(verifiedOrigin()).fullPath).toBe(
+      '/analytics?tab=payments&from=2026-11-01',
+    )
+    await router.push(accountComparisonLocation(router, identity))
+    expect(hasAccountComparison(router, identity)).toBe(true)
+    expect(hasAccountComparison(router, { ...identity, tenantId: 'tenant-b' })).toBe(false)
+    await router.replace(accountAfterComparison(router))
+    expect(router.resolve(verifiedOrigin()).fullPath).toBe(
+      '/analytics?tab=payments&from=2026-11-01',
+    )
+    expect(accountOriginLocation(router, identity, () => false)).toEqual({ name: 'workspaces' })
+    expect(accountOriginLocation(router, { ...identity, userId: 'account-b' }, () => true)).toEqual(
+      { name: 'workspaces' },
+    )
+  })
+
+  it.each(['/settings/account', '/account', '/settings/tariff', '/invitations/accept'])(
+    'не возвращается на %s',
+    async (path) => {
+      const router = createRouter({ history: createMemoryHistory(), routes })
+      await router.push(accountLocation(router.resolve(path), identity))
+      expect(accountOriginLocation(router, identity, () => true)).toEqual({ name: 'workspaces' })
+    },
+  )
 })

@@ -15,7 +15,7 @@ import {
   DialogClose,
 } from 'reka-ui'
 import { keepTabInside, useDialogReturnFocus } from '@/shared/ui'
-import { onBeforeRouteLeave } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import { createUuid, plural } from '@/shared/lib'
 import { isUnknownResult, type Schema } from '@/shared/api'
@@ -63,9 +63,33 @@ const selected = ref<Schema<'TariffId'> | null>(props.initialSelection ?? null)
 const busy = ref(false)
 const readChecked = ref(false)
 const error = ref<unknown>(null)
-const uncertain = defineModel<{ body: Schema<'SelectTariff'>; key: string } | null>('command', {
-  default: null,
-})
+const command = defineModel<{ body: Schema<'SelectTariff'>; key: string; accepted?: true } | null>(
+  'command',
+  {
+    default: null,
+  },
+)
+const accepted = computed(() => command.value?.accepted === true)
+const uncertain = computed(() => (accepted.value ? null : command.value))
+const confirmedCurrent = ref(false)
+const binding = () => `${session.user?.id ?? ''}|${session.tenantId ?? ''}|${session.role ?? ''}`
+const route = useRoute()
+const history = useRouter().options.history
+type PendingRead = 'unknown' | 'accepted'
+const pendingHistory = history.state.tariffAwaitingRead
+const recoveryOnly = ref<PendingRead | null>(
+  !command.value && pendingHistory === `${binding()}|accepted`
+    ? 'accepted'
+    : !command.value && pendingHistory === `${binding()}|unknown`
+      ? 'unknown'
+      : null,
+)
+function rememberPending(value: PendingRead | null): void {
+  history.replace(route.fullPath, {
+    ...history.state,
+    tariffAwaitingRead: value ? `${binding()}|${value}` : null,
+  })
+}
 let epoch = 0
 let refusalEpoch = 0
 onBeforeUnmount(() => {
@@ -73,11 +97,11 @@ onBeforeUnmount(() => {
 })
 onBeforeRouteLeave(() => !busy.value)
 watch(
-  () => `${session.user?.id ?? ''}|${session.tenantId ?? ''}|${session.role ?? ''}`,
+  binding,
   () => {
     epoch++
     selected.value = null
-    uncertain.value = null
+    command.value = null
     error.value = null
     busy.value = false
     previousOffer.value = null
@@ -85,7 +109,10 @@ watch(
     helpOpen.value = false
     readChecked.value = false
     refusalOpen.value = false
+    confirmedCurrent.value = false
+    recoveryOnly.value = null
   },
+  { flush: 'sync' },
 )
 watch(
   () => current.data.value?.assignment,
@@ -120,21 +147,22 @@ const declinedOffer = computed(() =>
       item.id === props.previousSelection && item.id !== current.data.value?.assignment?.tariffId,
   ),
 )
-const writing = computed(() => busy.value && !uncertain.value)
+const writing = computed(() => busy.value && !command.value)
 function viewGrowth() {
   selected.value = 'GROWTH'
   refusalOpen.value = false
 }
 function cancel() {
-  if (uncertain.value) return
+  if (command.value) return
   emit('cancel', canContinue.value)
 }
 watch(
-  uncertain,
+  command,
   (command) => {
     if (command) {
       selected.value = command.body.tariffId
       readChecked.value = false
+      confirmedCurrent.value = false
     }
   },
   { immediate: true },
@@ -218,54 +246,71 @@ async function complete(run: number): Promise<void> {
   busy.value = false
   if (run === epoch) emit('complete')
 }
-async function reconcile(): Promise<void> {
-  if (!uncertain.value || busy.value) return
+async function readAccepted(run: number): Promise<void> {
+  const result = await current.refetch()
+  if (run !== epoch) return
+  if (result.isError) {
+    error.value = result.error
+    return
+  }
+  command.value = null
+  rememberPending(null)
+  await complete(run)
+}
+async function retryAcceptedRead(): Promise<void> {
+  if (!accepted.value || busy.value) return
   const run = epoch
   busy.value = true
+  error.value = null
+  try {
+    await readAccepted(run)
+  } finally {
+    if (run === epoch) busy.value = false
+  }
+}
+async function reconcile(): Promise<void> {
+  const pending = uncertain.value
+  if (!pending || busy.value) return
+  const run = epoch
+  busy.value = true
+  error.value = null
+  readChecked.value = false
+  confirmedCurrent.value = false
   try {
     const result = await current.refetch()
     if (run !== epoch) return
     if (result.isError) throw result.error
-    readChecked.value = true
     const assignment = result.data?.assignment
-    if (
-      assignment?.tariffId === uncertain.value.body.tariffId &&
-      assignment.termsVersion === uncertain.value.body.termsVersion &&
-      assignment.revision > uncertain.value.body.expectedRevision
-    ) {
-      uncertain.value = null
-      await complete(run)
-    }
+    confirmedCurrent.value =
+      assignment?.tariffId === pending.body.tariffId &&
+      assignment.termsVersion === pending.body.termsVersion &&
+      assignment.revision > pending.body.expectedRevision
+    readChecked.value = true
   } catch (failure) {
     if (run === epoch) error.value = failure
   } finally {
     if (run === epoch) busy.value = false
   }
 }
+function continueWithCurrent(): void {
+  if (!uncertain.value || !confirmedCurrent.value || !canContinue.value || busy.value) return
+  command.value = null
+  rememberPending(null)
+  void complete(epoch)
+}
 async function replay(): Promise<void> {
-  if (!allowed.value || !uncertain.value || busy.value || !session.tenantId) return
-  const command = uncertain.value
+  const pending = uncertain.value
+  const tenant = session.tenantId
+  if (!allowed.value || !pending || busy.value || !tenant) return
   const run = epoch
   busy.value = true
+  error.value = null
   try {
-    const checked = await current.refetch()
+    await selectOrganizationTariff(tenant, pending.body, pending.key)
     if (run !== epoch) return
-    if (checked.isError) throw checked.error
-    const saved = checked.data?.assignment
-    if (
-      saved?.tariffId === command.body.tariffId &&
-      saved.termsVersion === command.body.termsVersion &&
-      saved.revision > command.body.expectedRevision
-    ) {
-      uncertain.value = null
-      await complete(run)
-      return
-    }
-    await selectOrganizationTariff(session.tenantId, command.body, command.key)
-    if (run !== epoch) return
-    uncertain.value = null
-    await current.refetch()
-    await complete(run)
+    command.value = { ...pending, accepted: true }
+    rememberPending('accepted')
+    await readAccepted(run)
   } catch (failure) {
     if (run === epoch) error.value = failure
   } finally {
@@ -276,7 +321,7 @@ async function confirm(): Promise<void> {
   if (
     !allowed.value ||
     busy.value ||
-    uncertain.value ||
+    command.value ||
     conditionsChanged.value ||
     blockers.value.length ||
     !plan.value ||
@@ -292,6 +337,7 @@ async function confirm(): Promise<void> {
     expectedRevision: current.data.value.assignment?.revision ?? 0,
   }
   const key = createUuid()
+  let submitted = false
   busy.value = true
   error.value = null
   try {
@@ -306,15 +352,20 @@ async function confirm(): Promise<void> {
       return
     }
     if (blockers.value.length) return
+    submitted = true
+    rememberPending('unknown')
     await selectOrganizationTariff(tenant, body, key)
     if (run !== epoch) return
-    await current.refetch()
-    await complete(run)
+    command.value = { body, key, accepted: true }
+    rememberPending('accepted')
+    await readAccepted(run)
   } catch (failure) {
     if (run !== epoch) return
     error.value = failure
-    if (isUnknownResult(failure)) uncertain.value = { body, key }
-    else {
+    if (accepted.value) return
+    if (submitted && isUnknownResult(failure)) command.value = { body, key }
+    else if (submitted) {
+      rememberPending(null)
       const shown = plan.value ? { ...plan.value } : null
       await Promise.all([current.refetch(), catalog.refetch()])
       if (run === epoch && shown && JSON.stringify(shown) !== JSON.stringify(plan.value)) {
@@ -371,7 +422,54 @@ async function confirm(): Promise<void> {
         :title="comparison ? 'Сравнить тарифы' : 'Выберите тариф'"
         description=""
       />
-      <div v-if="loading" role="status" class="flex justify-center py-16">
+      <template v-if="accepted">
+        <UiErrorState
+          v-if="error"
+          :error="error"
+          title="Тариф сохранён. Не удалось прочитать назначение"
+          data-testid="tariff-accepted-read-error"
+          @retry="retryAcceptedRead"
+        />
+        <div v-else-if="busy" role="status" class="flex justify-center py-16">
+          <UiSpinner label="Проверяем назначение" />
+        </div>
+        <UiButton v-else @click="retryAcceptedRead">Проверить назначение</UiButton>
+      </template>
+      <template v-else-if="recoveryOnly">
+        <UiAlert
+          class="mb-4"
+          tone="warning"
+          :title="
+            recoveryOnly === 'accepted'
+              ? 'Тариф сохранён'
+              : 'Результат предыдущей команды неизвестен'
+          "
+        >
+          <template v-if="current.isPending.value || current.isFetching.value">
+            Проверяем назначение…
+          </template>
+          <template v-else-if="current.isError.value"> Не удалось прочитать назначение. </template>
+          <template v-else-if="current.data.value?.assignment">
+            Действующий тариф — {{ tariffLabel(current.data.value.assignment.tariffId) }}.
+          </template>
+          <template v-else>Тариф ещё не назначен.</template>
+        </UiAlert>
+        <div class="flex flex-wrap justify-end gap-3">
+          <UiButton variant="secondary" @click="cancel">Назад</UiButton>
+          <UiButton
+            v-if="current.isError.value"
+            :loading="current.isFetching.value"
+            @click="current.refetch()"
+            >Проверить назначение</UiButton
+          >
+          <UiButton
+            v-else-if="canContinue && !current.isFetching.value"
+            @click="emit('complete')"
+            >{{ continueLabel ?? 'К точке и графику' }}</UiButton
+          >
+        </div>
+      </template>
+      <div v-else-if="loading" role="status" class="flex justify-center py-16">
         <UiSpinner label="Загрузка тарифов" />
       </div>
       <UiErrorState
@@ -619,10 +717,17 @@ async function confirm(): Promise<void> {
           </p></UiAlert
         >
         <p v-if="uncertain && readChecked" class="mt-3 text-sm">
-          Назначение не подтвердилось. Можно повторить ту же команду.
-          <UiButton variant="secondary" :loading="busy" :disabled="!allowed" @click="replay"
-            >Повторить подтверждение</UiButton
-          >
+          <template v-if="confirmedCurrent">
+            Сейчас действует {{ tariffLabel(uncertain.body.tariffId) }}. Ответ на исходную команду
+            не получен.
+          </template>
+          <template v-else>Назначение не подтвердилось. Можно повторить ту же команду.</template>
+          <UiButton variant="secondary" :loading="busy" :disabled="!allowed" @click="replay">
+            Повторить подтверждение
+          </UiButton>
+          <UiButton v-if="confirmedCurrent" :disabled="busy" @click="continueWithCurrent">
+            {{ continueLabel ?? 'К точке и графику' }}
+          </UiButton>
         </p>
         <UiErrorState
           v-if="error && !uncertain"
@@ -631,8 +736,19 @@ async function confirm(): Promise<void> {
           class="mt-4"
           @retry="confirm"
         />
+        <UiAlert
+          v-if="error && uncertain"
+          class="mt-4"
+          tone="warning"
+          title="Не удалось завершить сверку"
+        >
+          Проверьте назначение ещё раз.
+        </UiAlert>
       </template>
-      <div class="onboarding-actions flex flex-wrap items-center justify-between gap-3">
+      <div
+        v-if="!accepted && !recoveryOnly"
+        class="onboarding-actions flex flex-wrap items-center justify-between gap-3"
+      >
         <p class="text-sm text-secondary max-md:hidden">
           {{
             comparison

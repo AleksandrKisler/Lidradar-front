@@ -17,10 +17,13 @@ import { DELETION_GRACE_DAYS, blockerLines, formatDueDate } from '../model/delet
 import type { FailureView } from '../model/failure-view'
 import PasswordConfirmDialog from './PasswordConfirmDialog.vue'
 
+defineProps<{ account?: boolean; eyeIcon?: string }>()
+
 const session = useSessionStore()
 const open = ref(false)
 const cancelling = ref(false)
 const cancelError = ref<unknown>(null)
+const cancelled = ref(false)
 const dueText = computed(() => formatDueDate(session.deletionDueAt))
 
 async function request(password: string): Promise<void> {
@@ -46,6 +49,7 @@ async function cancel(): Promise<void> {
   try {
     await cancelAccountDeletion()
     await session.refresh()
+    cancelled.value = session.deletionDueAt === null
   } catch (error) {
     cancelError.value = error
   } finally {
@@ -55,12 +59,24 @@ async function cancel(): Promise<void> {
 </script>
 
 <template>
-  <UiCard as="section" aria-labelledby="delete-account-title">
-    <h2 id="delete-account-title" class="text-lg font-bold text-ink">Удаление аккаунта</h2>
+  <component
+    :is="account ? 'section' : UiCard"
+    :as="account ? undefined : 'section'"
+    :class="account ? 'account-row' : undefined"
+    aria-labelledby="delete-account-title"
+  >
+    <h2
+      id="delete-account-title"
+      :class="account ? 'account-heading' : 'text-lg font-bold text-ink'"
+    >
+      Удаление аккаунта
+    </h2>
 
     <template v-if="session.deletionDueAt">
       <UiAlert
-        class="mt-4"
+        v-if="!account || !cancelError"
+        :class="account ? 'account-body' : 'mt-4'"
+        :privacy-page="account"
         tone="warning"
         title="Удаление назначено"
         data-testid="deletion-scheduled"
@@ -70,59 +86,92 @@ async function cancel(): Promise<void> {
       </UiAlert>
       <UiAlert
         v-if="cancelError"
-        class="mt-4"
+        :class="account ? 'account-body' : 'mt-4'"
+        :privacy-page="account"
         tone="danger"
-        :title="describeError(cancelError).title"
+        :title="account ? 'Не удалось отменить удаление' : describeError(cancelError).title"
         data-testid="deletion-cancel-error"
       >
-        {{ describeError(cancelError).description }}
+        {{
+          account
+            ? `Удаление по-прежнему назначено на ${dueText}.`
+            : describeError(cancelError).description
+        }}
       </UiAlert>
-      <div class="mt-5">
+      <div :class="account ? 'account-action' : 'mt-5'">
         <UiButton
           variant="secondary"
+          :class="account ? 'account-button' : undefined"
           :loading="cancelling"
           data-testid="deletion-cancel"
           @click="cancel"
         >
-          Отменить удаление
+          {{ account && cancelling ? 'Отменяем удаление…' : 'Отменить удаление' }}
         </UiButton>
       </div>
     </template>
 
     <template v-else>
-      <p class="mt-1 text-sm text-muted">
-        Через {{ DELETION_GRACE_DAYS }} суток после запроса мы обезличим аккаунт.
-      </p>
-      <ul class="mt-4 flex flex-col gap-2 text-sm text-ink">
-        <li>
-          Адрес почты и имя будут заменены, пароль перестанет подходить, сессии, настройки
-          уведомлений и привязка Telegram удалятся.
-        </li>
-        <li>
-          Записи, которые вы вносили в организациях, останутся там без привязки к вашему имени.
-        </li>
-        <li>До срока вход и работа не ограничены, запрос можно отменить.</li>
-        <li>
-          Единственный владелец организации сначала передаёт владение другому участнику, иначе
-          аккаунт удалить нельзя.
-        </li>
-      </ul>
-      <div class="mt-5">
-        <UiButton variant="danger" data-testid="deletion-open" @click="open = true">
+      <div v-if="account" class="account-body grid gap-4 text-account-muted">
+        <UiAlert v-if="cancelled" privacy-page tone="success" title="Удаление отменено">
+          Ваш аккаунт продолжит работать.
+        </UiAlert>
+        <template v-else>
+          <p>Запрос подтверждается текущим паролем.</p>
+          <p>
+            Через {{ DELETION_GRACE_DAYS }} суток после запроса аккаунт будет обезличен. До этого
+            срока удаление можно отменить.
+          </p>
+        </template>
+      </div>
+      <template v-else>
+        <p class="mt-1 text-sm text-muted">
+          Через {{ DELETION_GRACE_DAYS }} суток после запроса мы обезличим аккаунт.
+        </p>
+        <ul class="mt-4 flex flex-col gap-2 text-sm text-ink">
+          <li>
+            Адрес почты и имя будут заменены, пароль перестанет подходить, сессии, настройки
+            уведомлений и привязка Telegram удалятся.
+          </li>
+          <li>
+            Записи, которые вы вносили в организациях, останутся там без привязки к вашему имени.
+          </li>
+          <li>До срока вход и работа не ограничены, запрос можно отменить.</li>
+          <li>
+            Единственный владелец организации сначала передаёт владение другому участнику, иначе
+            аккаунт удалить нельзя.
+          </li>
+        </ul>
+      </template>
+      <div :class="account ? 'account-action' : 'mt-5'">
+        <UiButton
+          variant="danger"
+          :class="account ? 'account-button' : undefined"
+          data-testid="deletion-open"
+          @click="open = true"
+        >
           Удалить аккаунт…
+          <slot name="action-icon" />
         </UiButton>
       </div>
     </template>
 
     <PasswordConfirmDialog
       v-model:open="open"
+      :account="account"
+      :eye-icon="eyeIcon ?? ''"
+      :pending-label="account ? 'Запрашиваем удаление…' : ''"
       title="Удалить аккаунт?"
-      description="Введите пароль, чтобы запросить удаление. Мы отправим письмо с датой и напоминанием, как отменить."
+      :description="
+        account
+          ? `Через ${DELETION_GRACE_DAYS} суток мы обезличим аккаунт. Имя и почта будут заменены, сессии завершатся. Записи компании сохранятся без привязки к вашему имени. До срока запрос можно отменить.`
+          : 'Введите пароль, чтобы запросить удаление. Мы отправим письмо с датой и напоминанием, как отменить.'
+      "
       confirm-label="Запросить удаление"
       tone="danger"
       retry-key="lidradar.account-deletion.retryUntil"
       :action="request"
       :explain="explain"
     />
-  </UiCard>
+  </component>
 </template>

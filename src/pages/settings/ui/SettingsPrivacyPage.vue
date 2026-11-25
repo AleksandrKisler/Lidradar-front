@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { isApiError } from '@/shared/api'
-import { parseInstant, useMediaQuery } from '@/shared/lib'
+import { accountLocation, parseInstant, useMediaQuery } from '@/shared/lib'
 import { UiAlert, UiButton, UiCard, UiSkeleton } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { useOrganizationQuery } from '@/entities/organization'
@@ -13,6 +13,10 @@ import SettingsTabs from './SettingsTabs.vue'
 import SettingsPageHead from './SettingsPageHead.vue'
 
 const session = useSessionStore()
+const route = useRoute()
+const accountTo = computed(() =>
+  accountLocation(route, { userId: session.user?.id ?? null, tenantId: session.tenantId }),
+)
 const wide = useMediaQuery('(min-width: 768px)')
 const tablet = useMediaQuery('(768px <= width < 1024px)')
 const placeholderColor = '#f5f7fb'
@@ -280,7 +284,7 @@ const documents = [
         }}
       </p>
       <RouterLink
-        :to="{ name: 'settings-account' }"
+        :to="accountTo"
         :style="{ width: wide ? '220px' : '100%' }"
         class="flex h-input max-w-full items-center justify-center rounded-button text-sm font-medium text-link hover:underline"
         >Открыть аккаунт →</RouterLink

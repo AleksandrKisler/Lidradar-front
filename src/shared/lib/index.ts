@@ -24,7 +24,6 @@ export { maskPhone, maskEmail } from './privacy'
 export { formatBytes } from './files'
 export { useMediaQuery } from './use-media-query'
 export { saveBlob, safeFilename } from './download'
-export { sanitizeReturnPath } from './return-path'
 export { readFragmentToken, ACCOUNT_TOKEN_PATTERN } from './fragment-token'
 export { combineSignals, timeoutSignal, isAbortError, isTimeoutError } from './abort'
 export { createUuid } from './id'
@@ -33,3 +32,12 @@ export { formatWait } from './format-wait'
 export { plural } from './plural'
 export { layoutRing, arcPath } from './rings'
 export type { RingPiece } from './rings'
+export {
+  accountAfterComparison,
+  accountComparisonLocation,
+  accountLocation,
+  accountOriginLocation,
+  hasAccountComparison,
+  sanitizeReturnPath,
+  workspacesLocation,
+} from './return-path'

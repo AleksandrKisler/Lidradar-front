@@ -2,6 +2,7 @@
 /** Layout V2; формы и их черновики остаются в существующем контексте мастера. */
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { accountOriginLocation } from '@/shared/lib'
 import { UiAccessDenied } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import {
@@ -21,16 +22,41 @@ import {
   TariffWaitingPage,
 } from '@/pages/onboarding'
 
+import {
+  accountBackgroundDesktop,
+  accountBackgroundDesktopPersonal,
+  accountBackgroundTablet,
+  accountBackgroundTabletPersonal,
+  accountBackgroundMobile,
+  accountBackgroundMobileManager,
+  accountBackgroundMobilePersonal,
+} from '@/pages/account'
+
 const props = defineProps<{ loadingStep?: OnboardingStepKey }>()
 const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
 provideOnboardingState()
+const account = computed(() => route.name === 'account')
+const background = computed(() => {
+  if (!account.value) return { backgroundImage: `url(${onboardingBackground})` }
+  return {
+    '--account-glow-wide': `url(${session.hasTenant ? accountBackgroundDesktop : accountBackgroundDesktopPersonal})`,
+    '--account-glow-tablet': `url(${session.hasTenant ? accountBackgroundTablet : accountBackgroundTabletPersonal})`,
+    '--account-glow-mobile': `url(${
+      session.role === 'OWNER'
+        ? accountBackgroundMobile
+        : session.role === 'MANAGER'
+          ? accountBackgroundMobileManager
+          : accountBackgroundMobilePersonal
+    })`,
+  }
+})
 const loading = computed(() => props.loadingStep !== undefined)
 const tariffLocationLayout = computed(() =>
   ['TARIFF', 'LOCATION'].includes(props.loadingStep ?? route.meta.onboardingStep ?? ''),
 )
-const status = useOnboardingQuery(() => (loading.value ? null : session.tenantId))
+const status = useOnboardingQuery(() => (loading.value || account.value ? null : session.tenantId))
 const denied = computed(
   () => route.meta.permission !== undefined && !session.can(route.meta.permission),
 )
@@ -44,6 +70,23 @@ const { canContinue: canReturnToLocation } = useOnboardingTariff(
       : null,
   { catalog: false },
 )
+const accountBack = computed(() => {
+  if (!account.value) return undefined
+  return accountOriginLocation(
+    router,
+    { userId: session.user?.id ?? null, tenantId: session.tenantId },
+    (target) =>
+      session.isAuthenticated &&
+      (target.meta.access !== 'tenant' || session.hasTenant) &&
+      (!target.meta.permission || session.can(target.meta.permission)) &&
+      (target.name !== 'sandbox' || session.sandboxEnabled) &&
+      (target.name !== 'onboarding-company' ||
+        (target.query.new === '1'
+          ? session.canCreateOrganization
+          : (session.canCreateOrganization || session.can('organization.manage')) &&
+            (target.query.company === undefined || target.query.company === session.tenantId))),
+  )
+})
 const backTo = computed(() => {
   if (loading.value || !route.meta.onboardingStep) return undefined
   if (
@@ -76,12 +119,21 @@ function selectStep(step: OnboardingStepKey): void {
   <div
     v-else
     class="vnext onboarding-layout min-h-dvh"
-    :class="tariffLocationLayout ? 'onboarding-plan-location' : ''"
-    :style="{ backgroundImage: `url(${onboardingBackground})` }"
+    :class="{ 'onboarding-plan-location': tariffLocationLayout, 'account-layout': account }"
+    :style="background"
   >
-    <AccountHeader :loading="loading" :back-to="backTo" />
+    <AccountHeader :loading="loading" :back-to="backTo" :account="account" />
     <AccountDeletionBanner v-if="!loading" />
-    <main id="main" class="mx-auto w-full max-w-[904px] px-4 pb-28 md:px-8 md:pt-7 md:pb-8">
+    <main
+      v-if="account"
+      id="main"
+      class="account-content mx-auto w-[calc(100%-32px)] max-w-[840px] pt-6 pb-10 md:w-[calc(100%-112px)] md:pt-11 md:pb-14 lg:pt-[78px] lg:pb-16"
+    >
+      <RouterView v-slot="{ Component }">
+        <component :is="Component" :key="session.user?.id ?? ''" :back-to="accountBack" />
+      </RouterView>
+    </main>
+    <main v-else id="main" class="mx-auto w-full max-w-[904px] px-4 pb-28 md:px-8 md:pt-7 md:pb-8">
       <OnboardingProgress
         :status="loading ? null : (status.data.value ?? null)"
         :current="loadingStep ?? route.meta.onboardingStep ?? null"
@@ -106,6 +158,27 @@ function selectStep(step: OnboardingStepKey): void {
   background-color: var(--color-canvas);
   background-size: cover;
   background-position: center top;
+}
+.account-layout {
+  background-image:
+    var(--account-glow-mobile),
+    linear-gradient(97.73deg, #f6f9fe 7.25%, #eef2fa 47.1%, #f6f5fc 79.71%);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+}
+@media (min-width: 768px) {
+  .account-layout {
+    background-image:
+      var(--account-glow-tablet),
+      linear-gradient(112.46deg, #f6f9fe 7.25%, #eef2fa 47.1%, #f6f5fc 79.71%);
+  }
+}
+@media (min-width: 1024px) {
+  .account-layout {
+    background-image:
+      var(--account-glow-wide),
+      linear-gradient(123.82deg, #f6f9fe 7.25%, #eef2fa 47.1%, #f6f5fc 79.71%);
+  }
 }
 .onboarding-content :deep([data-testid='page-intro-title']) {
   font-size: 32px;
@@ -139,13 +212,13 @@ function selectStep(step: OnboardingStepKey): void {
   .onboarding-layout :deep(nav[aria-label='Шаги начала работы'] > div:first-child) {
     height: 22px;
   }
-  .onboarding-layout :deep(header) {
+  .onboarding-layout:not(.account-layout) :deep(header) {
     min-height: 56px;
     gap: 12px;
     padding-top: 6px;
     padding-bottom: 6px;
   }
-  .onboarding-layout :deep([data-testid='account-display-name']) {
+  .onboarding-layout:not(.account-layout) :deep([data-testid='account-display-name']) {
     display: none;
   }
   .onboarding-content :deep([data-testid='page-intro-title']) {

@@ -27,9 +27,7 @@ const routes = [
   '/settings/notifications',
   '/settings/team',
   '/settings/privacy',
-  '/settings/account',
   '/workspaces',
-  '/account',
 ]
 
 test.use({ locale: 'ru-RU', timezoneId: 'Europe/Moscow', reducedMotion: 'reduce' })

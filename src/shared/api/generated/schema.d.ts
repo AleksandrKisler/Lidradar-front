@@ -2595,6 +2595,38 @@ export interface components {
             seatLimit: number | null;
             sourceUsed: number;
             sourceLimit: number | null;
+            /** @description Free access for the selected organization, including before tariff selection. Older servers may omit this field. */
+            freeAccess?: {
+                /** @constant */
+                status: "KNOWN";
+                /**
+                 * Format: date-time
+                 * @description First instant outside the free period, in RFC 3339 UTC.
+                 */
+                endsAt: string;
+                /** @description IANA time zone for the free period. */
+                timeZone: string;
+                /** @description The server clock has reached or passed endsAt at the time of this read. */
+                expired: boolean;
+            } | {
+                /**
+                 * @description The free access period has not been confirmed.
+                 * @constant
+                 */
+                status: "UNKNOWN";
+            } | {
+                /**
+                 * @description The organization has been confirmed to have no applicable free period.
+                 * @constant
+                 */
+                status: "NONE";
+            } | {
+                /**
+                 * @description The free access period could not be read.
+                 * @constant
+                 */
+                status: "UNAVAILABLE";
+            };
         };
         TariffHistory: {
             items: components["schemas"]["TariffAssignment"][];

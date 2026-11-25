@@ -16,6 +16,8 @@ import { UiAlert, UiButton, UiField, UiPasswordInput } from '@/shared/ui'
 import { changePassword } from '@/entities/session'
 import { PASSWORD_MIN_LENGTH, changePasswordSchema } from '../model/schemas'
 
+defineProps<{ account?: boolean }>()
+
 const emit = defineEmits<{ changed: [] }>()
 
 const retry = useRetryAfter('lidradar.password-change.retryUntil')
@@ -65,65 +67,102 @@ const onSubmit = handleSubmit(async (values) => {
 </script>
 
 <template>
-  <form class="flex max-w-md flex-col gap-5" novalidate @submit.prevent="onSubmit">
-    <UiField
-      v-slot="{ id, describedBy, invalid }"
-      label="Текущий пароль"
-      :error="errors.currentPassword"
-    >
-      <UiPasswordInput
-        :id="id"
-        v-model="currentPassword"
-        name="current-password"
-        autocomplete="current-password"
-        :described-by="describedBy"
-        :invalid="invalid"
-      />
-    </UiField>
-    <UiField
-      v-slot="{ id, describedBy, invalid }"
-      label="Новый пароль"
-      :description="`Не меньше ${PASSWORD_MIN_LENGTH} символов`"
-      :error="errors.password"
-    >
-      <UiPasswordInput
-        :id="id"
-        v-model="password"
-        name="new-password"
-        autocomplete="new-password"
-        :described-by="describedBy"
-        :invalid="invalid"
-      />
-    </UiField>
-    <UiField
-      v-slot="{ id, describedBy, invalid }"
-      label="Повторите новый пароль"
-      :error="errors.confirmation"
-    >
-      <UiPasswordInput
-        :id="id"
-        v-model="confirmation"
-        name="confirm-password"
-        autocomplete="new-password"
-        :described-by="describedBy"
-        :invalid="invalid"
-      />
-    </UiField>
+  <form
+    :class="account ? 'account-row' : 'flex max-w-md flex-col gap-5'"
+    novalidate
+    @submit.prevent="onSubmit"
+  >
+    <h2 v-if="account" class="account-heading">Смена пароля</h2>
+    <div :class="account ? 'account-body grid gap-3' : 'contents'">
+      <p v-if="account && !changed && !errorView" class="text-account-muted">
+        На этом устройстве вы останетесь в аккаунте. На остальных потребуется войти снова.
+      </p>
+      <UiField
+        v-slot="{ id, describedBy, invalid }"
+        label="Текущий пароль"
+        :error="errors.currentPassword"
+      >
+        <UiPasswordInput
+          :id="id"
+          v-model="currentPassword"
+          name="current-password"
+          :placeholder="account ? 'Введите текущий пароль' : undefined"
+          autocomplete="current-password"
+          :described-by="describedBy"
+          :invalid="invalid"
+        />
+      </UiField>
+      <UiField
+        v-slot="{ id, describedBy, invalid }"
+        label="Новый пароль"
+        :description="account ? undefined : `Не меньше ${PASSWORD_MIN_LENGTH} символов`"
+        :error="errors.password"
+      >
+        <UiPasswordInput
+          :id="id"
+          v-model="password"
+          name="new-password"
+          :placeholder="account ? `Не меньше ${PASSWORD_MIN_LENGTH} символов` : undefined"
+          autocomplete="new-password"
+          :described-by="describedBy"
+          :invalid="invalid"
+        />
+      </UiField>
+      <UiField
+        v-slot="{ id, describedBy, invalid }"
+        label="Повторите новый пароль"
+        :error="errors.confirmation"
+      >
+        <UiPasswordInput
+          :id="id"
+          v-model="confirmation"
+          name="confirm-password"
+          :placeholder="account ? 'Введите новый пароль ещё раз' : undefined"
+          autocomplete="new-password"
+          :described-by="describedBy"
+          :invalid="invalid"
+        />
+      </UiField>
 
-    <UiAlert v-if="errorView" :tone="errorView.tone" :title="errorView.title">
-      {{ errorView.text }}
-    </UiAlert>
-    <UiAlert v-if="changed" tone="success" title="Пароль изменён">
-      На остальных устройствах вы вышли из аккаунта. Мы отправили уведомление на вашу почту.
-    </UiAlert>
+      <UiAlert
+        v-if="errorView"
+        :class="account ? 'order-first' : undefined"
+        :privacy-page="account"
+        :tone="errorView.tone"
+        :title="errorView.title"
+      >
+        {{ errorView.text }}
+      </UiAlert>
+      <UiAlert
+        v-if="changed"
+        :class="account ? 'order-first' : undefined"
+        :privacy-page="account"
+        tone="success"
+        title="Пароль изменён"
+      >
+        {{
+          account
+            ? 'Вы остались в этом браузере. На остальных устройствах потребуется войти снова.'
+            : 'На остальных устройствах вы вышли из аккаунта. Мы отправили уведомление на вашу почту.'
+        }}
+      </UiAlert>
+    </div>
 
-    <div>
-      <UiButton type="submit" :loading="isSubmitting" :disabled="retry.active.value">
+    <div :class="account ? 'account-action' : undefined">
+      <UiButton
+        :class="account ? 'account-button' : undefined"
+        type="submit"
+        :loading="isSubmitting"
+        :disabled="retry.active.value"
+      >
         {{
           retry.active.value
             ? `Повторить через ${formatWait(retry.secondsLeft.value)}`
-            : 'Сменить пароль'
+            : isSubmitting && account
+              ? 'Меняем пароль…'
+              : 'Сменить пароль'
         }}
+        <slot v-if="!isSubmitting && !retry.active.value" name="action-icon" />
       </UiButton>
     </div>
   </form>

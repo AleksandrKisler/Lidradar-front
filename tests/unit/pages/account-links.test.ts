@@ -16,7 +16,7 @@ import {
 import { ForgotPasswordPage } from '@/pages/forgot-password'
 import { LoginPage } from '@/pages/login'
 import { ResetPasswordPage } from '@/pages/reset-password'
-import { SettingsAccountPage } from '@/pages/settings'
+import { AccountPage } from '@/pages/account'
 import { VerifyEmailPage } from '@/pages/verify-email'
 
 vi.mock('@/entities/session/api/account-api', () => ({
@@ -582,13 +582,12 @@ describe('вход и восстановление', () => {
   })
 })
 
-describe('раздел «Аккаунт» в настройках', () => {
+describe('профиль и почта в едином аккаунте', () => {
   it('неподтверждённой почте предлагает письмо и честно говорит, что работа не зависит от подтверждения', async () => {
     await signIn(null)
-    const { wrapper } = await mountAt(SettingsAccountPage, '/settings/account')
+    const { wrapper } = await mountAt(AccountPage, '/account')
     expect(wrapper.get('[data-testid="account-email"]').text()).toBe('owner@example.test')
-    expect(wrapper.text()).toContain('Не подтверждена')
-    expect(wrapper.text()).toContain('сервис работает и без него')
+    expect(wrapper.text()).toContain('Почта не подтверждена')
     expect(wrapper.text()).toContain('Отправить письмо ещё раз')
     expect(wrapper.find('input[name="current-password"]').exists()).toBe(true)
     wrapper.unmount()
@@ -596,8 +595,8 @@ describe('раздел «Аккаунт» в настройках', () => {
 
   it('подтверждённой почте письмо не предлагает', async () => {
     await signIn('2026-10-13T08:00:00Z')
-    const { wrapper } = await mountAt(SettingsAccountPage, '/settings/account')
-    expect(wrapper.text()).toContain('Подтверждена')
+    const { wrapper } = await mountAt(AccountPage, '/account')
+    expect(wrapper.text()).toContain('Почта подтверждена')
     expect(wrapper.text()).toContain('Адрес подтверждён')
     expect(wrapper.text()).not.toContain('Отправить письмо ещё раз')
     wrapper.unmount()

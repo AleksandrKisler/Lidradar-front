@@ -13,13 +13,13 @@ export function useOnboardingTariff(
 ) {
   const current = useQuery({
     queryKey: computed(() => onboardingTariffKeys.current(toValue(tenantId) ?? '')),
-    queryFn: ({ signal }) => fetchOrganizationTariff(toValue(tenantId)!, signal),
+    queryFn: ({ queryKey: [, tenant], signal }) => fetchOrganizationTariff(tenant, signal),
     enabled: computed(() => toValue(tenantId) !== null),
     staleTime: 0,
   })
   const catalog = useQuery({
     queryKey: computed(() => onboardingTariffKeys.catalog(toValue(tenantId) ?? '')),
-    queryFn: ({ signal }) => fetchTariffCatalog(toValue(tenantId)!, signal),
+    queryFn: ({ queryKey: [, tenant], signal }) => fetchTariffCatalog(tenant, signal),
     enabled: computed(() => options.catalog !== false && toValue(tenantId) !== null),
   })
   const canContinue = computed(

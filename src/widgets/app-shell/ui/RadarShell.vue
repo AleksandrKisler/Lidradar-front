@@ -14,7 +14,7 @@
  */
 import { computed, onScopeDispose, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { formatLongDateTime, sanitizeReturnPath } from '@/shared/lib'
+import { accountLocation, formatLongDateTime, sanitizeReturnPath } from '@/shared/lib'
 import { useRealtimeState } from '@/shared/api'
 import { UiDialog, UiGlyph, UiIcon } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
@@ -42,6 +42,9 @@ const emit = defineEmits<{
 
 const session = useSessionStore()
 const route = useRoute()
+const accountTo = computed(() =>
+  accountLocation(route, { userId: session.user?.id ?? null, tenantId: session.tenantId }),
+)
 const menuOpen = ref(false)
 const privacy = computed(() => route.name === 'settings-privacy')
 const analytics = computed(() => route.name === 'analytics')
@@ -193,12 +196,12 @@ function onSwitched(tenantId: string): void {
             {{ displayName }}
           </p>
           <RouterLink
-            :to="{ name: 'account' }"
+            :to="accountTo"
             class="hidden h-11 min-w-[93px] items-center justify-center text-sm leading-5 text-link hover:underline md:flex"
             >Аккаунт&nbsp;→</RouterLink
           >
           <RouterLink
-            :to="{ name: 'account' }"
+            :to="accountTo"
             class="flex size-11 items-center justify-center rounded-full border border-line bg-paper text-base leading-5 text-brand hover:bg-brand-pale md:hidden"
             :aria-label="displayName ? `Аккаунт, ${displayName}` : 'Аккаунт'"
             :title="displayName || undefined"
@@ -279,7 +282,7 @@ function onSwitched(tenantId: string): void {
                 {{ displayName }}
               </p>
               <RouterLink
-                :to="{ name: 'account' }"
+                :to="accountTo"
                 class="flex h-11 min-w-[93px] items-center justify-center text-sm leading-5 text-link hover:underline"
                 >Аккаунт&nbsp;→</RouterLink
               >
@@ -332,7 +335,7 @@ function onSwitched(tenantId: string): void {
             :class="integrations ? 'gap-2! text-[15px] leading-[22px] font-semibold' : ''"
           >
             <RouterLink
-              :to="{ name: 'account' }"
+              :to="accountTo"
               class="flex min-h-11 items-center text-link hover:underline"
               :class="integrations ? 'min-w-[93px] justify-center' : ''"
               >Аккаунт →</RouterLink

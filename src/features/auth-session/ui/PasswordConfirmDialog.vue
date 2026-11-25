@@ -20,6 +20,9 @@ const props = withDefaults(
     title: string
     description?: string
     confirmLabel: string
+    account?: boolean
+    pendingLabel?: string
+    eyeIcon?: string
     /** `danger` — необратимое действие (красная кнопка). */
     tone?: 'primary' | 'danger'
     /** Ключ хранилища сессии для отсчёта после `429`: у каждого действия свой. */
@@ -29,7 +32,7 @@ const props = withDefaults(
     /** Своё объяснение ошибки; `null` — показать обычное по коду. */
     explain?: (error: unknown) => FailureView | null
   }>(),
-  { description: '', tone: 'primary', explain: () => null },
+  { description: '', tone: 'primary', explain: () => null, pendingLabel: '', eyeIcon: '' },
 )
 
 const emit = defineEmits<{ done: [] }>()
@@ -102,10 +105,19 @@ async function submit(): Promise<void> {
     v-model:open="open"
     :title="title"
     :description="description"
+    :vnext="account"
+    :size="account ? 'lg' : 'md'"
     :dismissible="!submitting"
     initial-focus="input[name='confirm-password']"
   >
-    <form :id="formId" class="flex flex-col gap-4" novalidate @submit.prevent="submit">
+    <form
+      :id="formId"
+      class="flex flex-col gap-4"
+      :class="account ? 'account-password-confirm' : undefined"
+      :style="account && eyeIcon ? { '--account-eye': `url(${eyeIcon})` } : undefined"
+      novalidate
+      @submit.prevent="submit"
+    >
       <slot />
       <UiField
         v-slot="{ id, describedBy, invalid }"
@@ -117,6 +129,7 @@ async function submit(): Promise<void> {
           v-model="password"
           name="confirm-password"
           autocomplete="current-password"
+          :placeholder="account ? 'Введите пароль' : undefined"
           :described-by="describedBy"
           :invalid="invalid"
         />
@@ -125,6 +138,7 @@ async function submit(): Promise<void> {
         v-if="failureView"
         :tone="failureView.tone"
         :title="failureView.title"
+        :privacy-page="account"
         :trace-id="isApiError(failure) ? failure.traceId : ''"
         data-testid="confirm-failure"
       >
@@ -146,9 +160,65 @@ async function submit(): Promise<void> {
         {{
           retry.active.value
             ? `Повторить через ${formatWait(retry.secondsLeft.value)}`
-            : confirmLabel
+            : submitting && pendingLabel
+              ? pendingLabel
+              : confirmLabel
         }}
       </UiButton>
     </template>
   </UiDialog>
 </template>
+
+<style scoped>
+:global(.vnext[role='dialog']:has(.account-password-confirm)) {
+  border: 1px solid var(--color-line);
+  box-shadow: none;
+}
+:global(.vnext[role='dialog']:has(.account-password-confirm) > div:first-child) {
+  align-items: center;
+}
+:global(.vnext[role='dialog']:has(.account-password-confirm) > div:first-child > h2) {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 600;
+}
+:global(.vnext[role='dialog']:has(.account-password-confirm) button[aria-label='Закрыть']) {
+  margin: 0;
+  border: 1px solid #748298;
+  color: var(--color-ink);
+}
+:global(.vnext[role='dialog']:has(.account-password-confirm) > p) {
+  margin-top: 16px;
+  color: var(--color-ink);
+  font-size: 15px;
+  line-height: 22px;
+}
+:global(.vnext[role='dialog']:has(.account-password-confirm) > div:last-child) {
+  margin-top: 16px;
+}
+:global(.vnext[role='dialog']:has(.account-password-confirm) > div:last-child .ui-button) {
+  min-height: 40px;
+  height: auto;
+  padding: 6px 16px;
+}
+:global(.vnext[role='dialog']:has(.account-password-confirm) > div:last-child .ui-button.bg-paper) {
+  border-color: #748298;
+}
+:global(
+  .vnext[role='dialog']:has(.account-password-confirm) > div:last-child .ui-button.bg-danger
+) {
+  background: #9d293b;
+}
+.account-password-confirm :deep(.ui-input::placeholder) {
+  color: var(--color-ink);
+}
+.account-password-confirm :deep(.ui-input + button[aria-pressed='false']::before) {
+  content: '';
+  width: 20px;
+  height: 20px;
+  background: var(--account-eye) center no-repeat;
+}
+.account-password-confirm :deep(.ui-input + button[aria-pressed='false'] > svg) {
+  display: none;
+}
+</style>

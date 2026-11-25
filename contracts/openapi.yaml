@@ -2150,6 +2150,36 @@ components:
         seatLimit: { type: [integer, 'null'], minimum: 1 }
         sourceUsed: { type: integer, minimum: 0 }
         sourceLimit: { type: [integer, 'null'], minimum: 1 }
+        freeAccess:
+          description: Free access for the selected organization, including before tariff selection. Older servers may omit this field.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [status, endsAt, timeZone, expired]
+              properties:
+                status: { type: string, const: KNOWN }
+                endsAt:
+                  type: string
+                  format: date-time
+                  pattern: 'Z$'
+                  description: First instant outside the free period, in RFC 3339 UTC.
+                timeZone: { type: string, minLength: 1, description: IANA time zone for the free period. }
+                expired: { type: boolean, description: The server clock has reached or passed endsAt at the time of this read. }
+            - type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, const: UNKNOWN, description: The free access period has not been confirmed. }
+            - type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, const: NONE, description: The organization has been confirmed to have no applicable free period. }
+            - type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status: { type: string, const: UNAVAILABLE, description: The free access period could not be read. }
     TariffHistory:
       type: object
       required: [items]

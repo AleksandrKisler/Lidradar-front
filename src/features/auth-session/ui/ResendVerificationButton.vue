@@ -10,10 +10,19 @@ import { formatWait, useRetryAfter } from '@/shared/lib'
 import { UiButton } from '@/shared/ui'
 import { resendEmailVerification } from '@/entities/session'
 
-withDefaults(defineProps<{ variant?: 'primary' | 'secondary' | 'ghost'; size?: 'md' | 'sm' }>(), {
-  variant: 'secondary',
-  size: 'md',
-})
+const props = withDefaults(
+  defineProps<{
+    variant?: 'primary' | 'secondary' | 'ghost'
+    size?: 'md' | 'sm'
+    account?: boolean
+    enabled?: boolean
+  }>(),
+  {
+    variant: 'secondary',
+    size: 'md',
+    enabled: true,
+  },
+)
 
 const emit = defineEmits<{ sent: [] }>()
 
@@ -22,7 +31,7 @@ const pending = ref(false)
 const outcome = ref<'idle' | 'sent' | 'unavailable' | 'failed'>('idle')
 
 async function onClick(): Promise<void> {
-  if (pending.value || retry.active.value) return
+  if (!props.enabled || pending.value || retry.active.value) return
   pending.value = true
   outcome.value = 'idle'
   try {
@@ -40,8 +49,10 @@ async function onClick(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex flex-col items-start gap-1">
+  <div :class="account ? 'contents' : 'flex flex-col items-start gap-1'">
     <UiButton
+      v-if="enabled"
+      :class="account ? 'account-action account-button' : undefined"
       :variant="variant"
       :size="size"
       :loading="pending"
@@ -51,20 +62,24 @@ async function onClick(): Promise<void> {
       {{
         retry.active.value
           ? `Повторить через ${formatWait(retry.secondsLeft.value)}`
-          : 'Отправить письмо ещё раз'
+          : pending && account
+            ? 'Отправляем письмо…'
+            : 'Отправить письмо ещё раз'
       }}
     </UiButton>
-    <p v-if="outcome === 'sent'" class="text-xs text-muted" role="status">
-      Письмо отправлено. Проверьте почту, включая папку «Спам».
-    </p>
-    <p v-else-if="outcome === 'unavailable'" class="text-xs text-muted" role="status">
-      Отправка писем сейчас недоступна. Попробуйте позже.
-    </p>
-    <p v-else-if="outcome === 'failed'" class="text-xs text-danger" role="alert">
-      Не удалось отправить письмо. Повторите позже.
-    </p>
-    <p v-else-if="retry.active.value" class="text-xs text-muted" role="status">
-      Письма ограничены: не больше трёх в час.
-    </p>
+    <slot name="feedback" :outcome="outcome" :limited="retry.active.value" :pending="pending">
+      <p v-if="outcome === 'sent'" class="text-xs text-muted" role="status">
+        Письмо отправлено. Проверьте почту, включая папку «Спам».
+      </p>
+      <p v-else-if="outcome === 'unavailable'" class="text-xs text-muted" role="status">
+        Отправка писем сейчас недоступна. Попробуйте позже.
+      </p>
+      <p v-else-if="outcome === 'failed'" class="text-xs text-danger" role="alert">
+        Не удалось отправить письмо. Повторите позже.
+      </p>
+      <p v-else-if="retry.active.value" class="text-xs text-muted" role="status">
+        Письма ограничены: не больше трёх в час.
+      </p>
+    </slot>
   </div>
 </template>

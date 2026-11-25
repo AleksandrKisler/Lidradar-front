@@ -171,6 +171,7 @@ function draftFrom(location: Location): LocationDraft {
 export function useLocationStep(context: {
   tenantId: () => string | null
   userId: () => string | null
+  role?: () => string | null
 }) {
   const queryClient = useQueryClient()
   const drafts = ref<LocationDraft[]>([])
@@ -180,14 +181,20 @@ export function useLocationStep(context: {
 
   /** Эпоха контекста: команда применяет ответ, только если эпоха не сменилась. */
   let epoch = 0
-  const contextKey = computed(() => `${context.userId() ?? ''}|${context.tenantId() ?? ''}`)
-  watch(contextKey, () => {
-    epoch += 1
-    drafts.value = []
-    selectedId.value = null
-    busy.value = null
-    failure.value = null
-  })
+  const contextKey = computed(
+    () => `${context.userId() ?? ''}|${context.tenantId() ?? ''}|${context.role?.() ?? ''}`,
+  )
+  watch(
+    contextKey,
+    () => {
+      epoch += 1
+      drafts.value = []
+      selectedId.value = null
+      busy.value = null
+      failure.value = null
+    },
+    { flush: 'sync' },
+  )
   onScopeDispose(() => {
     epoch += 1
   })

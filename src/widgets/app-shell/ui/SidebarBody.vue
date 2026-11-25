@@ -6,7 +6,8 @@
  * конкретного источника оболочка не читает.
  */
 import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
+import { accountLocation } from '@/shared/lib'
 import { UiIcon } from '@/shared/ui'
 import { roleLabel, useSessionStore } from '@/entities/session'
 import { useAdminMeQuery } from '@/entities/admin'
@@ -21,6 +22,10 @@ const emit = defineEmits<{
 }>()
 
 const session = useSessionStore()
+const route = useRoute()
+const accountTo = computed(() =>
+  accountLocation(route, { userId: session.user?.id ?? null, tenantId: session.tenantId }),
+)
 // Ссылка на администрирование появляется только по признаку сервера.
 const adminMe = useAdminMeQuery()
 const isPlatformAdmin = computed(() => adminMe.data.value?.platformAdmin === true)
@@ -47,7 +52,7 @@ const isPlatformAdmin = computed(() => adminMe.data.value?.platformAdmin === tru
           {{ session.role ? roleLabel(session.role) : '' }}
         </p>
         <RouterLink
-          :to="{ name: 'account' }"
+          :to="accountTo"
           class="text-sm leading-5 text-link hover:underline"
           @click="emit('navigate')"
           >Аккаунт&nbsp;&nbsp;→</RouterLink

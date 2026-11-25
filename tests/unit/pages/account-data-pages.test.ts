@@ -7,7 +7,7 @@ import { routes } from '@/app/router/routes'
 import PlainLayout from '@/app/layouts/PlainLayout.vue'
 import { fetchMe, useSessionStore, type AuthMeResponse, type Role } from '@/entities/session'
 import { AccountPage } from '@/pages/account'
-import { SettingsAccountPage, SettingsPrivacyPage } from '@/pages/settings'
+import { SettingsPrivacyPage } from '@/pages/settings'
 
 vi.mock('@/entities/session/api/auth-api', () => ({
   fetchMe: vi.fn(),
@@ -98,12 +98,12 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('Настройки → Аккаунт', () => {
+describe('Единый аккаунт', () => {
   it.each(['OWNER', 'MANAGER'] as const)(
     '%s видит выгрузку личных данных и закрытие аккаунта',
     async (role) => {
       await signIn(role)
-      const { wrapper } = await mountAt(SettingsAccountPage, '/settings/account')
+      const { wrapper } = await mountAt(AccountPage, '/settings/account')
       expect(wrapper.text()).toContain('Смена пароля')
       expect(wrapper.find('[data-testid="export-account-open"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="deletion-open"]').exists()).toBe(true)
@@ -114,7 +114,7 @@ describe('Настройки → Аккаунт', () => {
 
   it('при назначенном закрытии вместо кнопки удаления — срок и отмена', async () => {
     await signIn('OWNER', '2026-11-13T09:00:00Z')
-    const { wrapper } = await mountAt(SettingsAccountPage, '/settings/account')
+    const { wrapper } = await mountAt(AccountPage, '/settings/account')
     expect(wrapper.find('[data-testid="deletion-open"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="deletion-scheduled"]').text()).toContain(
       '13 ноября 2026, 09:00 (UTC)',
@@ -143,15 +143,18 @@ describe('Настройки → Данные', () => {
   })
 })
 
-describe('страница «Аккаунт и данные» без организации', () => {
+describe('страница «Аккаунт» без организации', () => {
   it('показывает адрес, выгрузку и закрытие и ведёт назад к пространствам', async () => {
     await signIn(null)
     const { wrapper } = await mountAt(AccountPage, '/account')
     expect(wrapper.get('[data-testid="account-email"]').text()).toBe('maria@example.test')
     expect(wrapper.find('[data-testid="export-account-open"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="deletion-open"]').exists()).toBe(true)
-    expect(wrapper.get('a[href="/workspaces"]').text()).toContain('Назад к рабочим пространствам')
+    expect(wrapper.get('a[href="/workspaces"]').attributes('aria-label')).toBe('Назад')
     expect(wrapper.find('[data-testid="export-organization"]').exists()).toBe(false)
+    expect(
+      fetchMock.mock.calls.some(([request]) => request.url.endsWith('/organization/tariff')),
+    ).toBe(false)
     wrapper.unmount()
   })
 })

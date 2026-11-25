@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { accountAfterComparison, hasAccountComparison, workspacesLocation } from '@/shared/lib'
 import { UiAlert, UiButton } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { TariffSelection } from '@/features/organization/select-tariff'
@@ -16,17 +17,33 @@ watch(
   },
 )
 const target = computed(() =>
-  route.query.from === 'integrations'
-    ? 'integrations'
-    : route.query.from === 'team'
-      ? 'settings-team'
-      : route.query.from === 'locations'
-        ? 'settings-company'
-        : 'settings-company',
+  route.query.from === 'account'
+    ? 'account'
+    : route.query.from === 'integrations'
+      ? 'integrations'
+      : route.query.from === 'team'
+        ? 'settings-team'
+        : route.query.from === 'locations'
+          ? 'settings-company'
+          : 'settings-company',
 )
 async function back() {
   if (changed.value || session.tenantId !== tenantAtEntry.value) {
     await router.push({ name: 'workspaces' })
+    return
+  }
+  if (target.value === 'account') {
+    const bound = hasAccountComparison(router, {
+      userId: session.user?.id ?? null,
+      tenantId: session.tenantId,
+    })
+    if (!bound || !session.can('organization.manage')) {
+      await router.replace(workspacesLocation)
+    } else if (router.options.history.state.back === '/account') {
+      router.back()
+    } else {
+      await router.replace(accountAfterComparison(router))
+    }
     return
   }
   const permitted =
@@ -49,11 +66,13 @@ async function back() {
       v-else
       workspace
       :continue-label="
-        target === 'integrations'
-          ? 'Вернуться к подключениям'
-          : target === 'settings-team'
-            ? 'Вернуться к команде'
-            : 'Вернуться к точкам'
+        target === 'account'
+          ? 'Вернуться в аккаунт'
+          : target === 'integrations'
+            ? 'Вернуться к подключениям'
+            : target === 'settings-team'
+              ? 'Вернуться к команде'
+              : 'Вернуться к точкам'
       "
       @cancel="back"
       @complete="back"

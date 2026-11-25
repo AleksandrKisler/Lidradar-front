@@ -97,13 +97,13 @@ for (const initial of ['never', 'active', 'revoked'] as const) {
       }
       await expect(page.getByRole('link', { name: /Открыть аккаунт/ })).toHaveAttribute(
         'href',
-        '/settings/account',
+        '/account',
       )
       expect(fixture.writes()).toEqual([])
       expect(fixture.calls.every((call) => call.tenant === TENANT_ID)).toBe(true)
       await capture(page, testInfo, `main-${initial}`)
       await page.getByRole('link', { name: /Открыть аккаунт/ }).click()
-      await expect(page).toHaveURL(/\/settings\/account$/)
+      await expect(page).toHaveURL(/\/account$/)
       await expect(page.getByRole('heading', { name: 'Мои данные', exact: true })).toBeVisible()
       await expect(
         page.getByRole('heading', { name: 'Удаление аккаунта', exact: true }),
@@ -291,11 +291,12 @@ test('R57 readonly active status has no forbidden writes or member reads', async
       await item.dispatchEvent('click')
       await expect(page).toHaveURL(/\/settings\/privacy$/)
     }
-    await expect(navigation.locator('li')).toHaveCount(6)
+    await expect(navigation.locator('li')).toHaveCount(5)
+    await expect(navigation.getByText('Аккаунт', { exact: true })).toHaveCount(0)
     const selector = page.getByLabel('Раздел настроек', { exact: true })
-    await expect(navigation.locator('a')).toHaveCount(3)
+    await expect(navigation.locator('a')).toHaveCount(2)
     if (page.viewportSize()!.width < 1024) await expect(selector).toHaveCount(0)
-    else await expect(selector.locator('option')).toHaveCount(3)
+    else await expect(selector.locator('option')).toHaveCount(2)
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 
     await expect(

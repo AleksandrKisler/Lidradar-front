@@ -15,6 +15,11 @@ export const routes: RouteRecordRaw[] = [
   // пользователя без организации — к её созданию или выбору.
   { path: '/', name: 'home', redirect: { name: 'radar' } },
   {
+    path: '/settings/account',
+    name: 'settings-account',
+    redirect: { name: 'account', query: {}, hash: '' },
+  },
+  {
     path: '/',
     component: () => import('../layouts/AuthLayout.vue'),
     children: [
@@ -60,13 +65,6 @@ export const routes: RouteRecordRaw[] = [
         name: 'workspaces',
         component: () => import('@/pages/workspaces').then((m) => m.WorkspacesPage),
         meta: { access: 'session', title: 'Рабочие пространства' },
-      },
-      // Данные и закрытие аккаунта (ADR 0059) не зависят от организации: доступны и тем, у кого её нет.
-      {
-        path: 'account',
-        name: 'account',
-        component: () => import('@/pages/account').then((m) => m.AccountPage),
-        meta: { access: 'session', title: 'Аккаунт и данные' },
       },
       {
         path: 'invitations/accept',
@@ -141,6 +139,12 @@ export const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('../layouts/OnboardingLayout.vue'),
     children: [
+      {
+        path: 'account',
+        name: 'account',
+        component: () => import('@/pages/account').then((m) => m.AccountPage),
+        meta: { access: 'session', title: 'Аккаунт' },
+      },
       {
         path: 'onboarding',
         name: 'onboarding',
@@ -344,12 +348,6 @@ export const routes: RouteRecordRaw[] = [
         name: 'settings-privacy',
         component: () => import('@/pages/settings').then((m) => m.SettingsPrivacyPage),
         meta: { access: 'tenant', title: 'Данные и согласие', shell: 'radar' },
-      },
-      {
-        path: 'settings/account',
-        name: 'settings-account',
-        component: () => import('@/pages/settings').then((m) => m.SettingsAccountPage),
-        meta: { access: 'tenant', title: 'Аккаунт', shell: 'radar' },
       },
     ],
   },

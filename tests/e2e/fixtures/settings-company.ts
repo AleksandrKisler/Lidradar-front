@@ -281,7 +281,7 @@ export async function prepareSettingsScenario(
     await expect(
       page.getByText(
         scenario === 'refreshing'
-          ? 'Обновляем данные. Предыдущие значения остаются на экране.'
+          ? 'Изменения сохраняются отдельно в каждом блоке.'
           : 'Параметры компании не обновлены',
         { exact: true },
       ),

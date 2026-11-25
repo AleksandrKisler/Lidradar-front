@@ -746,9 +746,13 @@ async function mockSettingsCompany(
 async function triggerRefresh(page: Page, control: SettingsControl, mode: 'fail' | 'hang') {
   control.mode = mode
   await page.clock.setFixedTime(new Date(NOW.getTime() + 10 * 60_000))
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event('visibilitychange', { bubbles: true })),
-  )
+  await Promise.all([
+    page.waitForRequest(
+      (request) =>
+        request.method() === 'GET' && new URL(request.url()).pathname === '/api/v1/organization',
+    ),
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))),
+  ])
 }
 
 async function openSettingsCompany(page: Page): Promise<void> {
@@ -775,7 +779,7 @@ const settingsFlows: AccessFlow[] = [
         const control = await mockSettingsCompany(page)
         await openSettingsCompany(page)
         await triggerRefresh(page, control, 'hang')
-        await page.getByText('Обновляем данные. Предыдущие значения остаются на экране.').waitFor()
+        await page.getByText('Изменения сохраняются отдельно в каждом блоке.').waitFor()
       },
       loading: async (page) => {
         await mockSettingsCompany(page, { hang: true })

@@ -161,11 +161,7 @@ watch(hoursDirty, (dirty) => {
   else window.removeEventListener('beforeunload', beforeUnload)
 })
 
-/** Первое чтение ещё идёт; повторное чтение и ошибка повтора различаются. */
 const initialLoading = computed(() => organization.isPending.value || locations.isPending.value)
-const refreshing = computed(
-  () => !initialLoading.value && (organization.isFetching.value || locations.isFetching.value),
-)
 const refreshFailed = computed(
   () =>
     (organization.isError.value && Boolean(organization.data.value)) ||
@@ -261,16 +257,12 @@ const priceCaption = computed(
         </UiAlert>
       </div>
       <p
-        v-else-if="initialLoading || refreshing"
+        v-else-if="initialLoading"
         class="flex items-center gap-3 text-meta text-secondary"
         role="status"
       >
         <UiSpinner class="size-4 text-brand" />
-        {{
-          initialLoading
-            ? 'Загружаем данные…'
-            : 'Обновляем данные. Предыдущие значения остаются на экране.'
-        }}
+        Загружаем данные…
       </p>
       <UiAlert v-else tone="warning" class="company-save-guidance w-full"
         >Изменения сохраняются отдельно в каждом блоке.<template #icon

@@ -144,6 +144,102 @@ test('R54 manager direct URL never fetches team lists', async ({ page }) => {
   }
 })
 
+for (const resource of ['приглашения', 'участника'] as const) {
+  test(`отзыв ${resource} при полной квоте снова открывает приглашения`, async ({ page }) => {
+    const fixture = await settingsTeamFixture(page, { seatLimit: 5 })
+    try {
+      await page.goto('/settings/team')
+      const quota = page.getByRole('region', { name: 'Места команды', exact: true })
+      const invite = page.getByRole('button', { name: 'Пригласить участника', exact: true })
+      await expect(quota).toContainText('Занято 5 из 5 мест')
+      await expect(quota.getByRole('link', { name: 'Сравнить тарифы', exact: true })).toBeVisible()
+      await expect(invite).toBeDisabled()
+      const dialog = page.getByRole('dialog')
+      if (resource === 'приглашения') {
+        await page
+          .getByRole('button', { name: 'Отозвать приглашение: Для менеджера вечерней смены' })
+          .click()
+        await dialog.getByRole('button', { name: 'Отозвать приглашение', exact: true }).click()
+      } else {
+        await page
+          .getByRole('button', { name: 'Изменить доступ: Анна Смирнова', exact: true })
+          .click()
+        await dialog.getByRole('button', { name: 'Отозвать доступ...', exact: true }).click()
+        await dialog.getByRole('button', { name: 'Отозвать доступ', exact: true }).click()
+      }
+      await expect(quota).toContainText('Занято 4 из 5 мест')
+      await expect(invite).toBeEnabled()
+      const deletion = resource === 'приглашения' ? 'revokeInvitation' : 'revokeMember'
+      expect(fixture.writes().map((call) => call.endpoint)).toEqual([deletion])
+      const writeAt = fixture.calls.findIndex((call) => call.endpoint === deletion)
+      expect(fixture.calls.slice(writeAt + 1)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ endpoint: 'tariff', tenant: TENANT_ID }),
+        ]),
+      )
+    } finally {
+      fixture.dispose()
+    }
+  })
+}
+
+test('409 сохраняет черновик и блокирует отправку до свободного места', async ({ page }) => {
+  const fixture = await settingsTeamFixture(page, { seatLimit: 5 })
+  fixture.setSeatUsed(4)
+  try {
+    await page.goto('/settings/team')
+    await page.getByRole('button', { name: 'Пригласить участника', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.locator('input[value=OWNER]').check()
+    await dialog.locator('textarea').fill('Черновик')
+    const submit = dialog.getByRole('button', { name: 'Создать приглашение', exact: true })
+    await expect(submit).toBeEnabled()
+    fixture.hold('create')
+    const sent = page.waitForRequest(
+      (request) => request.method() === 'POST' && request.url().endsWith('/invitations'),
+    )
+    await submit.click()
+    await sent
+    fixture.setSeatUsed(5)
+    fixture.failures.set('create', { status: 409, code: 'TARIFF_STRUCTURE_LIMIT' })
+    fixture.release('create')
+    await expect(dialog).toContainText('Место заняли до создания приглашения')
+    await expect(dialog.getByTestId('invite-quota')).toContainText('Занято 5 из 5 мест')
+    await expect(dialog.locator('textarea')).toHaveValue('Черновик')
+    await expect(dialog.locator('input[value=OWNER]')).toBeChecked()
+    await expect(submit).toBeDisabled()
+    await dialog.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit())
+    expect(fixture.writes()).toHaveLength(1)
+  } finally {
+    fixture.dispose()
+  }
+})
+
+test('код последнего места остаётся доступен, фокус возвращается к участникам', async ({
+  page,
+}) => {
+  const fixture = await settingsTeamFixture(page, { seatLimit: 5 })
+  fixture.invitations[0]!.status = 'REVOKED'
+  try {
+    await page.goto('/settings/team')
+    const invite = page.getByRole('button', { name: 'Пригласить участника', exact: true })
+    await invite.click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Создать приглашение', exact: true }).click()
+    await expect(dialog.getByTestId('invitation-code')).toHaveText(TEAM_CODE)
+    await dialog.getByRole('button', { name: 'Готово', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Места команды' })).toContainText(
+      'Growth · Занято 5 из 5 мест',
+    )
+    await expect(invite).toBeDisabled()
+    await expect(page.getByRole('heading', { name: 'Участники с доступом' })).toBeFocused()
+    expect(fixture.writes().map((call) => call.endpoint)).toEqual(['create'])
+  } finally {
+    fixture.dispose()
+  }
+})
+
 for (const [width, height, kind] of [
   [320, 640, 'invite'],
   [375, 500, 'role'],

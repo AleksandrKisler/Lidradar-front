@@ -40,7 +40,7 @@ export function notificationDefault(riskType: Preference['riskType']): Preferenc
     isDefault: true,
   }
 }
-/** Matches all six rows in approved1393:15150, including origin and quiet hours. */
+/** The six effective rules in approved Settings V2 nodes 3023:4248, 3490:4841 and 3490:5307. */
 export function approvedNotificationPreferences(): Preference[] {
   return NOTIFICATION_RULES.map(([riskType], index) => ({
     ...notificationDefault(riskType),

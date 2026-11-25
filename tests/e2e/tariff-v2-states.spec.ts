@@ -570,7 +570,8 @@ test('settings Company tablet quota CTA remains separate', async ({ page }, info
     }),
   )
   await page.goto('/settings/company')
-  const quota = page.getByRole('status').filter({ hasText: 'Достигнут лимит точек' })
+  const quota = page.getByRole('region', { name: 'Лимит точек', exact: true })
+  await expect(quota).toContainText('Для новой точки выберите другой тариф.')
   const cta = quota.getByRole('link', { name: 'Сравнить тарифы', exact: true })
   await expect(cta).toBeVisible()
   await expect(cta).toHaveAttribute('href', '/settings/tariff?from=locations')
@@ -625,4 +626,43 @@ test('team laptop constrained offset keeps dialog and primary fully visible', as
     dialog.getByRole('button', { name: 'Создать приглашение', exact: true }),
   ).toBeInViewport({ ratio: 1 })
   await capture(page, info, 'team-laptop-1024')
+})
+
+for (const [section, from, lists] of [
+  ['company', 'locations', ['locations']],
+  ['team', 'team', ['organization/members', 'organization/invitations']],
+] as const) {
+  test(`settings ${section} can open required tariff selection when protected lists fail`, async ({
+    page,
+  }) => {
+    const f = await fixture(page)
+    for (const list of lists)
+      await page.route(`**/api/v1/${list}`, (route) =>
+        route.fulfill({
+          status: 409,
+          json: { error: { code: 'TARIFF_SELECTION_REQUIRED', message: '' } },
+        }),
+      )
+
+    await page.goto(`/settings/${section}`)
+    const choose = page.locator(`main a[href="/settings/tariff?from=${from}"]`).first()
+    await expect(choose).toBeVisible()
+    await expect(choose).toHaveAccessibleName(/тариф/i)
+    await choose.click()
+    await expect(page).toHaveURL(new RegExp(`/settings/tariff[?]from=${from}$`))
+    await page.getByRole('button', { name: 'Отмена', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/settings/${section}$`))
+    expect(f.posts).toEqual([])
+  })
+}
+
+test('settings Company keeps the tariff entrance with free capacity', async ({ page }) => {
+  await fixture(page, assigned('GROWTH'))
+  await page.goto('/settings/company')
+  await expect(
+    page
+      .getByRole('region', { name: 'Лимит точек', exact: true })
+      .getByRole('link', { name: 'Сравнить тарифы', exact: true }),
+  ).toHaveAttribute('href', '/settings/tariff?from=locations')
+  await expect(page.getByRole('button', { name: 'Добавить точку', exact: true })).toBeEnabled()
 })

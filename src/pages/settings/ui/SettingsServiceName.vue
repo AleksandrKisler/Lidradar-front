@@ -7,7 +7,7 @@ defineProps<{ name: string }>()
     <template #default="{ describedBy }">
       <button
         type="button"
-        class="line-clamp-2 w-full break-words text-left text-base leading-[22px] font-semibold text-ink"
+        class="line-clamp-2 w-full break-words text-left text-base leading-[22px] font-semibold text-ink lg:text-[15px]"
         :aria-label="`Полное название услуги «${name}»`"
         :aria-describedby="describedBy"
       >

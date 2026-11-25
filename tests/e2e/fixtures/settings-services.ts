@@ -18,6 +18,7 @@ export async function settingsServicesFixture(
   options: {
     empty?: boolean
     longNames?: boolean
+    visual?: boolean
     sessionName?: string
     traceId?: string
     role?: 'OWNER' | 'MANAGER'
@@ -29,9 +30,10 @@ export async function settingsServicesFixture(
     sessionName: options.sessionName,
     traceId: options.traceId,
   })
+  if (options.visual) await page.clock.setFixedTime(new Date('2026-11-23T11:30:00Z'))
   const examples: Array<[string, string | null, string | null]> = [
     ['Полировка кузова', '31000.00', '31000.00'],
-    ['Химчистка', '8000.00', '12000.00'],
+    [options.visual ? 'Химчистка салона' : 'Химчистка', '8000.00', '12000.00'],
     ['Комплексная мойка', '1500.00', null],
     ['Удаление царапин', null, '3500.00'],
     ['Керамическое покрытие', null, null],
@@ -45,7 +47,7 @@ export async function settingsServicesFixture(
           ? `${name} ${'профессиональный уход за автомобилем '.repeat(4)}`
           : name,
         normalizedName: name.toLowerCase(),
-        locationId: index === 0 ? FIRST_LOCATION : index === 1 ? SECOND_LOCATION : null,
+        locationId: options.visual ? null : ([FIRST_LOCATION, SECOND_LOCATION][index] ?? null),
         priceFrom,
         priceTo,
         currency: 'RUB',

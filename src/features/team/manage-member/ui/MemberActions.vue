@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { useQueryClient } from '@tanstack/vue-query'
+import { onboardingTariffKeys } from '@/entities/organization'
 import { describeError, isApiError } from '@/shared/api'
-import { UiButton, UiSheetDialog, UiTooltip } from '@/shared/ui'
+import { UiButton, UiSheetDialog } from '@/shared/ui'
 import { roleLabel } from '@/entities/session'
 import {
   memberActionAvailability,
-  TeamIcon,
   TeamRolePicker,
   type Member,
   type TeamRole,
@@ -23,6 +24,7 @@ const emit = defineEmits<{
   revoked: [member: Member, self: boolean]
   dialogChanged: [open: boolean]
 }>()
+const queryClient = useQueryClient()
 const commands = useMemberCommands(() => props.tenantId)
 const availability = computed(() => memberActionAvailability(props.member, props.members))
 const self = computed(() => props.member.userId === props.currentUserId)
@@ -45,10 +47,10 @@ const traceId = computed(() => (isApiError(error.value) ? error.value.traceId : 
 let generation = 0
 let alive = true
 const context = () => `${props.tenantId}:${props.currentUserId}:${props.member.userId}`
-function start(kind: 'role' | 'revoke') {
+function start() {
   error.value = null
   selected.value = props.member.role
-  dialog.value = kind
+  dialog.value = 'role'
 }
 function close() {
   if (!pending.value) dialog.value = null
@@ -75,7 +77,14 @@ async function submit(kind: 'role' | 'revoke'): Promise<void> {
   error.value = null
   try {
     if (kind === 'role') await commands.changeRole.mutateAsync({ ...target, role })
-    else await commands.revoke.mutateAsync(target)
+    else {
+      await commands.revoke.mutateAsync(target)
+      void queryClient.invalidateQueries({
+        queryKey: onboardingTariffKeys.current(target.tenantId),
+        exact: true,
+        refetchType: alive && key === context() && generation === version ? 'active' : 'none',
+      })
+    }
     if (!alive || key !== context() || generation !== version) return
     dialog.value = kind === 'role' && !target.self ? 'saved' : null
     if (kind === 'role') emit('roleChanged', target.member, role, target.self)
@@ -101,38 +110,16 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div
-    v-if="member.status === 'ACTIVE' || dialog !== null"
-    class="flex items-center justify-end md:w-16 md:justify-center"
-  >
-    <template v-if="availability.changeRole">
-      <UiTooltip v-slot="{ describedBy }" text="Изменить доступ">
-        <button
-          type="button"
-          class="flex h-11 w-12 items-center justify-end rounded-field md:justify-center text-link hover:bg-canvas focus-visible:outline-2 focus-visible:outline-link"
-          :aria-label="`Изменить доступ: ${member.displayName}`"
-          :aria-describedby="describedBy"
-          @click="start('role')"
-        >
-          <span class="flex size-7 items-center justify-center rounded-field"
-            ><TeamIcon name="pencil"
-          /></span>
-        </button>
-      </UiTooltip>
-      <UiTooltip v-slot="{ describedBy }" text="Отозвать доступ">
-        <button
-          type="button"
-          class="flex h-11 w-12 items-center justify-end rounded-field md:justify-center text-danger hover:bg-canvas focus-visible:outline-2 focus-visible:outline-link md:hidden"
-          :aria-label="`Отозвать доступ: ${member.displayName}`"
-          :aria-describedby="describedBy"
-          @click="start('revoke')"
-        >
-          <span class="flex size-7 items-center justify-center rounded-field"
-            ><TeamIcon name="trash"
-          /></span>
-        </button>
-      </UiTooltip>
-    </template>
+  <div v-if="member.status === 'ACTIVE' || dialog !== null">
+    <UiButton
+      v-if="availability.changeRole"
+      variant="plain"
+      size="sm"
+      class="min-h-11 max-w-full !px-4 text-left !text-[15px] !font-semibold !whitespace-normal !text-link hover:bg-canvas"
+      :aria-label="`Изменить доступ: ${member.displayName}`"
+      @click="start"
+      >Изменить доступ</UiButton
+    >
     <UiSheetDialog
       vnext
       :open="dialog !== null"

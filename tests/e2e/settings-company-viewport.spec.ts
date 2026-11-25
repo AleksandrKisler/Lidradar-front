@@ -1,5 +1,10 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { openSettings, settingsFixture, type SettingsFixture } from './fixtures/settings-company'
+import {
+  deferred,
+  openSettings,
+  settingsFixture,
+  type SettingsFixture,
+} from './fixtures/settings-company'
 
 test.use({ locale: 'ru-RU', timezoneId: 'Europe/Moscow', reducedMotion: 'reduce' })
 let fixture: SettingsFixture | undefined
@@ -140,26 +145,34 @@ test('reconnecting keeps the existing warning and settings geometry until the st
   })
   fixture = await settingsFixture(page)
   let calls = 0
-  let release = () => {}
+  const initialResponse = deferred()
+  const reconnectResponse = deferred()
   await page.route('**/api/v1/events', async (route) => {
-    const attempt = ++calls
-    if (attempt > 1) await new Promise<void>((resolve) => (release = resolve))
-    await route.fulfill({ status: attempt === 1 ? 503 : 200, body: '{}' }).catch(() => {})
+    const first = ++calls === 1
+    await (first ? initialResponse.promise : reconnectResponse.promise)
+    await route.fulfill({ status: first ? 503 : 200, body: '{}' }).catch(() => {})
   })
   try {
     await openSettings(page)
-    const warning = page.getByRole('status').filter({ hasText: 'Обновления недоступны:' })
-    await expect(warning).toBeVisible()
+    // Fail the stream once the settings shell is mounted and tracking the transport state.
+    await expect.poll(() => calls).toBe(1)
+    const warning = page.getByRole('status').filter({
+      hasText: 'Обновления недоступны: обновляйте вручную',
+    })
+    await expect(warning).toHaveCount(0)
     await page.evaluate(() => document.fonts.ready)
+    initialResponse.release()
+    await expect(warning).toBeVisible()
     const company = page.getByRole('region', { name: 'Компания', exact: true })
     const top = (await company.boundingBox())!.y
     await expect.poll(() => calls, { timeout: 10_000 }).toBe(2)
     await expect(warning).toBeVisible()
     expect((await company.boundingBox())!.y).toBe(top)
-    release()
+    reconnectResponse.release()
     await expect(warning).toHaveCount(0)
     expect(calls).toBe(2)
   } finally {
-    release()
+    initialResponse.release()
+    reconnectResponse.release()
   }
 })

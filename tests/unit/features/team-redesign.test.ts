@@ -103,19 +103,95 @@ describe('R54 одноразовый код и контекст', () => {
     vi.mocked(createInvitation).mockRejectedValue(
       new ApiError({ httpStatus: 0, code: 'NETWORK_ERROR' }),
     )
-    setup()
+    const { client } = setup()
+    const refetch = vi.spyOn(client, 'refetchQueries')
     await settle()
     await dialog().get('textarea').setValue('Для коллеги')
     await dialog().get('form').trigger('submit')
     await settle()
     expect(dialog().text()).toContain('Результат создания неизвестен')
     expect(button('Создать приглашение').attributes('disabled')).toBeDefined()
+    const previousTariffReads = vi.mocked(fetchOrganizationTariff).mock.calls.length
+    await button('Обновить список и квоту').trigger('click')
+    await settle()
+    expect(vi.mocked(fetchOrganizationTariff)).toHaveBeenCalledTimes(previousTariffReads + 1)
+    expect(refetch).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: teamKeys.invitations('t1') }),
+      { throwOnError: true },
+    )
+    expect((dialog().get('textarea').element as HTMLTextAreaElement).value).toBe('Для коллеги')
     await dialog().get('form').trigger('submit')
     await settle()
     expect(createInvitation).toHaveBeenCalledTimes(1)
     expect(dialog().find('[data-testid=invitation-code]').exists()).toBe(false)
   })
-  it('ACK201 + read fail сохраняет код, ошибка списка не превращается в ошибку POST', async () => {
+  it('сбой предварительного GET сохраняет черновик и даёт повторить только проверку', async () => {
+    setup()
+    await settle()
+    await dialog().get('input[value=OWNER]').setValue()
+    await dialog().get('textarea').setValue('Для коллеги')
+    vi.mocked(fetchOrganizationTariff).mockRejectedValueOnce(
+      new ApiError({ httpStatus: 503, code: 'UNAVAILABLE' }),
+    )
+    await dialog().get('form').trigger('submit')
+    await settle()
+    expect(createInvitation).not.toHaveBeenCalled()
+    expect(dialog().text()).toContain('Приглашение не отправлено')
+    expect(dialog().text()).not.toContain('Результат создания неизвестен')
+    expect((dialog().get('textarea').element as HTMLTextAreaElement).value).toBe('Для коллеги')
+    expect((dialog().get('input[value=OWNER]').element as HTMLInputElement).checked).toBe(true)
+    await button('Проверить места').trigger('click')
+    await settle()
+    expect(createInvitation).not.toHaveBeenCalled()
+    expect(button('Создать приглашение').attributes('disabled')).toBeUndefined()
+  })
+
+  it('двойная отправка при свободной квоте запускает один POST', async () => {
+    const request = deferred<IssuedInvitation>()
+    vi.mocked(createInvitation).mockReturnValue(request.promise)
+    setup()
+    await settle()
+    const form = dialog().get('form')
+    await Promise.all([form.trigger('submit'), form.trigger('submit')])
+    await settle()
+    expect(createInvitation).toHaveBeenCalledTimes(1)
+    request.resolve(issued)
+    await settle()
+    expect(dialog().get('[data-testid=invitation-code]').text()).toBe(issued.code)
+  })
+
+  it('409 перечитывает квоту, сохраняет черновик и требует явный повтор при свободном месте', async () => {
+    setup()
+    await settle()
+    await dialog().get('input[value=OWNER]').setValue()
+    await dialog().get('textarea').setValue('Для коллеги')
+    vi.mocked(createInvitation).mockImplementationOnce(async () => {
+      const quota = await vi.mocked(fetchOrganizationTariff)('t1')
+      vi.mocked(fetchOrganizationTariff).mockResolvedValueOnce({ ...quota, seatUsed: 5 })
+      throw new ApiError({ httpStatus: 409, code: 'TARIFF_STRUCTURE_LIMIT' })
+    })
+    await dialog().get('form').trigger('submit')
+    await settle()
+    expect(dialog().text()).toContain('Место заняли до создания приглашения')
+    expect(dialog().text()).toContain('Занято 5 из 5 мест')
+    expect((dialog().get('textarea').element as HTMLTextAreaElement).value).toBe('Для коллеги')
+    expect((dialog().get('input[value=OWNER]').element as HTMLInputElement).checked).toBe(true)
+    expect(button('Создать приглашение').attributes('disabled')).toBeDefined()
+    await dialog().get('form').trigger('submit')
+    expect(createInvitation).toHaveBeenCalledTimes(1)
+
+    await button('Проверить места').trigger('click')
+    await settle()
+    expect(createInvitation).toHaveBeenCalledTimes(1)
+    expect(button('Создать приглашение').attributes('disabled')).toBeUndefined()
+    await dialog().get('form').trigger('submit')
+    await settle()
+    expect(createInvitation).toHaveBeenCalledTimes(2)
+    expect(createInvitation).toHaveBeenLastCalledWith('t1', { role: 'OWNER', note: 'Для коллеги' })
+    expect(dialog().get('[data-testid=invitation-code]').text()).toBe(issued.code)
+  })
+
+  it('ACK201 сохраняет код при сбоях чтения списка и квоты', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const read = vi.fn().mockResolvedValue([])
     const Host = defineComponent({
@@ -141,11 +217,19 @@ describe('R54 одноразовый код и контекст', () => {
     )
     await settle()
     read.mockRejectedValue(new ApiError({ httpStatus: 500, code: 'INTERNAL_ERROR' }))
+    vi.mocked(createInvitation).mockImplementationOnce(async () => {
+      vi.mocked(fetchOrganizationTariff).mockRejectedValueOnce(
+        new ApiError({ httpStatus: 503, code: 'UNAVAILABLE' }),
+      )
+      return issued
+    })
     await dialog().get('form').trigger('submit')
     await settle()
     expect(createInvitation).toHaveBeenCalledTimes(1)
     expect(dialog().get('[data-testid=invitation-code]').text()).toBe(issued.code)
     expect(dialog().text()).toContain('Список приглашений не обновлён')
+    expect(dialog().text()).toContain('Не удалось проверить места команды')
+    expect(dialog().text()).not.toContain('Результат создания неизвестен')
     expect(button('Готово').attributes('disabled')).toBeUndefined()
   })
   it('clipboard feedback появляется только после resolved write, отказ позволяет повтор', async () => {

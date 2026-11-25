@@ -442,9 +442,9 @@ describe('ExportOrganizationCard', () => {
     )
     const wrapper = mount(ExportOrganizationCard, { props: { tenantId: 'tenant-a' } })
     expect(wrapper.text()).toContain(
-      'Пароли и ключи доступа, служебные данные и личные данные участников.',
+      'Пароли, ключи доступа, служебные данные и личные данные участников в архив не входят.',
     )
-    expect(wrapper.text()).toContain('Не чаще 3 раз в час')
+    expect(wrapper.text()).toContain('До 3 выгрузок в час')
     await wrapper.get('[data-testid="export-organization"]').trigger('click')
     await settle()
 

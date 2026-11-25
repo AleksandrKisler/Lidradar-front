@@ -56,13 +56,17 @@ const fields = reactive([
     key: 'defaultCurrency' as const,
     label: 'Основная валюта',
     value: defaultCurrency,
-    attrs: { name: 'organizationCurrency', class: 'min-w-0', options: CURRENCY_CODE_OPTIONS },
+    attrs: {
+      name: 'organizationCurrency',
+      class: 'company-select min-w-0',
+      options: CURRENCY_CODE_OPTIONS,
+    },
   },
   {
     key: 'defaultTimezone' as const,
     label: 'Часовой пояс',
     value: defaultTimezone,
-    attrs: { name: 'organizationTimezone', class: 'min-w-0', options: zones },
+    attrs: { name: 'organizationTimezone', class: 'company-select min-w-0', options: zones },
   },
 ])
 
@@ -220,15 +224,12 @@ watch(
 </script>
 
 <template>
-  <form class="lr-of flex flex-col gap-4" novalidate @submit.prevent="onSubmit">
-    <div
-      class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-[1.875fr_minmax(0,1fr)_minmax(192px,1fr)] [&>div]:min-w-0"
-    >
+  <form class="lr-of flex flex-col gap-3.5 md:gap-4" novalidate @submit.prevent="onSubmit">
+    <div class="grid grid-cols-1 gap-3 md:grid-cols-3 md:gap-4 [&>div]:min-w-0">
       <UiField
         v-for="field in fields"
         :key="field.key"
         v-slot="{ id, describedBy, invalid }"
-        :class="field.key === 'name' ? 'md:col-span-2 lg:col-span-1' : ''"
         :label="field.label"
         label-style="compact"
         :error="errors[field.key]"
@@ -253,23 +254,18 @@ watch(
       Введённые данные остались в форме. Повторите сохранение.
       <template #icon><UiGlyph name="circle-alert" class="size-5" /></template>
     </UiAlert>
-    <div class="flex flex-col gap-4 md:flex-row md:items-center">
-      <p class="min-w-0 flex-1 text-xs leading-[18px] text-muted max-md:leading-4">
-        Валюта не пересчитывает прежние суммы. Часовой<br class="hidden md:block lg:hidden" />
-        пояс используется в отчётах и уведомлениях.
-      </p>
-      <UiButton
-        type="submit"
-        class="w-full md:w-[220px] md:shrink-0"
-        :class="!isSubmitting ? 'disabled:bg-line disabled:text-muted disabled:opacity-100' : ''"
-        :disabled="!hasChanges || confirmOpen"
-        :loading="isSubmitting"
-      >
-        {{
-          isSubmitting ? 'Сохраняем…' : errorView ? 'Повторить сохранение' : 'Сохранить компанию'
-        }}
-      </UiButton>
-    </div>
+    <p class="text-[15px] leading-[22px] text-[#495b72]">
+      Часовой пояс задаёт время отчётов и уведомлений. При смене валюты прежние суммы сохраняются.
+    </p>
+    <UiButton
+      type="submit"
+      class="w-full md:w-[194px]"
+      :class="!isSubmitting ? 'disabled:bg-line disabled:text-muted disabled:opacity-100' : ''"
+      :disabled="!hasChanges || confirmOpen"
+      :loading="isSubmitting"
+    >
+      {{ isSubmitting ? 'Сохраняем…' : errorView ? 'Повторить сохранение' : 'Сохранить компанию' }}
+    </UiButton>
 
     <p v-if="saved" class="sr-only" role="status">Настройки компании сохранены.</p>
 
@@ -310,6 +306,15 @@ watch(
 </template>
 
 <style>
+.vnext .lr-of .ui-input,
+.vnext .lr-of .company-select {
+  font-size: 15px;
+}
+
+.vnext .lr-of .company-select {
+  border-radius: 12px;
+}
+
 .lr-of :is(input, select):disabled {
   opacity: 0.5;
 }

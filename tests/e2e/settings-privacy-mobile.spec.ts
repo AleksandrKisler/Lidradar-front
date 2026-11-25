@@ -13,7 +13,8 @@ test.use({ viewport: { width: 390, height: 844 } })
 
 const heading = (page: Page) =>
   page.getByRole('heading', { name: 'Данные и конфиденциальность', exact: true })
-const navigation = (page: Page) => page.getByRole('navigation', { name: 'Разделы настроек' })
+const selector = (page: Page) => page.locator('#settings-section')
+const sectionMenu = (page: Page) => page.getByRole('dialog', { name: 'Разделы настроек' })
 const mainStates = [
   'never',
   'active',
@@ -173,29 +174,43 @@ for (const state of mainStates) {
     try {
       const titleBox = await heading(page).boundingBox()
       expect(titleBox!.x).toBe(16)
+      const settings = page.getByRole('heading', { name: 'Настройки', exact: true, level: 1 })
+      await expect(settings).toHaveCount(1)
+      await expect(selector(page)).toHaveCount(1)
+      await expect(selector(page)).toHaveAccessibleName('Раздел настроек: Данные')
+      await expect(page.getByRole('navigation', { name: 'Разделы настроек' })).toHaveCount(0)
+      const settingsBox = (await settings.boundingBox())!
+      const selectorBox = (await selector(page).boundingBox())!
+      expect(selectorBox).toMatchObject({ x: 16, width: 358, height: 48 })
+      expect(selectorBox.y - settingsBox.y - settingsBox.height).toBe(16)
+      expect(titleBox!.y - selectorBox.y - selectorBox.height).toBe(16)
       if (state === 'never') {
-        expect(titleBox!.y).toBe(88)
         const appbar = page
           .locator('header')
           .filter({ has: page.getByRole('button', { name: 'Меню', exact: true }) })
-        expect(await appbar.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390, height: 64 })
+        expect(await appbar.boundingBox()).toMatchObject({ x: 16, y: 16, width: 358, height: 64 })
+        expect(settingsBox.y).toBe(96)
+        const consent = (await page
+          .getByRole('region', { name: 'Обучение моделей' })
+          .boundingBox())!
+        const archive = (await page
+          .getByRole('region', { name: 'Копия данных компании' })
+          .boundingBox())!
+        const documents = (await page.getByRole('region', { name: 'Документы' }).boundingBox())!
+        expect(consent.y - titleBox!.y - titleBox!.height).toBe(16)
+        expect(archive.y - consent.y - consent.height).toBe(16)
+        expect(documents.y - archive.y - archive.height).toBe(16)
       }
-      await expect(heading(page)).toHaveCSS('font-size', '20px')
-      await expect(heading(page)).toHaveCSS('line-height', '28px')
-      await expect(navigation(page).getByRole('link')).toHaveCount(6)
-      await expect(page.getByLabel('Раздел настроек', { exact: true })).toHaveCount(0)
-      await inside(
-        navigation(page).getByRole('link', { name: 'Данные', exact: true }),
-        navigation(page),
-      )
+      await expect(heading(page)).toHaveCSS('font-size', '23px')
+      await expect(heading(page)).toHaveCSS('line-height', '26px')
       for (const section of await page.getByRole('main').locator('section').all()) {
         const box = await section.boundingBox()
         expect(box!.x).toBe(16)
         expect(box!.width).toBe(358)
         await expect(section).toHaveCSS('padding-left', '16px')
-        await expect(section).toHaveCSS('border-radius', '18px')
+        await expect(section).toHaveCSS('border-radius', '24px')
         await expect(section.getByRole('heading')).toHaveCSS('font-size', '20px')
-        await expect(section.getByRole('heading')).toHaveCSS('line-height', '28px')
+        await expect(section.getByRole('heading')).toHaveCSS('line-height', '26px')
         expect(await section.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
         for (const control of await section.getByRole('button').all()) {
           await inside(control, section)
@@ -207,8 +222,7 @@ for (const state of mainStates) {
         .all()) {
         expect(await feedback.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
       }
-      const account = page.getByRole('link', { name: 'Открыть аккаунт →', exact: true })
-      expect((await account.boundingBox())!.width).toBe(358)
+      await expect(page.locator('a[href^="/account"], a[href^="/settings/account"]')).toHaveCount(0)
       const legal = page.getByRole('region', { name: 'Документы', exact: true }).getByRole('link')
       const boxes = await Promise.all((await legal.all()).map((link) => link.boundingBox()))
       for (let index = 0; index < boxes.length; index++) {
@@ -303,7 +317,7 @@ for (const kind of ['grant', 'revoke'] as const) {
   }
 }
 
-test('mobile width320/375/390/430: local 1000px strip and full-width actions reflow', async ({
+test('mobile width320/375/390/430: section selector and full-width actions reflow', async ({
   page,
 }) => {
   const fixture = await settingsPrivacyFixture(page, { initial: 'revoked', longNames: true })
@@ -311,15 +325,9 @@ test('mobile width320/375/390/430: local 1000px strip and full-width actions ref
     for (const width of [320, 375, 390, 430]) {
       await page.setViewportSize({ width, height: 844 })
       await ready(page)
-      const strip = navigation(page)
-      expect(await strip.evaluate((node) => node.scrollWidth)).toBe(1000)
-      const active = strip.getByRole('link', { name: 'Данные', exact: true })
-      expect((await active.boundingBox())!.width).toBe(160)
-      await inside(active, strip)
-      if (width === 390) {
-        expect(await strip.evaluate((node) => node.scrollLeft)).toBe(642)
-        expect((await active.boundingBox())!.x).toBe(46)
-      }
+      await expect(selector(page)).toBeVisible()
+      await expect(selector(page)).toHaveAccessibleName('Раздел настроек: Данные')
+      expect(await selector(page).boundingBox()).toMatchObject({ x: 16, width: width - 32 })
       for (const section of await page.getByRole('main').locator('section').all()) {
         expect((await section.boundingBox())!.width).toBe(width - 32)
         for (const button of await section.getByRole('button').all()) {
@@ -363,8 +371,8 @@ test('mobile767/tablet768/1023/desktop1024: correct shell and one shared consent
     }
     await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: 'Дать согласие', exact: true })).toBeFocused()
-    await expect(heading(page)).toHaveCSS('font-size', '20px')
-    await expect(page.getByLabel('Раздел настроек', { exact: true })).toHaveCount(0)
+    await expect(heading(page)).toHaveCSS('font-size', '23px')
+    await expect(selector(page)).toHaveAccessibleName('Раздел настроек: Данные')
   } finally {
     fixture.dispose()
   }
@@ -489,7 +497,7 @@ test('mobile long actor/organization/trace/filename: no surface clipping and rea
   }
 })
 
-test('mobile keyboard links: four actual legal popups, then Account, without hover or writes', async ({
+test('mobile keyboard links: four actual legal popups without hover or writes', async ({
   page,
   browserName,
 }) => {
@@ -521,21 +529,17 @@ test('mobile keyboard links: four actual legal popups, then Account, without hov
       }
       await page.bringToFront()
       await link.focus()
-      await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+      if (index < 3) await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
     }
-    const account = page.getByRole('link', { name: 'Открыть аккаунт →', exact: true })
-    await expect(account).toBeFocused()
-    await expect(account).toBeInViewport()
-    await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/\/settings\/account$/)
-    await expect(page.getByRole('heading', { name: 'Мои данные', exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/\/settings\/privacy$/)
+    await expect(page.locator('a[href^="/account"], a[href^="/settings/account"]')).toHaveCount(0)
     expect(fixture.writes()).toEqual([])
   } finally {
     fixture.dispose()
   }
 })
 
-test('mobile local tabs: Home/End/arrows show entire focused control and Enter/back keeps Data visible', async ({
+test('mobile section selector: keyboard dismissal restores focus and activation opens another section', async ({
   page,
 }) => {
   const errors: string[] = []
@@ -543,29 +547,35 @@ test('mobile local tabs: Home/End/arrows show entire focused control and Enter/b
   const fixture = await settingsPrivacyFixture(page)
   try {
     await ready(page)
-    await navigation(page).getByRole('link', { name: 'Данные', exact: true }).focus()
-    for (const [key, name] of [
-      ['Home', 'Компания и график'],
-      ['ArrowRight', 'Услуги'],
-      ['End', 'Аккаунт'],
-      ['ArrowLeft', 'Данные'],
-      ['ArrowRight', 'Аккаунт'],
-    ]) {
-      await page.keyboard.press(key!)
-      const current = navigation(page).getByRole('link', { name: name!, exact: true })
-      await expect(current).toBeFocused()
-      await inside(current, navigation(page))
-    }
+    const trigger = selector(page)
+    const menu = sectionMenu(page)
+    await trigger.focus()
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/\/settings\/account$/)
-    await page.goBack()
-    await expect(
-      navigation(page).getByRole('link', { name: 'Данные', exact: true }),
-    ).toHaveAttribute('aria-current', 'page')
-    await inside(
-      navigation(page).getByRole('link', { name: 'Данные', exact: true }),
-      navigation(page),
+    await expect(menu).toBeVisible()
+    await expect(menu.getByRole('link')).toHaveText([
+      'Компания и график',
+      'Услуги',
+      'Уведомления',
+      'Команда',
+      'Данные',
+    ])
+    await expect(menu.getByRole('link', { name: 'Данные', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
     )
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    await page.keyboard.press('Enter')
+    const notifications = menu.getByRole('link', { name: 'Уведомления', exact: true })
+    await notifications.focus()
+    await inside(notifications, menu)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/settings\/notifications$/)
+    await expect(page.getByRole('heading', { name: 'Уведомления', exact: true })).toBeFocused()
+    await page.goBack()
+    await expect(trigger).toHaveAccessibleName('Раздел настроек: Данные')
+    await expect(heading(page)).toBeVisible()
     await noOverflow(page)
     expect(errors).toEqual([])
     expect(fixture.writes()).toEqual([])
@@ -642,7 +652,9 @@ test.describe('mobile touch and reduced motion', () => {
     const fixture = await settingsPrivacyFixture(page)
     try {
       await ready(page)
-      await navigation(page).getByRole('link', { name: 'Данные', exact: true }).tap()
+      await selector(page).tap()
+      await sectionMenu(page).getByRole('link', { name: 'Данные', exact: true }).tap()
+      await expect(sectionMenu(page)).toHaveCount(0)
       await page.getByRole('button', { name: 'Дать согласие', exact: true }).tap()
       const dialog = privacyDialog(page)
       await expect(dialog).toBeVisible()
@@ -657,7 +669,7 @@ test.describe('mobile touch and reduced motion', () => {
       fixture.dispose()
     }
   })
-  test('Chromium native synthetic mobile drag stays local and does not activate a link', async ({
+  test('Chromium native synthetic horizontal drag does not activate the section selector', async ({
     page,
     browserName,
   }) => {
@@ -668,9 +680,8 @@ test.describe('mobile touch and reduced motion', () => {
     const fixture = await settingsPrivacyFixture(page)
     try {
       await ready(page)
-      const strip = navigation(page)
-      const before = await strip.evaluate((node) => node.scrollLeft)
-      const box = await strip.boundingBox()
+      const trigger = selector(page)
+      const box = await trigger.boundingBox()
       const session = await page.context().newCDPSession(page)
       try {
         const x = box!.x + 40,
@@ -685,9 +696,8 @@ test.describe('mobile touch and reduced motion', () => {
             touchPoints: [{ x: x + step * 35, y }],
           })
         await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await expect
-          .poll(() => strip.evaluate((node) => node.scrollLeft))
-          .toBeLessThan(before - 100)
+        await expect(sectionMenu(page)).toHaveCount(0)
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false')
         await expect(page).toHaveURL(/\/settings\/privacy$/)
         await noOverflow(page)
         expect(fixture.writes()).toEqual([])
@@ -710,7 +720,7 @@ test('mobile 200% text: long content and equal actions remain reachable without 
     await page.addStyleTag({ content: 'html { font-size: 200%; }' })
     await expect(
       page.getByRole('region', { name: 'Обучение моделей', exact: true }).locator('p').first(),
-    ).toHaveCSS('font-size', '28px')
+    ).toHaveCSS('font-size', '32px')
     await noOverflow(page)
     const dialog = await openPrivacyDialog(page)
     for (let step = 0; step < 5; step++) {

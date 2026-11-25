@@ -8,7 +8,7 @@ import { useSessionStore } from '@/entities/session'
 import { exportOrganizationData } from '@/entities/organization'
 import { usePrivacyContext } from '../model/use-privacy-context'
 
-const props = defineProps<{ tenantId: string; desktop?: boolean }>()
+const props = defineProps<{ tenantId: string }>()
 const session = useSessionStore()
 const busy = ref(false)
 const saved = ref<{ name: string; size: number } | null>(null)
@@ -81,45 +81,36 @@ async function download() {
     as="section"
     :padded="false"
     aria-labelledby="export-organization-title"
-    class="flex flex-col gap-4 p-4 md:p-6"
+    class="flex flex-col gap-3.5 border-0! p-4 text-[0.9375rem] leading-[1.375rem] text-[#495b72] shadow-[0_4px_16px_rgba(60,88,125,0.05)] md:gap-4 md:p-[22px] lg:p-6 lg:text-ink lg:shadow-[0_4px_8px_rgba(60,88,125,0.05)]"
   >
-    <h2 id="export-organization-title" class="text-xl leading-7 font-semibold text-ink">
+    <h3 id="export-organization-title" class="text-xl leading-[1.625rem] font-semibold text-ink">
       Копия данных компании
-    </h2>
-    <p class="text-sm text-muted">Рабочие данные и настройки в одном ZIP-архиве.</p>
-    <dl class="flex flex-col gap-3 text-sm leading-5 text-muted">
-      <dt class="font-medium text-ink">В архиве</dt>
-      <dd>
-        Команда, точки, услуги, подключения, контакты и переписки; сделки, риски, выручка, согласия
-        и журнал действий.
-      </dd>
-      <dt class="font-medium text-ink">Не входят</dt>
-      <dd>Пароли и ключи доступа, служебные данные и личные данные участников.</dd>
-    </dl>
-    <div class="flex flex-wrap items-center gap-3">
-      <UiButton
-        variant="secondary"
-        :loading="busy"
-        :style="{
-          width: desktop ? '210px' : '100%',
-          transitionDuration: '0s',
-          ...(busy || retryUntil > 0
-            ? {
-                backgroundColor: 'var(--color-line)',
-                color: 'var(--color-muted)',
-                opacity: busy ? 0.65 : 1,
-              }
-            : {}),
-        }"
-        :aria-disabled="retryUntil > 0 || undefined"
-        data-testid="export-organization"
-        @click="download"
-        >{{ busy ? 'Готовим архив…' : 'Скачать архив ZIP' }}</UiButton
-      >
-      <p class="text-xs leading-[18px] text-muted">
-        Не чаще 3 раз в час. Подготовка может занять несколько минут.
-      </p>
-    </div>
+    </h3>
+    <p class="lg:text-[1rem]">
+      ZIP-архив содержит команду, точки, услуги, подключения, контакты и переписки, сделки, риски,
+      выручку, согласия и журнал действий.
+    </p>
+    <p>Пароли, ключи доступа, служебные данные и личные данные участников в архив не входят.</p>
+    <p>До 3 выгрузок в час. Подготовка может занять несколько минут.</p>
+    <UiButton
+      variant="secondary"
+      :loading="busy"
+      class="w-full border-[#748298]! px-3! md:w-[180px] md:self-start"
+      :style="{
+        transitionDuration: '0s',
+        ...(busy || retryUntil > 0
+          ? {
+              backgroundColor: 'var(--color-line)',
+              color: 'var(--color-muted)',
+              opacity: busy ? 0.65 : 1,
+            }
+          : {}),
+      }"
+      :aria-disabled="retryUntil > 0 || undefined"
+      data-testid="export-organization"
+      @click="download"
+      >{{ busy ? 'Готовим архив…' : 'Скачать архив ZIP' }}</UiButton
+    >
     <p v-if="busy" role="status" class="text-xs leading-[18px] text-muted">
       После подготовки браузер начнёт скачивание. Большой архив может готовиться несколько минут.
     </p>

@@ -7,7 +7,12 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { describeError, isApiError, isUnknownResult } from '@/shared/api'
 import { dayKey, formatCalendarDate, formatTime } from '@/shared/lib'
 import { UiAlert, UiButton, UiSheetDialog, UiField, UiTextarea } from '@/shared/ui'
-import { useOnboardingTariff, tariffLabel } from '@/entities/organization'
+import {
+  getTariffQuota,
+  onboardingTariffKeys,
+  useOnboardingTariff,
+  tariffLabel,
+} from '@/entities/organization'
 import { roleLabel } from '@/entities/session'
 import {
   TeamRolePicker,
@@ -22,6 +27,7 @@ const props = defineProps<{
   tenantId: string
   timeZone: string
   contextKey?: string
+  returnFocus?: () => HTMLElement | null
   occupancy?: { active: number; pending: number } | null
 }>()
 const emit = defineEmits<{ issued: [invitation: IssuedInvitation] }>()
@@ -30,11 +36,23 @@ const queryClient = useQueryClient()
 const { current: tariff } = useOnboardingTariff(() => (open.value ? props.tenantId : null), {
   catalog: false,
 })
-const quotaFull = computed(
-  () =>
-    tariff.data.value?.seatLimit != null &&
-    tariff.data.value.seatUsed >= tariff.data.value.seatLimit,
+const quota = computed(() =>
+  getTariffQuota(tariff.data.value, 'seats', {
+    reading: tariff.isFetching.value,
+    failed: tariff.isError.value,
+  }),
 )
+const quotaBlocked = computed(() => !quota.value.canCreate)
+const occupancy = computed(() => {
+  const value = props.occupancy
+  if (
+    value &&
+    ['available', 'full'].includes(quota.value.status) &&
+    value.active + value.pending === quota.value.counts?.used
+  )
+    return value
+  return null
+})
 
 const { defineField, handleSubmit, errors, resetForm, submitCount } = useForm({
   validationSchema: toTypedSchema(inviteMemberSchema),
@@ -56,6 +74,8 @@ const copyError = ref(false)
 const copying = ref(false)
 const error = ref<unknown>(null)
 const unknown = ref(false)
+const quotaConflict = ref(false)
+const checkingState = ref(false)
 const readError = ref(false)
 const deadline = computed(() => {
   const value = issued.value?.invitation.expiresAt
@@ -71,44 +91,79 @@ const errorView = computed(() => (error.value ? describeError(error.value) : nul
 const traceId = computed(() => (isApiError(error.value) ? error.value.traceId : ''))
 const current = (key: string, version: number) =>
   alive && open.value && key === context() && version === generation
-async function refreshList(): Promise<void> {
+async function refreshState(): Promise<void> {
+  if (checkingState.value) return
   const key = context(),
     version = generation,
     tenantId = props.tenantId
-  try {
-    await queryClient.refetchQueries(
-      { queryKey: teamKeys.invitations(tenantId), type: 'active' },
+  checkingState.value = true
+  const [list] = await Promise.allSettled([
+    queryClient.refetchQueries(
+      { queryKey: teamKeys.invitations(tenantId), exact: true, type: 'active' },
       { throwOnError: true },
-    )
-    if (current(key, version)) readError.value = false
-  } catch {
-    if (current(key, version)) readError.value = true
+    ),
+    tariff.refetch(),
+  ])
+  if (current(key, version)) {
+    readError.value = list.status === 'rejected'
+    checkingState.value = false
   }
 }
-const onSubmit = handleSubmit(async (values) => {
-  if (pending.value || unknown.value || issued.value) return
+const canSubmit = computed(
+  () => !pending.value && !unknown.value && !issued.value && !quotaBlocked.value,
+)
+function onSubmit(event: Event) {
+  if (canSubmit.value) return submit(event)
+}
+const submit = handleSubmit(async (values) => {
+  if (!canSubmit.value) return
   const key = context(),
     version = generation,
     tenantId = props.tenantId
   pending.value = true
   error.value = null
+  quotaConflict.value = false
+
   try {
-    const quota = await tariff.refetch()
-    if (!current(key, version)) return
-    if (quota.isError) throw quota.error
-    if (quotaFull.value) return
-    const result = await createInvitation(tenantId, {
-      role: values.role,
-      note: values.note || null,
-    })
-    if (!current(key, version)) return
+    // Separate the read from the POST so a failed preflight cannot be an unknown create.
+    const fresh = await tariff.refetch({ throwOnError: false })
+    if (
+      !current(key, version) ||
+      !getTariffQuota(fresh.data, 'seats', { failed: fresh.isError }).canCreate
+    )
+      return
+
+    let result: IssuedInvitation
+    try {
+      result = await createInvitation(tenantId, { role: values.role, note: values.note || null })
+    } catch (cause) {
+      if (!current(key, version)) return
+      if (
+        isApiError(cause) &&
+        cause.httpStatus === 409 &&
+        cause.code === 'TARIFF_STRUCTURE_LIMIT'
+      ) {
+        quotaConflict.value = true
+        await tariff.refetch()
+      } else if (isUnknownResult(cause)) {
+        unknown.value = true
+      } else {
+        error.value = cause
+      }
+      return
+    }
+
+    if (!current(key, version)) {
+      void queryClient.invalidateQueries({
+        queryKey: onboardingTariffKeys.current(tenantId),
+        exact: true,
+        refetchType: 'none',
+      })
+      return
+    }
     issued.value = result
     emit('issued', result)
-    await Promise.all([refreshList(), tariff.refetch()])
-  } catch (cause) {
-    if (!current(key, version)) return
-    error.value = cause
-    unknown.value = isUnknownResult(cause)
+    await refreshState()
   } finally {
     if (current(key, version)) pending.value = false
   }
@@ -136,6 +191,7 @@ function clear(): void {
   pending.value = false
   copied.value = copyError.value = copying.value = unknown.value = readError.value = false
   error.value = null
+  quotaConflict.value = checkingState.value = false
   resetForm()
 }
 watch(open, (value) => {
@@ -163,45 +219,60 @@ onBeforeUnmount(() => {
     :content-height="tariff.data.value?.assignment && !issued ? 830 : 760"
     :content-offset-y="tariff.data.value?.assignment && !issued ? 35 : 0"
     :dismissible="!pending"
+    :return-focus="props.returnFocus"
     initial-focus="input[name=role]"
   >
     <UiAlert
-      v-if="tariff.isError.value"
+      v-if="quota.status === 'unavailable' && !unknown"
       tone="warning"
       title="Не удалось проверить места команды"
       class="mb-4"
-      >Повторите проверку перед созданием приглашения.<UiButton
-        variant="secondary"
-        class="mt-3"
-        @click="tariff.refetch()"
-        >Проверить места</UiButton
-      ></UiAlert
     >
+      {{
+        issued
+          ? 'Код создан. Повторите проверку, чтобы обновить квоту.'
+          : 'Приглашение не отправлено. Выбранная роль и заметка сохранены.'
+      }}
+      <UiButton variant="secondary" class="mt-3" :disabled="pending" @click="tariff.refetch()"
+        >Проверить места</UiButton
+      >
+    </UiAlert>
     <section
-      v-if="tariff.data.value?.assignment"
-      class="mb-6 rounded-[10px] border p-[14px] md:-mt-6"
-      :class="quotaFull ? 'border-warning/20 bg-warning-pale' : 'border-[#c6d0cc] bg-[#e7f0eb]'"
+      v-if="!issued && quota.counts && tariff.data.value?.assignment"
+      class="mb-4 rounded-xl bg-[#f0f5fb] p-3.5"
       role="status"
       data-testid="invite-quota"
     >
-      <h2
-        class="text-xl leading-[normal] font-bold"
-        :class="quotaFull ? 'text-warning' : 'text-[#1f5749]'"
-      >
-        {{ tariffLabel(tariff.data.value.assignment.tariffId) }} · Занято
-        {{ tariff.data.value.seatUsed }} из {{ tariff.data.value.seatLimit }} мест
+      <h2 class="text-base leading-[22px] font-semibold text-ink">
+        {{ tariffLabel(tariff.data.value.assignment.tariffId) }} · Занято {{ quota.counts.used }} из
+        {{ quota.counts.limit }} мест
       </h2>
-      <p class="mt-2 text-base leading-[normal] text-[#202627]">
-        {{
-          quotaFull
-            ? 'Все места заняты. Отзовите ненужное приглашение или выберите другой тариф.'
-            : props.occupancy &&
-                props.occupancy.active + props.occupancy.pending === tariff.data.value.seatUsed
-              ? `${props.occupancy.active === 4 ? 'Четыре участника' : `Участников: ${props.occupancy.active}`}. ${props.occupancy.pending === 0 ? 'Действующих приглашений нет.' : `Действующих приглашений: ${props.occupancy.pending}.`}`
+      <p class="mt-1 text-[15px] leading-[22px] text-[#495b72]">
+        <template v-if="quota.status === 'loading'">Обновляем данные о местах команды…</template>
+        <template v-else-if="quota.status === 'unavailable'">Показаны последние данные.</template>
+        <template v-else>
+          <template v-if="occupancy">
+            Участников: {{ occupancy.active }}. Действующих приглашений: {{ occupancy.pending }}.
+          </template>
+          {{
+            quota.status === 'full'
+              ? 'Чтобы пригласить коллегу, освободите место или выберите другой тариф.'
               : 'Новое приглашение займёт одно место.'
-        }}
+          }}
+        </template>
       </p>
     </section>
+    <p v-else-if="!issued && quota.status === 'loading'" role="status" class="mb-4 text-sm">
+      Проверяем места команды…
+    </p>
+    <UiAlert
+      v-if="!issued && quota.status === 'required'"
+      class="mb-4"
+      tone="warning"
+      title="Требуется тариф"
+    >
+      Закройте окно и выберите тариф, чтобы создать приглашение.
+    </UiAlert>
     <div v-if="issued" class="flex flex-col gap-4 text-sm leading-5">
       <div class="rounded-card bg-success-pale p-4 text-success" role="status">
         <p>✓ Код создан</p>
@@ -239,7 +310,7 @@ onBeforeUnmount(() => {
         >Код уже создан и остаётся доступен в этом окне.<button
           type="button"
           class="ml-1 text-link"
-          @click="refreshList"
+          @click="refreshState"
         >
           Обновить список
         </button></UiAlert
@@ -258,6 +329,17 @@ onBeforeUnmount(() => {
         />
         код коллеге.
       </p>
+      <UiAlert v-if="quotaConflict" tone="warning" title="Место заняли до создания приглашения">
+        Черновик сохранён. Создание доступно после подтверждения свободного места.
+        <UiButton
+          v-if="quota.status === 'full'"
+          variant="secondary"
+          class="mt-3"
+          :disabled="pending"
+          @click="tariff.refetch()"
+          >Проверить места</UiButton
+        >
+      </UiAlert>
       <div v-if="errorView && !unknown" role="alert" class="rounded-card bg-danger-pale p-4">
         <p class="text-danger">! Не удалось создать приглашение</p>
         <p class="mt-1.5">Выбранная роль и заметка сохранены. Повторите создание.</p>
@@ -299,16 +381,16 @@ onBeforeUnmount(() => {
         Код действует 7 дней и используется один раз. Новый участник получит выбранную роль только
         после принятия.
       </p>
-      <UiAlert v-if="unknown" tone="warning" title="Результат создания неизвестен"
-        >Сервер мог создать приглашение, но ответ с кодом не получен. Код нельзя восстановить из
-        списка. Обновите список и закройте окно. Новый выпуск — отдельное действие.<button
-          type="button"
-          class="ml-1 text-link"
-          @click="refreshList"
+      <UiAlert v-if="unknown" tone="warning" title="Результат создания неизвестен">
+        Сервер мог создать приглашение, но ответ с кодом не получен. Код нельзя восстановить из
+        списка. Сверьте список и квоту. Новый выпуск — отдельное действие.
+        <UiButton variant="secondary" class="mt-3" :loading="checkingState" @click="refreshState"
+          >Обновить список и квоту</UiButton
         >
-          Обновить список
-        </button></UiAlert
-      >
+        <p v-if="readError || quota.status === 'unavailable'" class="mt-2">
+          Не удалось обновить список или квоту. Повторите проверку.
+        </p>
+      </UiAlert>
     </form>
     <template #footer>
       <UiButton v-if="issued" variant="secondary" @click="open = false">Готово</UiButton>
@@ -323,9 +405,7 @@ onBeforeUnmount(() => {
           type="submit"
           form="team-invite-form"
           :loading="pending"
-          :disabled="
-            unknown || invalidNote || quotaFull || tariff.isPending.value || tariff.isError.value
-          "
+          :disabled="unknown || invalidNote || quotaBlocked"
           :class="pending ? undefined : 'disabled:bg-line disabled:text-muted disabled:opacity-100'"
           >{{ pending ? 'Создаём…' : 'Создать приглашение' }}</UiButton
         ></template

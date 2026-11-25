@@ -11,16 +11,16 @@ for (const width of [1440, 834, 390]) {
     const fixture = await settingsFixture(page)
     try {
       await openSettings(page)
-      const warning = page.getByRole('alert').filter({ hasText: 'Изменения сохраняются отдельно' })
-      await expect(warning).toBeVisible()
-      await expect(warning).toHaveClass(/bg-warning-pale/)
+      await expect(
+        page.getByText('Параметры компании и график точки сохраняются отдельно.', { exact: true }),
+      ).toBeVisible()
       const list = page.getByRole('list', { name: 'Список точек' })
       await expect(list).not.toContainText('Порог ответа')
       await expect(list).not.toContainText('UTC')
       for (const card of await list.getByRole('button', { pressed: true }).all())
-        await expect(card).toContainText('Активна')
+        await expect(card).toHaveAccessibleName(/Активна/)
       await documentShot('company')
-      await list.getByRole('button', { name: 'Изменить точку', exact: true }).first().click()
+      await page.getByRole('button', { name: 'Изменить точку', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Изменить точку', exact: true })
       await expect(dialog.getByLabel('Нет ответа', { exact: true })).toHaveValue('45')
       await expect(dialog.getByLabel('Следующий шаг', { exact: true })).toHaveValue('120')
@@ -95,10 +95,12 @@ for (const width of [1440, 834, 390]) {
         'aria-pressed',
         'true',
       )
-      expect((await filters.getByRole('button').first().boundingBox())!.height).toBeLessThanOrEqual(
-        36,
+      expect((await filters.getByRole('button').first().boundingBox())!.height).toBe(
+        width === 1440 ? 40 : 44,
       )
-      const help = page.getByRole('button', { name: 'Об отключении услуги и цене', exact: true })
+      const help = page.getByRole('button', {
+        name: /^Отключённая услуга остаётся в истории диалогов и рисков/,
+      })
       await control.focus()
       await expect(page.getByRole('tooltip')).toHaveCount(0)
       await help.focus()

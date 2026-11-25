@@ -117,6 +117,7 @@ test('list pending and failure are not an empty catalog; retry and refresh keep 
   fixture.hold('list')
   await refreshSettings(page)
   await expect(toggle(page, 'Полировка кузова')).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Загрузка услуг', exact: true })).toHaveCount(0)
   fixture.release('list')
   await expect(filter(page, 'Все', 6)).toBeVisible()
   fixture.failures.set('list', 500)
@@ -478,7 +479,16 @@ test('late disable after leaving and returning never focuses the new service pag
   fixture = await settingsServicesFixture(page)
   await page.goto('/settings/company')
   await expect(page.getByRole('heading', { name: 'Компания и график', exact: true })).toBeVisible()
-  await page.getByRole('link', { name: 'Услуги', exact: true }).click()
+  const sectionPicker = page.locator('button#settings-section')
+  if (await sectionPicker.isVisible()) {
+    await sectionPicker.click()
+    await page
+      .getByRole('dialog', { name: 'Разделы настроек', exact: true })
+      .getByRole('link', { name: 'Услуги', exact: true })
+      .click()
+  } else {
+    await page.getByRole('link', { name: 'Услуги', exact: true }).click()
+  }
   await expect(toggle(page, 'Полировка кузова')).toBeVisible()
   fixture.hold('deactivate')
   await toggle(page, 'Полировка кузова').click()
@@ -517,13 +527,15 @@ test('tablet/mobile help works with touch and keyboard, Escape dismisses and tou
 }, info) => {
   fixture = await settingsServicesFixture(page)
   await open(page)
-  const help = visible(
-    page.getByRole('button', { name: 'Об отключении услуги и цене', exact: true }),
-  ).first()
+  const help = page.getByRole('button', {
+    name: /^Отключённая услуга остаётся в истории диалогов и рисков/,
+  })
   await help.focus()
-  await expect(page.getByRole('tooltip')).toBeVisible()
+  const tooltip = page.getByRole('tooltip')
+  await expect(tooltip).toBeVisible()
+  await expect(tooltip).toContainText('Пустая цена означает «Не указана»')
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await expect(tooltip).toHaveCount(0)
   if (info.project.use.hasTouch) await help.tap()
   else await help.click()
   await expect(page.getByRole('tooltip')).toBeVisible()
@@ -550,7 +562,24 @@ test('narrow and adjacent breakpoints retain long data/actions without document 
   for (const width of [320, 375, 390, 767, 768, 833, 834, 1023, 1024, 1440]) {
     await page.setViewportSize({ width, height: 600 })
     await open(page)
-    await expect(toggle(page, fixture.services[0]!.name)).toBeVisible()
+    const name = fixture.services[0]!.name
+    const row = visible(page.locator('tr,article').filter({ has: toggle(page, name) }))
+    await expect(row).toHaveCount(1)
+    await expect(row.getByRole('switch')).toBeVisible()
+    await expect(edit(page, name)).toHaveText('Изменить')
+    if (width >= 1024) {
+      await expect(page.getByRole('table', { name: 'Услуги организации' })).toBeVisible()
+    } else {
+      await expect(page.getByRole('table', { name: 'Услуги организации' })).toHaveCount(0)
+      await expect(page.getByRole('article', { name, exact: true })).toBeVisible()
+    }
+    const editRect = (await edit(page, name).boundingBox())!
+    const switchRect = (await toggle(page, name).boundingBox())!
+    if (width < 768) {
+      expect(editRect.y).toBeGreaterThanOrEqual(switchRect.y + switchRect.height)
+    } else {
+      expect(switchRect.x).toBeGreaterThanOrEqual(editRect.x + editRect.width)
+    }
     await noOverflow(page)
   }
   for (const width of [320, 834]) {

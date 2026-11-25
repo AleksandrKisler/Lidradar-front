@@ -143,7 +143,11 @@ test('US-M02-06: empty state, validation, one create despite duplicate submit, e
   await expect(edit.getByRole('button', { name: 'ОК', exact: true })).toBeVisible()
   await edit.getByRole('button', { name: 'ОК', exact: true }).click()
   await expect(edit).not.toBeVisible()
-  await expect(page.getByText('Неактивна', { exact: true }).filter({ visible: true })).toBeVisible()
+  const points = page.getByRole('region', { name: 'Точки', exact: true })
+  await expect(points.getByRole('definition').filter({ hasText: /^Неактивна$/ })).toBeVisible()
+  await expect(
+    points.getByRole('button', { name: 'Студия QA 2 Неактивна', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true')
   expect(fixture.writes('location')[0]?.body).toEqual({ active: false })
 })
 
@@ -162,7 +166,9 @@ test('US-M02-06: retained draft on refresh failure, retry, atomic week busy and 
     window.scrollTo(0, 0)
   })
   const company = page.getByRole('heading', { name: 'Компания', exact: true })
-  const guidance = page.getByText('Изменения сохраняются отдельно в каждом блоке.', { exact: true })
+  const guidance = page.getByText('Параметры компании и график точки сохраняются отдельно.', {
+    exact: true,
+  })
   const companyBounds = await company.boundingBox()
   expect(companyBounds).not.toBeNull()
   const scheduleBounds = await opening.boundingBox()
@@ -183,13 +189,22 @@ test('US-M02-06: retained draft on refresh failure, retry, atomic week busy and 
   fixture.failures.add('locations')
   fixture.release('company')
   fixture.release('locations')
-  await expect(page.getByRole('button', { name: 'Повторить обновление', exact: true })).toBeVisible(
-    { timeout: 20_000 },
+  const companyRetry = page.getByRole('button', {
+    name: 'Повторить загрузку компании',
+    exact: true,
+  })
+  const pointsRetry = page.getByRole('button', { name: 'Повторить загрузку точек', exact: true })
+  await expect(companyRetry).toBeVisible({ timeout: 20_000 })
+  await expect(pointsRetry).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Повторить обновление', exact: true })).toHaveCount(
+    0,
   )
   await expect(opening).toHaveValue('10:00')
   fixture.failures.clear()
-  await page.getByRole('button', { name: 'Повторить обновление', exact: true }).click()
-  await expect(page.getByText('Параметры компании не обновлены', { exact: true })).not.toBeVisible()
+  await companyRetry.click()
+  await pointsRetry.click()
+  await expect(companyRetry).not.toBeVisible()
+  await expect(pointsRetry).not.toBeVisible()
   await expect(opening).toHaveValue('10:00')
   fixture.hold('week')
   fixture.failures.add('week')
@@ -243,15 +258,20 @@ test('US-M02-06: invalid week blocks writes, copy respects source and closed day
   await expect(
     page.getByRole('button', { name: 'Студия на Арбате Активна', exact: true }),
   ).toBeFocused()
-  const routeLink = page
-    .getByRole('navigation', { name: 'Разделы настроек' })
-    .getByRole('link', { name: 'Услуги', exact: true })
+  const mobile = (page.viewportSize()?.width ?? 1440) < 768
+  const selector = page.locator('#settings-section')
+  const nav = mobile
+    ? page.getByRole('dialog', { name: 'Разделы настроек' })
+    : page.getByRole('navigation', { name: 'Разделы настроек' })
+  if (mobile) await selector.click()
+  const routeLink = nav.getByRole('link', { name: 'Услуги', exact: true })
   await routeLink.focus()
   await page.keyboard.press('Enter')
   await expect(dialog).toBeVisible()
+  if (mobile) await expect(nav).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/settings\/company$/)
-  await expect(routeLink).toBeFocused()
+  await expect(mobile ? selector : routeLink).toBeFocused()
   expect(fixture.writes()).toHaveLength(0)
   await selectSecondSettingsLocation(page)
   await dialog.getByRole('button', { name: 'Продолжить без сохранения', exact: true }).click()
@@ -348,7 +368,7 @@ for (const width of [320, 344, 375, 390, 768, 834, 1023, 1024, 1440]) {
     fixture = await settingsFixture(page, { longNames: true })
     await openSettings(page)
     await page.locator('input[name=organizationName]').fill('QA1 · Средний детейлинг')
-    for (const badge of await page.locator('[data-testid$="-status"]').all()) {
+    for (const badge of await page.locator('[data-testid$="-status"]:not(.sr-only)').all()) {
       const geometry = await badge.evaluate((element) => {
         const box = element.getBoundingClientRect()
         const text = [...element.childNodes].filter(
@@ -408,21 +428,22 @@ for (const width of [320, 344, 375, 390, 768, 834, 1023, 1024, 1440]) {
       `selected timezone must remain readable at ${width}px`,
     ).toBeGreaterThanOrEqual(Math.ceil(timezone.label))
     if (width < 768) {
-      const opens = await page.locator('input[name="opens-1"]').boundingBox()
-      const closes = await page.locator('input[name="closes-1"]').boundingBox()
-      expect(opens!.width).toBeCloseTo(closes!.width, 1)
+      const opens = (await page.locator('input[name="opens-1"]').boundingBox())!
+      const closes = (await page.locator('input[name="closes-1"]').boundingBox())!
+      expect(opens.width).toBeCloseTo(closes.width, 1)
       if (width === 390) {
-        // Approved F08 node1277:11869: row326, equal FILL fields132×46.
-        // (326 -8 -18 -3*12) /2 =132; preserve the accepted settings shell.
-        const row = await page.locator('.lr-tc').first().boundingBox()
-        expect(row!.width).toBe(326)
-        expect(opens!.width).toBe(132)
-        expect(closes!.width).toBe(132)
-        expect(opens!.height).toBe(46)
-        expect(closes!.height).toBe(46)
+        // Settings V2 node 3491:5626: day label and two equal 80×46 fields in one row.
+        const day = (await page.locator('input[name="day-1"]').boundingBox())!
+        expect(day.y).toBeGreaterThan(opens.y)
+        expect(day.y + day.height).toBeLessThan(opens.y + opens.height)
+        expect(opens.y).toBe(closes.y)
+        expect(opens.width).toBe(80)
+        expect(closes.width).toBe(80)
+        expect(opens.height).toBe(46)
+        expect(closes.height).toBe(46)
         if (info.project.name === 'chromium')
           await page.screenshot({
-            path: info.outputPath('r3-settings-fill-390.png'),
+            path: info.outputPath('settings-schedule-390.png'),
             fullPage: true,
             animations: 'disabled',
           })
@@ -518,19 +539,21 @@ for (const kind of ['company', 'schedule'] as const) {
 test.describe('adaptive touch interactions', () => {
   test.use({ hasTouch: true })
 
-  test('N-SC-ADAPTIVE-01: mobile touch help, keyboard focus return and tabs scroll inside their viewport', async ({
+  test('N-SC-ADAPTIVE-01: mobile touch help and section selector keyboard focus return', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     fixture = await settingsFixture(page, { longNames: true })
     await openSettings(page)
-    const navigation = page.getByRole('navigation', { name: 'Разделы настроек' })
-    const lastTab = navigation.getByRole('link').last()
-    await lastTab.focus()
-    await expect(lastTab).toBeInViewport()
-    expect(await navigation.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
-      true,
-    )
+    const selector = page.locator('#settings-section')
+    await selector.focus()
+    await page.keyboard.press('Enter')
+    const sections = page.getByRole('dialog', { name: 'Разделы настроек' })
+    await expect(sections.getByRole('link')).toHaveCount(5)
+    await expect(sections.getByRole('link').last()).toBeInViewport()
+    await page.keyboard.press('Escape')
+    await expect(sections).toHaveCount(0)
+    await expect(selector).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
     const add = page.getByRole('button', { name: 'Добавить точку', exact: true })
     await add.click()
@@ -574,4 +597,118 @@ test('N-SC-ADAPTIVE-01: unknown create outcome cannot issue a second POST', asyn
     'Неизвестный исход',
   )
   expect(posts).toBe(1)
+})
+
+test('required tariff remains reachable when locations fail', async ({ page }) => {
+  fixture = await settingsFixture(page, { quota: { required: true } })
+  await openSettings(page)
+  await expect(page.getByText('Не удалось загрузить точки', { exact: true })).toBeVisible()
+  const quota = page.getByRole('region', { name: 'Лимит точек', exact: true })
+  const choose = quota.getByRole('link', { name: 'Выбрать тариф', exact: true })
+  await expect(choose).toHaveAttribute('href', '/settings/tariff?from=locations')
+  await choose.click()
+  await expect(page).toHaveURL(/\/settings\/tariff\?from=locations$/)
+  expect(fixture.writes()).toHaveLength(0)
+})
+
+test('quota read failure blocks creation from an empty list until explicit retry', async ({
+  page,
+}) => {
+  fixture = await settingsFixture(page, { empty: true, quota: { limit: 2 } })
+  fixture.failures.add('tariff')
+  await openSettings(page)
+  const add = page.getByRole('button', { name: 'Добавить точку', exact: true })
+  const quota = page.getByRole('region', { name: 'Лимит точек', exact: true })
+  const retry = quota.getByRole('button', { name: 'Повторить проверку квоты', exact: true })
+  await expect(add).toBeDisabled()
+  await expect(retry).toBeVisible({ timeout: 20_000 })
+  fixture.failures.delete('tariff')
+  await retry.click()
+  await expect(add).toBeEnabled()
+  await expect(quota.getByRole('link', { name: 'Сравнить тарифы', exact: true })).toBeVisible()
+  expect(fixture.writes()).toHaveLength(0)
+})
+
+test('creation conflict keeps draft and blocks repeat POST until a fresh free quota', async ({
+  page,
+}) => {
+  fixture = await settingsFixture(page, { quota: { used: 1, limit: 2 } })
+  await openSettings(page)
+  let posts = 0
+  await page.route('**/api/v1/locations', async (route) => {
+    if (route.request().method() !== 'POST' || ++posts > 1) return route.fallback()
+    fixture.hold('tariff')
+    return route.fulfill({
+      status: 409,
+      json: { error: { code: 'TARIFF_STRUCTURE_LIMIT', message: '' } },
+    })
+  })
+  await page.getByRole('button', { name: 'Добавить точку', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Добавить точку', exact: true })
+  const name = dialog.getByLabel('Название точки', { exact: true })
+  const submit = dialog.locator('button[type=submit][form=location-dialog-form]')
+  await name.fill('Черновик новой точки')
+  await submit.click()
+  await expect(dialog.getByText('Проверяем лимит точек после отказа в добавлении…')).toBeVisible()
+  await expect(submit).toBeDisabled()
+  await name.press('Enter')
+  await dialog.locator('form').evaluate((form) => (form as HTMLFormElement).requestSubmit())
+  expect(posts).toBe(1)
+
+  fixture.failures.add('tariff')
+  fixture.release('tariff')
+  const retry = dialog.getByRole('button', { name: 'Повторить проверку квоты', exact: true })
+  await expect(retry).toBeVisible({ timeout: 20_000 })
+  await expect(name).toHaveValue('Черновик новой точки')
+  await expect(submit).toBeDisabled()
+  await name.press('Enter')
+  expect(posts).toBe(1)
+  fixture.failures.delete('tariff')
+  await retry.click()
+  await expect(submit).toBeEnabled()
+  await expect(name).toHaveValue('Черновик новой точки')
+  expect(posts).toBe(1)
+  await submit.click()
+  await expect(dialog.getByRole('button', { name: 'ОК', exact: true })).toBeVisible()
+  expect(posts).toBe(2)
+  expect(fixture.writes('locations')).toHaveLength(1)
+})
+
+test('full quota disables create and returns focus to the points title while editing stays available', async ({
+  page,
+}) => {
+  fixture = await settingsFixture(page, { quota: { used: 1, limit: 2 } })
+  await openSettings(page)
+  const add = page.getByRole('button', { name: 'Добавить точку', exact: true })
+  await add.click()
+  const dialog = page.getByRole('dialog', { name: 'Добавить точку', exact: true })
+  const name = dialog.getByLabel('Название точки', { exact: true })
+  await name.fill('Черновик при заполнении квоты')
+  fixture.quota.used = 2
+  await refreshSettings(page)
+  await expect(
+    dialog.getByText('Для новой точки выберите другой тариф.', { exact: true }),
+  ).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Добавить точку', exact: true })).toBeDisabled()
+  await name.press('Enter')
+  await dialog.locator('form').evaluate((form) => (form as HTMLFormElement).requestSubmit())
+  expect(fixture.writes('locations')).toHaveLength(0)
+  await expect(name).toHaveValue('Черновик при заполнении квоты')
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Точки', exact: true })).toBeFocused()
+  await expect(add).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Изменить точку', exact: true }).click()
+  const edit = page.getByRole('dialog', { name: 'Изменить точку', exact: true })
+  await edit.getByLabel('Нет ответа', { exact: true }).fill('52')
+  await edit.getByRole('button', { name: 'Сохранить точку', exact: true }).click()
+  await edit.getByRole('button', { name: 'ОК', exact: true }).click()
+  const points = page.getByRole('region', { name: 'Точки', exact: true })
+  await expect(points.getByText('52 мин', { exact: true })).toBeVisible()
+  await page.locator('input[name=opens-1]').fill('10:00')
+  await page.getByRole('button', { name: 'Сохранить график', exact: true }).click()
+  await expect(page.getByTestId('settings-schedule-status')).toHaveText('Сохранено')
+  expect(fixture.writes('locations')).toHaveLength(0)
+  expect(fixture.writes('location')).toHaveLength(1)
+  expect(fixture.writes('week')).toHaveLength(1)
 })

@@ -1,18 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { roleLabel } from '@/entities/session'
-import {
-  invitationStatusLabel,
-  teamDate,
-  isTeamEventToday,
-  type Invitation,
-  type Member,
-} from '@/entities/team'
+import { invitationStatusLabel, teamDate, isTeamEventToday, type Invitation } from '@/entities/team'
 import { RevokeInvitationButton } from '@/features/team/revoke-invitation'
 const props = defineProps<{
   tenantId: string
   invitations: Invitation[]
-  members: Member[]
   timeZone: string
   asOf?: number
 }>()
@@ -25,13 +18,15 @@ const rows = computed(() =>
   ),
 )
 function contact(invitation: Invitation) {
-  if (invitation.status === 'ACCEPTED') {
-    const today = isTeamEventToday(invitation.acceptedAt, props.timeZone, props.asOf ?? Date.now())
-    return `${today ? `Создано ${teamDate(invitation.createdAt, props.timeZone, false)} · ` : ''}Принято ${teamDate(invitation.acceptedAt, props.timeZone, today)}`
+  const created = `Создано ${teamDate(invitation.createdAt, props.timeZone, false)}`
+  switch (invitation.status) {
+    case 'ACCEPTED':
+      return `${created} · Принято ${teamDate(invitation.acceptedAt, props.timeZone)}`
+    case 'REVOKED':
+      return `${created} · Отозвано ${teamDate(invitation.revokedAt, props.timeZone)}`
+    default:
+      return `${created} · До ${teamDate(invitation.expiresAt, props.timeZone)}`
   }
-  if (invitation.status === 'REVOKED')
-    return `Отозвано ${teamDate(invitation.revokedAt, props.timeZone, isTeamEventToday(invitation.revokedAt, props.timeZone, props.asOf ?? Date.now()))}`
-  return `Создано ${teamDate(invitation.createdAt, props.timeZone, false)} · До ${teamDate(invitation.expiresAt, props.timeZone)}`
 }
 function detail(invitation: Invitation) {
   if (invitation.status === 'PENDING')
@@ -42,55 +37,29 @@ function detail(invitation: Invitation) {
     ? 'Код использован. Управляйте доступом в списке участников.'
     : 'Код использован.'
 }
-function compactContact(invitation: Invitation) {
-  const created = `создано ${teamDate(invitation.createdAt, props.timeZone)}`
-  if (invitation.status === 'PENDING')
-    return `${roleLabel(invitation.role)} · ${invitationStatusLabel(invitation.status)} · ${created} · действует до ${teamDate(invitation.expiresAt, props.timeZone)}`
-  if (invitation.status === 'EXPIRED')
-    return `${invitationStatusLabel(invitation.status)} · ${created} · срок закончился ${teamDate(invitation.expiresAt, props.timeZone)}`
-  const event = invitation.status === 'REVOKED' ? invitation.revokedAt : invitation.acceptedAt
-  return `${invitationStatusLabel(invitation.status)} · ${created} · ${invitation.status === 'REVOKED' ? 'отозвано' : 'принято'} ${teamDate(event, props.timeZone)}`
-}
 </script>
 <template>
-  <ul class="divide-y divide-line lg:divide-y-0" aria-label="Приглашения">
-    <li
-      v-for="invitation in rows"
-      :key="invitation.id"
-      class="flex min-w-0 flex-col gap-2 py-[10px] lg:py-0"
-    >
+  <ul class="divide-y divide-line text-[15px] leading-[22px]" aria-label="Приглашения">
+    <li v-for="invitation in rows" :key="invitation.id" class="py-2.5 first:pt-0 last:pb-0">
       <div
-        class="hidden h-[29px] items-center justify-between gap-3 text-base leading-[22px] text-[#526363] lg:flex"
+        class="grid min-w-0 items-center gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1fr)_minmax(170px,28%)] lg:grid-cols-[minmax(0,1fr)_minmax(170px,26%)_minmax(145px,20%)]"
       >
-        <p class="min-w-0 break-words">{{ compactContact(invitation) }}</p>
-        <RevokeInvitationButton
-          v-if="invitation.status === 'PENDING'"
-          :tenant-id="tenantId"
-          :invitation="invitation"
-          :time-zone="timeZone"
-          @revoked="emit('revoked', $event)"
-        />
-      </div>
-      <div class="flex min-w-0 flex-col gap-2 lg:sr-only md:flex-row md:items-center md:gap-5">
-        <div class="min-w-0 flex-1">
-          <p class="text-base leading-[22px] font-semibold break-words text-ink">
-            {{ invitation.note || 'Приглашение в команду' }}
-          </p>
-          <p class="mt-1 text-sm leading-5 text-muted">
-            {{ contact(invitation) }}
-          </p>
-        </div>
-        <div class="flex items-center gap-3 md:w-[250px]">
-          <span class="text-sm leading-5 text-ink">{{ roleLabel(invitation.role) }}</span
-          ><span
-            class="flex h-7 items-center rounded-full bg-canvas px-[10px] text-xs leading-[18px] text-muted"
-            >{{ invitationStatusLabel(invitation.status) }}</span
-          >
+        <div class="min-w-0 [overflow-wrap:anywhere]">
+          <p class="text-base font-semibold">{{ invitation.note || 'Приглашение в команду' }}</p>
+          <p class="mt-0.5 text-[#495b72] lg:text-ink">{{ contact(invitation) }}</p>
         </div>
         <div
-          v-show="invitation.status === 'PENDING'"
-          class="flex justify-end md:w-16 md:justify-center lg:hidden"
+          class="min-w-0 flex flex-wrap items-center gap-x-3 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
         >
+          <span class="text-[#495b72] lg:text-ink">{{ roleLabel(invitation.role) }}</span>
+          <span
+            class="font-semibold"
+            :class="{ 'text-[#495b72]': invitation.status === 'PENDING' }"
+          >
+            {{ invitationStatusLabel(invitation.status) }}
+          </span>
+        </div>
+        <div class="md:col-start-2 lg:col-start-3 lg:row-start-1">
           <RevokeInvitationButton
             :tenant-id="tenantId"
             :invitation="invitation"
@@ -99,7 +68,7 @@ function compactContact(invitation: Invitation) {
           />
         </div>
       </div>
-      <p class="text-xs leading-[18px] text-muted lg:sr-only">{{ detail(invitation) }}</p>
+      <p class="sr-only">{{ detail(invitation) }}</p>
     </li>
   </ul>
 </template>

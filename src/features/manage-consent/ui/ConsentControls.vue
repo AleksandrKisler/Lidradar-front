@@ -138,12 +138,14 @@ async function confirm() {
     aria-label="Действия с согласием"
     class="flex flex-col gap-3"
   >
-    <div class="flex flex-wrap items-center gap-3">
+    <div
+      class="flex flex-col items-start gap-3.5 md:gap-4 lg:flex-row lg:flex-wrap lg:items-center lg:gap-2.5"
+    >
       <UiButton
         :key="status.active ? 'revoke' : 'grant'"
         :variant="status.active ? 'secondary' : 'primary'"
         :disabled="pending || blocked"
-        :style="{ width: desktop ? '190px' : '100%' }"
+        class="w-full px-3! md:w-auto md:min-w-[150px]"
         @click="open(status.active ? 'revoke' : 'grant')"
         >{{ status.active ? 'Отозвать согласие' : 'Дать согласие' }}</UiButton
       >
@@ -151,7 +153,7 @@ async function confirm() {
         href="/legal/ai-data.html"
         target="_blank"
         rel="noopener"
-        class="inline-flex min-h-11 items-center text-sm font-medium text-brand hover:underline"
+        class="inline-flex min-h-11 items-center text-[0.9375rem] leading-[1.375rem] font-semibold text-link hover:underline lg:min-h-10 lg:px-4"
         >Условия использования данных ↗</a
       >
     </div>

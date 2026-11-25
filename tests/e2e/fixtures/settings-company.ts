@@ -18,7 +18,7 @@ export const SETTINGS_SCENARIOS = [
   'confirm-company',
 ] as const
 export type SettingsScenario = (typeof SETTINGS_SCENARIOS)[number]
-type Endpoint = 'company' | 'locations' | 'location' | 'week'
+type Endpoint = 'company' | 'locations' | 'location' | 'week' | 'tariff'
 type Day = { weekday: number; closed: boolean; opensAt?: string; closesAt?: string }
 
 export function deferred() {
@@ -38,6 +38,7 @@ export async function settingsFixture(
     role?: 'OWNER' | 'MANAGER'
     sessionName?: string
     traceId?: string
+    quota?: { required?: boolean; used?: number; limit?: number }
   } = {},
 ) {
   await page.clock.setFixedTime(new Date(SETTINGS_NOW))
@@ -78,6 +79,37 @@ export async function settingsFixture(
   const failures = new Set<Endpoint>()
   const holds = new Map<Endpoint, ReturnType<typeof deferred>>()
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body })
+  const quota = { ...options.quota }
+  await page.route('**/api/v1/organization/tariff', async (route) => {
+    const method = route.request().method()
+    if (method !== 'GET' || (!options.quota && !failures.has('tariff'))) return route.fallback()
+    calls.push({ endpoint: 'tariff', method, body: null, path: '/api/v1/organization/tariff' })
+    const hold = holds.get('tariff')
+    if (hold) await hold.promise
+    if (failures.has('tariff')) {
+      return json(route, { error: { code: 'INTERNAL_ERROR', message: '' } }, 500)
+    }
+    return json(route, {
+      required: quota.required ?? false,
+      assignment:
+        quota.limit === undefined
+          ? null
+          : {
+              tenantId: TENANT_ID,
+              tariffId: 'GROWTH',
+              termsVersion: '2026-11-18.r8',
+              revision: 1,
+              selectedBy: TENANT_ID,
+              selectedAt: stamp,
+            },
+      locationUsed: quota.used ?? locations.filter((location) => location.active).length,
+      locationLimit: quota.limit ?? null,
+      sourceUsed: 0,
+      sourceLimit: quota.limit === undefined ? null : 4,
+      seatUsed: 1,
+      seatLimit: quota.limit === undefined ? null : 5,
+    })
+  })
   let auth: { memberships: Record<string, unknown>[]; [key: string]: unknown } | undefined
   page.on('response', async (response) => {
     if (new URL(response.url()).pathname === '/api/v1/auth/me' && response.ok()) {
@@ -147,6 +179,9 @@ export async function settingsFixture(
           locations.push(created)
           return json(route, created, 201)
         }
+        if (quota.required && quota.limit === undefined) {
+          return json(route, { error: { code: 'TARIFF_SELECTION_REQUIRED', message: '' } }, 403)
+        }
         return json(route, { items: locations })
       }
       const target = locations.find((item) => path.includes(item.id))
@@ -160,6 +195,7 @@ export async function settingsFixture(
   return {
     company,
     locations,
+    quota,
     calls,
     failures,
     hold(endpoint: Endpoint) {
@@ -281,8 +317,8 @@ export async function prepareSettingsScenario(
     await expect(
       page.getByText(
         scenario === 'refreshing'
-          ? 'Изменения сохраняются отдельно в каждом блоке.'
-          : 'Параметры компании не обновлены',
+          ? 'Параметры компании и график точки сохраняются отдельно.'
+          : 'Данные компании не обновились',
         { exact: true },
       ),
     ).toBeVisible({ timeout: 20_000 })

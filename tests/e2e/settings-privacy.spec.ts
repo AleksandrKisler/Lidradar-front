@@ -66,7 +66,7 @@ async function noOverflow(page: Page) {
 }
 
 for (const initial of ['never', 'active', 'revoked'] as const) {
-  test(`R57 ${initial}: real status/history and legal/account links, no writes`, async ({
+  test(`R57 ${initial}: real status/history, legal links and preserved Account route, no writes`, async ({
     page,
   }, testInfo) => {
     const fixture = await settingsPrivacyFixture(page, { initial })
@@ -95,14 +95,11 @@ for (const initial of ['never', 'active', 'revoked'] as const) {
         await expect(link).toHaveAttribute('href', /^\/legal\//)
         await expect(link).toHaveAttribute('rel', /noopener/)
       }
-      await expect(page.getByRole('link', { name: /Открыть аккаунт/ })).toHaveAttribute(
-        'href',
-        '/account',
-      )
+      await expect(page.locator('a[href^="/account"], a[href^="/settings/account"]')).toHaveCount(0)
       expect(fixture.writes()).toEqual([])
       expect(fixture.calls.every((call) => call.tenant === TENANT_ID)).toBe(true)
       await capture(page, testInfo, `main-${initial}`)
-      await page.getByRole('link', { name: /Открыть аккаунт/ }).click()
+      await page.goto('/account')
       await expect(page).toHaveURL(/\/account$/)
       await expect(page.getByRole('heading', { name: 'Мои данные', exact: true })).toBeVisible()
       await expect(
@@ -116,6 +113,49 @@ for (const initial of ['never', 'active', 'revoked'] as const) {
     }
   })
 }
+
+test('1440 Settings V2: one navigation above Data, two columns and full-width documents', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  const fixture = await settingsPrivacyFixture(page)
+  try {
+    await ready(page)
+    await expect(page.getByTestId('consent-status')).toHaveText('Не дано')
+    const settings = page.getByRole('heading', { name: 'Настройки', exact: true, level: 1 })
+    const title = page.getByRole('heading', { name: 'Данные и конфиденциальность', level: 2 })
+    const navigation = page.getByRole('navigation', { name: 'Разделы настроек' })
+    await expect(settings).toHaveCount(1)
+    await expect(navigation).toHaveCount(1)
+    await expect(navigation.getByRole('link')).toHaveCount(5)
+    await expect(navigation.getByRole('link', { name: 'Данные', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    const settingsBox = (await settings.boundingBox())!
+    const navigationBox = (await navigation.boundingBox())!
+    const titleBox = (await title.boundingBox())!
+    expect(navigationBox.y - settingsBox.y - settingsBox.height).toBe(20)
+    expect(titleBox.y - navigationBox.y - navigationBox.height).toBe(20)
+    const consent = (await page.getByRole('region', { name: 'Обучение моделей' }).boundingBox())!
+    const archive = (await page
+      .getByRole('region', { name: 'Копия данных компании' })
+      .boundingBox())!
+    const documents = (await page.getByRole('region', { name: 'Документы' }).boundingBox())!
+    expect(consent.y - titleBox.y - titleBox.height).toBe(20)
+    expect(archive.y).toBe(consent.y)
+    expect(archive.width).toBe(consent.width)
+    expect(archive.x - consent.x - consent.width).toBe(16)
+    expect(documents.x).toBe(consent.x)
+    expect(documents.width).toBe(consent.width + archive.width + 16)
+    expect(documents.y - Math.max(consent.y + consent.height, archive.y + archive.height)).toBe(20)
+    await noOverflow(page)
+    await capture(page, testInfo, 'desktop-1440-main-geometry')
+    expect(fixture.writes()).toEqual([])
+  } finally {
+    fixture.dispose()
+  }
+})
 
 test('R57 loading, initial read error and retry never invent a decision', async ({
   page,
@@ -279,24 +319,26 @@ test('R57 readonly active status has no forbidden writes or member reads', async
     await expect(
       page.getByText('Изменить согласие может владелец организации.', { exact: true }),
     ).toBeVisible()
-    await expect(page.getByText(/Архив компании доступен владельцу/)).toBeVisible()
-    const navigation = page.getByRole('navigation', {
-      name: 'Разделы настроек',
-      includeHidden: true,
-    })
-    for (const label of ['Компания и график', 'Услуги', 'Команда']) {
-      const item = navigation.getByRole('link', { name: label, exact: true, includeHidden: true })
-      await expect(item).toHaveAttribute('aria-disabled', 'true')
-      expect(await item.getAttribute('href')).toBeNull()
-      await item.dispatchEvent('click')
-      await expect(page).toHaveURL(/\/settings\/privacy$/)
+    await expect(page.getByRole('region', { name: 'Копия данных компании' })).toHaveCount(0)
+    const navigation = page.getByRole('navigation', { name: 'Разделы настроек' })
+    const selector = page.locator('#settings-section')
+    if (page.viewportSize()!.width < 768) {
+      await expect(navigation).toHaveCount(0)
+      await selector.click()
+      const menu = page.getByRole('dialog', { name: 'Разделы настроек' })
+      await expect(menu.getByRole('link')).toHaveText(['Уведомления', 'Данные'])
+      await expect(menu.getByRole('link', { name: 'Данные', exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
+      )
+      await page.keyboard.press('Escape')
+      await expect(selector).toBeFocused()
+    } else {
+      await expect(selector).toBeHidden()
+      await expect(navigation.getByRole('link')).toHaveText(['Уведомления', 'Данные'])
     }
-    await expect(navigation.locator('li')).toHaveCount(5)
-    await expect(navigation.getByText('Аккаунт', { exact: true })).toHaveCount(0)
-    const selector = page.getByLabel('Раздел настроек', { exact: true })
-    await expect(navigation.locator('a')).toHaveCount(2)
-    if (page.viewportSize()!.width < 1024) await expect(selector).toHaveCount(0)
-    else await expect(selector.locator('option')).toHaveCount(2)
+    await expect(page.getByRole('region', { name: 'Документы' }).getByRole('link')).toHaveCount(4)
+    await expect(page).toHaveURL(/\/settings\/privacy$/)
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 
     await expect(

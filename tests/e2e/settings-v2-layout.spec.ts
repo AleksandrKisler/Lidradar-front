@@ -3,10 +3,18 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { settingsTeamFixture, teamMember, teamInvitation } from './fixtures/settings-team'
 import { mockOwner, TENANT_ID, keepEventStreamOpen } from './fixtures/api'
 import { openSettings, settingsFixture } from './fixtures/settings-company'
+import { settingsNotificationsFixture } from './fixtures/settings-notifications'
+import { settingsPrivacyFixture } from './fixtures/settings-privacy'
+import { settingsServicesFixture } from './fixtures/settings-services'
 
 const dir = process.env.SETTINGS_LAYOUT_ARTIFACT_DIR
 const stamp = '2026-03-11T08:45:00Z'
-async function tariff(page: Page, id: 'PRO' | 'GROWTH', seatUsed = 5) {
+async function tariff(
+  page: Page,
+  id: 'PRO' | 'GROWTH',
+  seatUsed = 5,
+  locationUsed = id === 'PRO' ? 3 : 1,
+) {
   const plans = [
     { id: 'START', monthlyPriceMinor: 99000, sourceLimit: 2, locationLimit: 1, seatLimit: 2 },
     { id: 'GROWTH', monthlyPriceMinor: 199000, sourceLimit: 4, locationLimit: 2, seatLimit: 5 },
@@ -30,7 +38,7 @@ async function tariff(page: Page, id: 'PRO' | 'GROWTH', seatUsed = 5) {
           termsVersion: '2026-11-18.r8',
           revision: 1,
         },
-        locationUsed: id === 'PRO' ? 3 : 1,
+        locationUsed,
         locationLimit: id === 'PRO' ? 3 : 2,
         sourceUsed: 2,
         sourceLimit: id === 'PRO' ? 8 : 4,
@@ -63,7 +71,7 @@ async function profile(page: Page, name: string, organizationName: string) {
 async function fit(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 }
-async function capture(page: Page, project: string, width: number, screen: string) {
+async function capture(page: Page, project: string, width: number, screen: string, clock = stamp) {
   if (!dir) return
   await page.evaluate(() => document.fonts.ready)
   await mkdir(`${dir}/${project}`, { recursive: true })
@@ -77,7 +85,12 @@ async function capture(page: Page, project: string, width: number, screen: strin
         browser: page.context().browser()?.version(),
         project,
         screen,
-        clock: stamp,
+        clock,
+        ...(await page.evaluate(() => ({
+          deviceScaleFactor: devicePixelRatio,
+          locale: navigator.language,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }))),
         synthetic: true,
       },
       null,
@@ -146,57 +159,16 @@ for (const width of [1440, 834, 390])
     await expect(
       page.getByRole('heading', { name: 'Компания и график', exact: true }),
     ).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Изменить точку', exact: true })).toHaveCount(5)
-    const companyCompare = page
-      .getByRole('link', { name: 'Сравнить тарифы', exact: true })
-      .filter({ visible: true })
-      .first()
-    if (width === 1440) {
-      const badge = await companyCompare.boundingBox()
-      const title = await page
-        .getByRole('heading', { name: 'Компания и график', exact: true })
-        .boundingBox()
-      expect(badge!.x).toBeCloseTo(885, 0)
-      expect(badge!.width).toBeCloseTo(510, 0)
-      expect(badge!.height).toBeCloseTo(82, 0)
-      expect(badge!.y).toBeLessThan(title!.y + title!.height)
-    }
-    const addPoint = page.getByRole('button', { name: 'Добавить точку', exact: true }).first()
-    if (width === 1440) await expect(addPoint).toBeDisabled()
-    else {
-      await addPoint.click()
-      await expect(page.getByRole('dialog', { name: 'Добавить точку', exact: true })).toHaveCount(0)
-    }
-    if (width === 1440) {
-      const counter = page.getByRole('button', { name: 'Лимит точек', exact: true })
-      await expect(counter).toHaveText('3 из 3')
-      expect((await counter.boundingBox())!.x).toBeCloseTo(458, 0)
-      await counter.focus()
-      await expect(counter).toBeFocused()
-      await expect(counter).toHaveCSS('outline-style', 'solid')
-      await expect(counter).toHaveCSS('outline-width', '2px')
-      const reason = page.getByRole('tooltip')
-      await expect(reason).toHaveText(
-        'Достигнут лимит точек. Чтобы добавить точку, выберите другой тариф.',
-      )
-      await expect(reason).toBeVisible()
-      expect(await counter.getAttribute('aria-describedby')).toBe(await reason.getAttribute('id'))
-      await page.keyboard.press('Escape')
-      await expect(reason).toHaveCount(0)
-      await page.getByRole('heading', { name: 'Компания', exact: true }).click()
-      const firstPoint = page
-        .getByRole('list', { name: 'Список точек' })
-        .getByRole('listitem')
-        .first()
-      expect((await firstPoint.boundingBox())!.y).toBeCloseTo(654, 0)
-      await counter.hover()
-      await expect(page.getByRole('tooltip')).toBeVisible()
-      await page.getByRole('heading', { name: 'Компания', exact: true }).hover()
-      await expect(page.getByRole('tooltip')).toHaveCount(0)
-    } else {
-      await expect(page.getByRole('button', { name: 'Лимит точек', exact: true })).toHaveCount(0)
-      await expect(page.getByText('Достигнут лимит точек', { exact: true })).toBeVisible()
-    }
+    const points = page.getByRole('list', { name: 'Список точек' })
+    await expect(points.getByRole('listitem')).toHaveCount(5)
+    await expect(page.getByRole('button', { name: 'Изменить точку', exact: true })).toHaveCount(1)
+    const locationQuota = page.getByRole('region', { name: 'Лимит точек', exact: true })
+    await expect(locationQuota).toContainText('3 из 3')
+    await expect(locationQuota).toContainText('Для новой точки выберите другой тариф.')
+    const companyCompare = locationQuota.getByRole('link', { name: 'Сравнить тарифы', exact: true })
+    await expect(companyCompare).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Добавить точку', exact: true })).toBeDisabled()
+    await expect(page.getByRole('dialog', { name: 'Добавить точку', exact: true })).toHaveCount(0)
     await fit(page)
     await capture(page, info.project.name, width, 'P.settings')
     await companyCompare.click()
@@ -240,62 +212,28 @@ for (const width of [1440, 834, 390])
     await profile(page, 'Алексей Миронов', 'Мастерская Ритм')
     await page.goto('/settings/team')
     await expect(page.getByRole('heading', { name: 'Команда и доступ', exact: true })).toBeVisible()
-    if (width === 1440)
-      await expect(
-        page
-          .locator('header span')
-          .filter({ hasText: /^Мастерская Ритм · Growth · Занято 5 из 5 мест/ }),
-      ).toBeVisible()
-    else {
-      await expect(
-        page.locator('header').getByText('Мастерская Ритм · Управление командой', { exact: true }),
-      ).toBeVisible()
-      await expect(page.getByRole('region', { name: 'Места команды' })).toContainText(
-        'Места 5 из 5',
-      )
-    }
+    const seatQuota = page.getByRole('region', { name: 'Места команды', exact: true })
+    await expect(seatQuota).toContainText('5 из 5')
+    await expect(seatQuota).toContainText(/4 участник/)
+    await expect(seatQuota).toContainText(/1 действующ.* приглашен/)
+    await expect(
+      page.getByRole('button', { name: 'Пригласить участника', exact: true }),
+    ).toBeDisabled()
     const members = page.getByRole('list', { name: 'Участники компании' })
     await expect(members.getByRole('listitem')).toHaveCount(4)
-    await expect(
-      page.getByText('Последний владелец. Сначала назначьте ещё одного владельца.', {
-        exact: true,
-      }),
-    ).toBeVisible()
+    await expect(page.getByText(/Вы — единственный владелец/)).toBeVisible()
+    await expect(members.getByText(team.members[1]!.email, { exact: true })).toBeVisible()
     const invites = page.getByRole('list', { name: 'Приглашения', exact: true })
     await expect(invites.getByRole('listitem')).toHaveCount(3)
-    if (width === 1440) {
-      await expect(
-        invites.getByText(
-          'Менеджер · Ожидает · создано 11 марта, 11:45 · действует до 18 марта, 11:45',
-          { exact: true },
-        ),
-      ).toBeVisible()
-      await expect(
-        invites.getByText('Истекло · создано 1 марта, 09:00 · срок закончился 8 марта, 09:00', {
-          exact: true,
-        }),
-      ).toBeVisible()
-      await expect(
-        invites.getByText('Отозвано · создано 8 марта, 10:00 · отозвано 9 марта, 14:00', {
-          exact: true,
-        }),
-      ).toBeVisible()
-      const memberCard = page.getByRole('region', { name: 'Участники с доступом', exact: true })
-      const memberBox = (await memberCard.boundingBox())!
-      expect(Math.abs(memberBox.y - 262)).toBeLessThanOrEqual(2)
-      expect(Math.abs(memberBox.height - 456)).toBeLessThanOrEqual(2)
-      const card = page.getByRole('region', { name: 'Приглашения', exact: true })
-      expect(Math.abs((await card.boundingBox())!.y - 784)).toBeLessThanOrEqual(2)
-      expect((await card.boundingBox())!.height).toBeLessThan(200)
-      const email = members.getByText(team.members[1]!.email, { exact: true })
-      expect((await email.boundingBox())!.height).toBeLessThanOrEqual(1)
-    }
+    await expect(invites.getByText('Ожидает', { exact: true })).toBeVisible()
+    await expect(invites.getByText('Истекло', { exact: true })).toBeVisible()
+    await expect(invites.getByText('Отозвано', { exact: true })).toBeVisible()
+    await expect(invites).toContainText('18 марта')
+    await expect(invites).toContainText('8 марта')
+    await expect(invites).toContainText('9 марта')
     await fit(page)
     await capture(page, info.project.name, width, 'I.five')
-    const teamCompare = page
-      .getByRole('link', { name: 'Сравнить тарифы', exact: true })
-      .filter({ visible: true })
-      .first()
+    const teamCompare = seatQuota.getByRole('link', { name: 'Сравнить тарифы', exact: true })
     await teamCompare.focus()
     await teamCompare.click()
     await expect(page).toHaveURL(/settings\/tariff\?from=team/)
@@ -359,5 +297,105 @@ test('phone section picker preserves the draft on cancelled navigation and resto
     await fit(page)
   } finally {
     fixture.dispose()
+  }
+})
+
+const referenceClock = '2026-11-23T11:30:00Z'
+const referenceScenes = [
+  {
+    name: 'company',
+    path: '/settings/company',
+    ready: 'График точки «Центр»',
+    prepare: async (page: Page) => {
+      const f = await settingsFixture(page, { sessionName: 'Студия «Блик»', traceId: '' })
+      f.locations[0]!.name = 'Центр'
+      f.locations[1]!.name = 'Арбат'
+      f.locations[0]!.businessHours = Array.from({ length: 7 }, (_, i) =>
+        i === 6
+          ? { weekday: 7, closed: true }
+          : {
+              weekday: i + 1,
+              closed: false,
+              opensAt: i === 5 ? '10:00' : '09:00',
+              closesAt: i === 5 ? '18:00' : '20:00',
+            },
+      )
+      await tariff(page, 'GROWTH', 5, 2)
+      return f
+    },
+  },
+  {
+    name: 'services',
+    path: '/settings/services',
+    ready: 'Услуги и цены',
+    prepare: (page: Page) =>
+      settingsServicesFixture(page, { visual: true, sessionName: 'Студия «Блик»' }),
+  },
+  {
+    name: 'notifications',
+    path: '/settings/notifications',
+    ready: 'Куда приходят уведомления',
+    prepare: settingsNotificationsFixture,
+  },
+  {
+    name: 'team',
+    path: '/settings/team',
+    ready: 'Участники с доступом',
+    prepare: (page: Page) => settingsTeamFixture(page, { seatLimit: 5 }),
+  },
+  {
+    name: 'data',
+    path: '/settings/privacy',
+    ready: 'Копия данных компании',
+    prepare: settingsPrivacyFixture,
+  },
+] as const
+test.describe('visual evidence for the approved Settings V2', () => {
+  test.use({ locale: 'ru-RU', timezoneId: 'Europe/Moscow', reducedMotion: 'reduce' })
+  for (const { width, height } of [
+    { width: 1440, height: 1000 },
+    { width: 834, height: 1194 },
+    { width: 390, height: 844 },
+  ]) {
+    for (const scene of referenceScenes) {
+      test(`capture Settings V2 ${scene.name} at ${width}px`, async ({ page }, info) => {
+        test.skip(!dir || info.project.name !== 'chromium', 'Dedicated evidence capture only')
+        await page.setViewportSize({ width, height })
+        const fixture = await scene.prepare(page)
+        try {
+          await keepEventStreamOpen(page)
+          await page.clock.setFixedTime(new Date(referenceClock))
+          await page.goto(scene.path)
+          await expect(
+            page.getByRole('heading', { name: 'Настройки', exact: true, level: 1 }),
+          ).toBeVisible()
+          await expect(page.getByRole('heading', { name: scene.ready, exact: true })).toBeVisible()
+          await expect(page.locator('a[href^="/account"]')).toHaveCount(0)
+          if (scene.name === 'company')
+            await expect(page.getByRole('region', { name: 'Лимит точек' })).toContainText('2 из 2')
+          if (scene.name === 'services')
+            await expect(
+              page.getByRole('button', { name: 'Полное название услуги «Химчистка салона»' }),
+            ).toBeVisible()
+          if (scene.name === 'notifications')
+            await expect(
+              page.getByRole('table', { name: 'Настройки по типам рисков' }),
+            ).toBeVisible()
+          if (scene.name === 'team')
+            await expect(page.getByRole('region', { name: 'Места команды' })).toContainText(
+              '5 из 5',
+            )
+          await fit(page)
+          await capture(page, info.project.name, width, scene.name, referenceClock)
+          if (scene.name === 'company' && width === 390) {
+            await page.locator('button#settings-section').click()
+            await expect(page.getByRole('dialog', { name: 'Разделы настроек' })).toBeVisible()
+            await capture(page, info.project.name, width, 'section-menu', referenceClock)
+          }
+        } finally {
+          fixture.dispose()
+        }
+      })
+    }
   }
 })

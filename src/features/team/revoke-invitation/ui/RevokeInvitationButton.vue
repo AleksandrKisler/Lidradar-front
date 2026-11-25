@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
+import { onboardingTariffKeys } from '@/entities/organization'
 import { describeError, isApiError } from '@/shared/api'
-import { UiAlert, UiButton, UiSheetDialog, UiTooltip } from '@/shared/ui'
+import { UiAlert, UiButton, UiSheetDialog } from '@/shared/ui'
 import { roleLabel } from '@/entities/session'
-import { revokeInvitation, teamKeys, teamDate, TeamIcon, type Invitation } from '@/entities/team'
+import { revokeInvitation, teamKeys, teamDate, type Invitation } from '@/entities/team'
 const props = defineProps<{ tenantId: string; invitation: Invitation; timeZone?: string }>()
 const emit = defineEmits<{ revoked: [invitation: Invitation] }>()
 const queryClient = useQueryClient()
@@ -32,6 +33,11 @@ async function confirm(): Promise<void> {
   pending.value = true
   try {
     await revokeInvitation(tenantId, invitation.id)
+    void queryClient.invalidateQueries({
+      queryKey: onboardingTariffKeys.current(tenantId),
+      exact: true,
+      refetchType: alive && key === context() && generation === version ? 'active' : 'none',
+    })
     if (!alive || key !== context() || version !== generation) return
     open.value = false
     emit('revoked', invitation)
@@ -80,20 +86,15 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <UiTooltip v-slot="{ describedBy }" text="Отозвать приглашение">
-    <button
-      v-if="invitation.status === 'PENDING'"
-      type="button"
-      class="flex h-11 w-12 items-center justify-end rounded-field md:justify-center text-danger hover:bg-canvas focus-visible:outline-2 focus-visible:outline-link"
-      :aria-label="`Отозвать приглашение: ${invitation.note || roleLabel(invitation.role)}`"
-      :aria-describedby="describedBy"
-      @click="start"
-    >
-      <span class="flex size-7 items-center justify-center rounded-field"
-        ><TeamIcon name="trash"
-      /></span>
-    </button>
-  </UiTooltip>
+  <UiButton
+    v-if="invitation.status === 'PENDING'"
+    variant="plain"
+    size="sm"
+    class="min-h-11 max-w-full !px-4 text-left !text-[15px] !font-semibold !whitespace-normal !text-link hover:bg-canvas"
+    :aria-label="`Отозвать приглашение: ${invitation.note || roleLabel(invitation.role)}`"
+    @click="start"
+    >Отозвать приглашение</UiButton
+  >
   <UiSheetDialog
     v-model:open="open"
     vnext

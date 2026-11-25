@@ -3,11 +3,16 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import { tenantScope } from '@/shared/api'
-import { UiButton, UiErrorState, UiSkeleton, UiTooltip } from '@/shared/ui'
+import { plural } from '@/shared/lib'
+import { UiButton, UiErrorState, UiSkeleton } from '@/shared/ui'
 import { roleLabel, useSessionStore } from '@/entities/session'
-import { useOrganizationQuery, useOnboardingTariff, tariffLabel } from '@/entities/organization'
 import {
-  TeamIcon,
+  getTariffQuota,
+  useOrganizationQuery,
+  useOnboardingTariff,
+  tariffLabel,
+} from '@/entities/organization'
+import {
   useInvitationsQuery,
   useMembersQuery,
   type Member,
@@ -16,12 +21,14 @@ import {
 import { InviteMemberDialog } from '@/features/team/invite-member'
 import { InvitationsList, MembersTable } from '@/widgets/team'
 import SettingsPageHead from './SettingsPageHead.vue'
+import invitePlus from './assets/team-invite-plus.svg?no-inline'
 const session = useSessionStore(),
   router = useRouter(),
   queryClient = useQueryClient()
 const leaving = ref(false),
   inviteOpen = ref(false)
 const notice = ref<{ title: string; message: string } | null>(null)
+const membersTitle = ref<HTMLElement | null>(null)
 const sessionError = ref<unknown>(null)
 const selfContext = ref<{ tenantId: string | null; userId: string; key: string } | null>(null)
 const refreshingSession = ref(false)
@@ -51,32 +58,72 @@ const refreshLists = () => Promise.all([members.refetch(), invitations.refetch()
 const active = computed(() =>
   (members.data.value ?? []).filter((member) => member.status !== 'DISABLED'),
 )
-const inviteOccupancy = computed(() =>
-  members.data.value &&
-  invitations.data.value &&
-  !members.isError.value &&
-  !invitations.isError.value
-    ? {
-        active: active.value.length,
-        pending: invitations.data.value.filter((item) => item.status === 'PENDING').length,
-      }
-    : null,
-)
 const disabled = computed(() =>
   (members.data.value ?? []).filter((member) => member.status === 'DISABLED'),
 )
-const organizationName = computed(
-  () =>
-    organization.data.value?.name ??
-    session.memberships.find((item) => item.tenantId === tenantId.value)?.organizationName ??
-    'Организация',
+const quota = computed(() =>
+  getTariffQuota(tariff.data.value, 'seats', {
+    reading: tariff.isFetching.value,
+    failed: tariff.isError.value,
+  }),
 )
-const subtitle = computed(() => `${organizationName.value} · Управление командой`)
-const fullSeats = computed(
-  () =>
-    tariff.data.value?.seatLimit != null &&
-    tariff.data.value.seatUsed >= tariff.data.value.seatLimit,
-)
+const inviteOccupancy = computed(() => {
+  if (
+    !quota.value.counts ||
+    !['available', 'full'].includes(quota.value.status) ||
+    !members.isSuccess.value ||
+    !invitations.isSuccess.value ||
+    members.isFetching.value ||
+    invitations.isFetching.value
+  )
+    return null
+  const activeCount = active.value.filter((item) => item.status === 'ACTIVE').length
+  const pending = invitations.data.value?.filter((item) => item.status === 'PENDING').length ?? 0
+  if (activeCount + pending !== quota.value.counts.used) return null
+  return { active: activeCount, pending }
+})
+const canInvite = computed(() => !!activeTenant() && quota.value.canCreate)
+const tariffRoute = { name: 'settings-tariff', query: { from: 'team' } }
+const quotaTitle = computed(() => {
+  const counts = quota.value.counts
+  const assignment = tariff.data.value?.assignment
+  if (counts && assignment)
+    return `${tariffLabel(assignment.tariffId)} · Занято ${counts.used} из ${counts.limit} мест`
+  switch (quota.value.status) {
+    case 'required':
+      return 'Выберите тариф, чтобы приглашать участников'
+    case 'unassigned':
+      return 'Тариф не назначен'
+    case 'loading':
+      return 'Проверяем места команды…'
+    default:
+      return 'Не удалось проверить места команды'
+  }
+})
+const quotaMessage = computed(() => {
+  switch (quota.value.status) {
+    case 'loading':
+      return quota.value.counts ? 'Обновляем данные о местах команды…' : ''
+    case 'unavailable':
+      return quota.value.counts
+        ? 'Показаны последние данные. Повторите проверку, чтобы приглашать участников.'
+        : 'Повторите проверку, чтобы приглашать участников.'
+    case 'required':
+      return 'После назначения тарифа вы сможете создать приглашение.'
+    case 'unassigned':
+      return ''
+  }
+  const occupancy = inviteOccupancy.value
+  const composition = occupancy
+    ? `${occupancy.active} ${plural(occupancy.active, 'участник', 'участника', 'участников')} и ${occupancy.pending} ${plural(occupancy.pending, 'действующее приглашение', 'действующих приглашения', 'действующих приглашений')}.`
+    : 'Участники и действующие приглашения занимают места команды.'
+  return quota.value.status === 'full'
+    ? `${composition} Чтобы пригласить коллегу, освободите место или выберите другой тариф.`
+    : composition
+})
+function openInvite() {
+  if (canInvite.value) inviteOpen.value = true
+}
 
 watch(context, () => {
   inviteOpen.value = false
@@ -132,7 +179,6 @@ async function onRevoked(member: Member, self: boolean) {
   await refreshAfterSelfChange(self)
 }
 function onInvitationIssued(result: IssuedInvitation) {
-  void tariff.refetch()
   // Keep only presentation text; the one-time code stays inside the open dialog.
   notice.value = {
     title: 'Приглашение создано',
@@ -140,11 +186,9 @@ function onInvitationIssued(result: IssuedInvitation) {
   }
 }
 function onInvitationRevoked() {
-  void tariff.refetch()
   notice.value = { title: 'Приглашение отозвано', message: 'Код больше не предоставляет доступ.' }
 }
 
-const currentTariff = tariff.data
 const membersPending = members.isPending
 const membersError = members.isError
 const membersErrorCause = members.error
@@ -156,35 +200,9 @@ const invitationList = invitations.data
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-6 pb-2 md:max-lg:-mx-2">
-    <SettingsPageHead
-      title="Команда и доступ"
-      :subtitle="subtitle"
-      :hide-tabs="!allowed"
-      scrolling-tabs
-      compact-mobile-title
-      :mobile-tab-offset="564"
-    >
-      <template #subtitle>
-        <span class="lg:hidden">{{ subtitle }}</span>
-        <span class="hidden lg:inline">
-          <template v-if="currentTariff?.assignment">
-            {{ organizationName }} ·
-            <RouterLink
-              v-if="fullSeats"
-              :to="{ name: 'settings-tariff', query: { from: 'team' } }"
-              aria-label="Сравнить тарифы"
-              class="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-link"
-              >{{ tariffLabel(currentTariff.assignment.tariffId) }}</RouterLink
-            ><template v-else>{{ tariffLabel(currentTariff.assignment.tariffId) }}</template> ·
-            Занято {{ currentTariff.seatUsed }} из {{ currentTariff.seatLimit ?? '—' }} мест.
-            Действующие приглашения занимают места.
-          </template>
-          <template v-else>{{ subtitle }}</template>
-        </span>
-      </template>
-    </SettingsPageHead>
-    <section v-if="leaving" class="rounded-card border border-line bg-paper p-4 md:p-6">
+  <div class="flex min-w-0 flex-col gap-4 md:gap-5">
+    <SettingsPageHead title="Команда и доступ" :hide-tabs="!allowed" />
+    <section v-if="leaving" class="rounded-card border border-line bg-paper p-4 md:p-5 lg:p-6">
       <UiErrorState
         v-if="sessionError"
         :error="sessionError"
@@ -198,7 +216,7 @@ const invitationList = invitations.data
     </section>
     <section
       v-else-if="!allowed"
-      class="flex flex-col gap-4 rounded-card border border-line bg-paper p-4 md:p-6"
+      class="flex flex-col gap-4 rounded-card border border-line bg-paper p-4 md:p-5 lg:p-6"
     >
       <h2 class="text-xl leading-7 font-semibold">Раздел доступен владельцу</h2>
       <p class="text-sm leading-5 text-muted">
@@ -210,16 +228,6 @@ const invitationList = invitations.data
         class="w-full md:w-[220px]"
         @click="router.push({ name: 'radar' })"
         >Перейти в Radar</UiButton
-      >
-    </section>
-    <section
-      v-else-if="initialFailure"
-      class="flex flex-col gap-4 rounded-card border border-line bg-paper p-4 md:p-6"
-    >
-      <h2 class="text-xl leading-7 font-semibold">Не удалось загрузить команду</h2>
-      <p class="text-sm leading-5 text-muted">Проверьте соединение и повторите попытку.</p>
-      <UiButton variant="secondary" class="w-full md:w-auto md:self-start" @click="refreshLists"
-        >Повторить загрузку</UiButton
       >
     </section>
     <template v-else>
@@ -241,57 +249,71 @@ const invitationList = invitations.data
         </p>
       </div>
       <section
-        v-if="currentTariff?.assignment"
-        class="rounded-control border border-line bg-success-pale p-4 lg:hidden"
-        aria-label="Места команды"
-      >
-        <p class="font-semibold">
-          {{ tariffLabel(currentTariff.assignment.tariffId) }} · Места
-          {{ currentTariff.seatUsed }} из {{ currentTariff.seatLimit }}
-        </p>
-        <p class="mt-2 text-sm">Участники и ожидающие приглашения занимают места команды.</p>
-        <RouterLink
-          v-if="
-            currentTariff.seatLimit !== null && currentTariff.seatUsed >= currentTariff.seatLimit
-          "
-          :to="{ name: 'settings-tariff', query: { from: 'team' } }"
-          class="mt-2 inline-flex min-h-11 items-center text-link underline"
-          >Сравнить тарифы</RouterLink
-        >
-      </section>
-      <section
-        class="flex min-w-0 flex-col gap-4 rounded-card border border-line bg-paper p-4 md:p-6"
+        class="flex min-w-0 flex-col gap-3.5 rounded-card bg-paper p-4 shadow-[0_4px_16px_rgba(60,88,125,0.05)] md:gap-4 md:p-[22px] lg:p-6"
         aria-labelledby="members-title"
       >
-        <div class="relative flex items-center justify-between gap-4 lg:min-h-7">
-          <h2 id="members-title" class="min-w-0 text-xl leading-7 font-semibold text-ink">
-            {{ membersPending ? 'Участники' : 'Участники с доступом' }}
-          </h2>
-          <UiTooltip v-slot="{ describedBy }" text="Пригласить участника"
-            ><button
-              type="button"
-              class="flex h-11 w-12 shrink-0 lg:absolute lg:right-0 lg:top-[-8px] items-center justify-center rounded-field text-link hover:bg-canvas focus-visible:outline-2 focus-visible:outline-link"
-              aria-label="Пригласить участника"
-              :aria-describedby="describedBy"
-              :disabled="membersPending"
-              :class="membersPending ? 'bg-canvas opacity-45' : ''"
-              @click="inviteOpen = true"
-            >
-              <TeamIcon name="plus" /></button
-          ></UiTooltip>
-        </div>
-        <p class="text-sm leading-5 text-muted">
-          Владелец управляет командой. Менеджер работает с рисками, диалогами, действиями и
-          оплатами.
-        </p>
-        <div v-if="membersPending" role="status" aria-label="Загрузка команды">
-          <div
-            class="hidden items-center gap-5 border-b border-line pb-4 text-xs leading-[18px] text-muted md:flex"
-            aria-hidden="true"
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 md:gap-x-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-y-1"
+        >
+          <h3
+            id="members-title"
+            ref="membersTitle"
+            tabindex="-1"
+            class="text-xl leading-[26px] font-semibold text-ink"
           >
-            <span class="min-w-0 flex-1">Участник</span><span class="w-[250px]">Роль и доступ</span
-            ><span class="w-16 text-center">Действие</span>
+            Участники с доступом
+          </h3>
+          <UiButton
+            variant="secondary"
+            class="w-full md:w-[238px] lg:row-span-2 disabled:border-transparent disabled:bg-panel disabled:opacity-100"
+            :disabled="!canInvite"
+            aria-describedby="team-quota"
+            @click="openInvite"
+          >
+            Пригласить участника
+            <img :src="invitePlus" alt="" />
+          </UiButton>
+          <p class="hidden w-full text-[15px] leading-[22px] lg:block">
+            Владелец управляет командой. Менеджеры работают с рисками и диалогами, фиксируют
+            действия и оплаты.
+          </p>
+        </div>
+        <div
+          id="team-quota"
+          role="region"
+          aria-label="Места команды"
+          class="flex flex-col gap-1 rounded-xl bg-[#f0f5fb] px-3.5 pt-3 pb-1.5 text-[15px] leading-[22px]"
+        >
+          <div role="status">
+            <p class="text-base font-semibold">{{ quotaTitle }}</p>
+            <p v-if="quotaMessage" class="mt-1 text-[#495b72]">{{ quotaMessage }}</p>
           </div>
+          <RouterLink
+            v-if="quota.status === 'full' || quota.status === 'required'"
+            :to="tariffRoute"
+            class="mt-1 inline-flex min-h-9 w-fit items-center rounded-sm font-semibold text-link hover:underline focus-visible:outline-2 focus-visible:outline-link"
+            >{{ quota.status === 'required' ? 'Выбрать тариф' : 'Сравнить тарифы' }}</RouterLink
+          >
+          <UiButton
+            v-if="quota.status === 'unavailable'"
+            variant="secondary"
+            class="mt-1 w-fit"
+            @click="tariff.refetch()"
+            >Проверить места</UiButton
+          >
+        </div>
+        <p class="text-[15px] leading-[22px] text-[#495b72] lg:hidden">
+          Владелец управляет командой. Менеджеры работают с рисками и диалогами, фиксируют действия
+          и оплаты.
+        </p>
+        <div v-if="initialFailure" role="alert" class="flex flex-col gap-3 text-sm">
+          <p class="font-semibold">Не удалось загрузить команду</p>
+          <p class="text-muted">Проверьте соединение и повторите попытку.</p>
+          <UiButton variant="secondary" class="w-full md:w-auto md:self-start" @click="refreshLists"
+            >Повторить загрузку</UiButton
+          >
+        </div>
+        <div v-if="membersPending" role="status" aria-label="Загрузка команды">
           <div class="pt-4">
             <div
               v-for="i in 4"
@@ -307,9 +329,9 @@ const invitationList = invitations.data
           </div>
         </div>
         <UiErrorState
-          v-if="membersError && !memberList"
+          v-if="membersError && !memberList && !initialFailure"
           :error="membersErrorCause"
-          :title="memberList ? 'Не удалось обновить участников' : 'Не удалось загрузить участников'"
+          title="Не удалось загрузить участников"
           @retry="members.refetch()"
         />
         <MembersTable
@@ -320,21 +342,19 @@ const invitationList = invitations.data
           :all-members="memberList"
           :current-user-id="currentUserId"
           :time-zone="timeZone"
-          headings
-          compact-desktop
           @role-changed="onRoleChanged"
           @revoked="onRevoked"
         />
       </section>
       <section
         v-if="disabled.length"
-        class="flex min-w-0 flex-col gap-4 rounded-card border border-line bg-paper p-4 md:p-6"
+        class="flex min-w-0 flex-col gap-3.5 rounded-card bg-paper p-4 shadow-[0_4px_16px_rgba(60,88,125,0.05)] md:gap-4 md:p-[22px] lg:p-6"
         aria-labelledby="disabled-title"
       >
-        <h2 id="disabled-title" class="text-xl leading-7 font-semibold text-ink">Без доступа</h2>
-        <p class="text-sm leading-5 text-muted">
-          Эти участники больше не могут войти в рабочее пространство. История работы сохранена.
-        </p>
+        <h3 id="disabled-title" class="text-xl leading-[26px] font-semibold text-ink">
+          Без доступа
+        </h3>
+        <p class="text-sm leading-5 text-muted">История работы этих участников сохранена.</p>
         <MembersTable
           :tenant-id="tenantId"
           :members="disabled"
@@ -343,21 +363,17 @@ const invitationList = invitations.data
           :time-zone="timeZone"
         />
       </section>
-      <p class="hidden text-xs leading-[18px] text-muted lg:block">
-        Роли и доступ меняются отдельными действиями. Удаление истории работы не выполняется.
-      </p>
       <section
-        class="flex min-w-0 flex-col gap-4 rounded-card border border-line bg-paper p-4 md:p-6 lg:gap-0 lg:border-[#c5d2cd] lg:py-[18px]"
+        v-if="!initialFailure"
+        class="flex min-w-0 flex-col gap-3.5 rounded-card bg-paper p-4 shadow-[0_4px_16px_rgba(60,88,125,0.05)] md:gap-4 md:p-[22px] lg:p-6"
         aria-labelledby="invitations-title"
       >
-        <h2
-          id="invitations-title"
-          class="text-xl leading-7 font-semibold text-ink lg:text-2xl lg:leading-[29px] lg:font-medium"
-        >
+        <h3 id="invitations-title" class="text-xl leading-[26px] font-semibold text-ink">
           Приглашения
-        </h2>
-        <p class="text-sm leading-5 text-muted lg:sr-only">
-          Одноразовый код действует 7 дней. Вы передаёте его коллеге самостоятельно.
+        </h3>
+        <p class="text-[15px] leading-[22px] text-[#495b72]">
+          Одноразовый код действует 7 дней. Скопируйте его при создании и передайте коллеге
+          самостоятельно.
         </p>
         <div v-if="invitationsPending" role="status" aria-label="Загрузка приглашений">
           <p class="text-sm leading-5 text-muted">Загружаем приглашения...</p>
@@ -380,7 +396,6 @@ const invitationList = invitations.data
           :tenant-id="tenantId"
           :invitations="invitationList"
           :as-of="invitationsAsOf"
-          :members="memberList ?? []"
           :time-zone="timeZone"
           @revoked="onInvitationRevoked"
         />
@@ -398,9 +413,6 @@ const invitationList = invitations.data
         @click="refreshLists"
         >Повторить обновление</UiButton
       >
-      <p class="text-xs leading-[18px] text-muted lg:hidden">
-        Роли и доступ меняются отдельными действиями. Удаление истории работы не выполняется.
-      </p>
       <InviteMemberDialog
         :key="context"
         v-model:open="inviteOpen"
@@ -408,6 +420,7 @@ const invitationList = invitations.data
         :context-key="currentUserId"
         :time-zone="timeZone"
         :occupancy="inviteOccupancy"
+        :return-focus="() => membersTitle"
         @issued="onInvitationIssued"
       />
     </template>

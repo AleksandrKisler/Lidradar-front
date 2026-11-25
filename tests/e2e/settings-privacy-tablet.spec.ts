@@ -50,7 +50,7 @@ async function axe(page: Page) {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 }
 
-test('tablet loading: approved fixed bars clip at the viewport without document overflow', async ({
+test('tablet loading: loading bars fit inside the consent card without document overflow', async ({
   page,
 }) => {
   const fixture = await settingsPrivacyFixture(page)
@@ -69,31 +69,14 @@ test('tablet loading: approved fixed bars clip at the viewport without document 
       await page.setViewportSize({ width, height: 1194 })
       await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCSS(
         'font-size',
-        width < 768 ? '20px' : '32px',
+        width < 768 ? '23px' : width < 1024 ? '26px' : '28px',
       )
-      await expect
-        .poll(() => bars.first().evaluate((node) => (node as HTMLElement).style.width))
-        .toBe(width >= 768 && width < 1024 ? '857.6px' : '80%')
-      const geometry = await frame.evaluate((parent) => {
-        const nodes = [...parent.children]
-        const frame = parent.getBoundingClientRect()
-        return {
-          frame: { x: frame.x, right: frame.right, width: frame.width },
-          widths: nodes.map((node) => node.getBoundingClientRect().width),
-          overflow: getComputedStyle(parent).overflowX,
-        }
-      })
-      if (width >= 768 && width < 1024) {
-        // Figma1499:25594 uses857.6/643.2; DOM CSS sizes are quantized to1/64px.
-        expect(geometry.widths[0]).toBeCloseTo(857.6, 1)
-        expect(geometry.widths[1]).toBeCloseTo(643.2, 1)
-        expect(geometry.frame.x).toBe(49)
-        expect(geometry.frame.right).toBe(width)
-        expect(geometry.overflow).toBe('hidden')
-      } else {
-        expect(geometry.widths[0]).toBeCloseTo(geometry.frame.width * 0.8, 1)
-        expect(geometry.widths[1]).toBeCloseTo(geometry.frame.width * 0.6, 1)
-      }
+      const geometry = await frame.evaluate((parent) => ({
+        available: parent.getBoundingClientRect().width,
+        widths: [...parent.children].map((node) => node.getBoundingClientRect().width),
+      }))
+      expect(geometry.widths[0]).toBeCloseTo(geometry.available * 0.8, 1)
+      expect(geometry.widths[1]).toBeCloseTo(geometry.available * 0.6, 1)
       await noDocumentOverflow(page)
       expect(
         await page.evaluate(
@@ -108,7 +91,7 @@ test('tablet loading: approved fixed bars clip at the viewport without document 
 })
 
 for (const width of [768, 834, 1023]) {
-  test(`tablet ${width}: approved content geometry and local six-section scroll`, async ({
+  test(`tablet ${width}: approved content geometry and five visible sections`, async ({
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 1194 })
@@ -119,34 +102,35 @@ for (const width of [768, 834, 1023]) {
       const consent = page.getByRole('region', { name: 'Обучение моделей', exact: true })
       const headingBox = await heading.boundingBox()
       const cardBox = await consent.boundingBox()
-      expect(headingBox!.x).toBe(24)
-      expect(headingBox!.y).toBe(96)
-      expect(cardBox!.x).toBe(24)
-      expect(cardBox!.width).toBe(width - 48)
-      expect(
-        await heading.evaluate((node) => {
-          const style = getComputedStyle(node)
-          return [style.fontSize, style.lineHeight]
-        }),
-      ).toEqual(['32px', '40px'])
-      expect(
-        await consent.getByRole('heading').evaluate((node) => {
-          const style = getComputedStyle(node)
-          return [style.fontSize, style.lineHeight]
-        }),
-      ).toEqual(['20px', '28px'])
+      expect(headingBox!.x).toBe(20)
+      expect(cardBox!.x).toBe(20)
+      expect(cardBox!.width).toBe(width - 40)
+      expect(cardBox!.y - headingBox!.y - headingBox!.height).toBe(20)
+      await expect(heading).toHaveCSS('font-size', '26px')
+      await expect(heading).toHaveCSS('line-height', '26px')
+      await expect(consent.getByRole('heading')).toHaveCSS('font-size', '20px')
+      await expect(consent.getByRole('heading')).toHaveCSS('line-height', '26px')
       const cardHeading = await consent.getByRole('heading').boundingBox()
-      // The card's one-pixel border is outside its 24px content padding.
-      expect(cardHeading!.x - cardBox!.x).toBe(25)
+      expect(cardHeading!.x - cardBox!.x).toBe(22)
+      const archive = (await page
+        .getByRole('region', { name: 'Копия данных компании' })
+        .boundingBox())!
+      const documents = (await page.getByRole('region', { name: 'Документы' }).boundingBox())!
+      expect(archive).toMatchObject({ x: cardBox!.x, width: cardBox!.width })
+      expect(documents).toMatchObject({ x: cardBox!.x, width: cardBox!.width })
+      expect(archive.y - cardBox!.y - cardBox!.height).toBe(20)
+      expect(documents.y - archive.y - archive.height).toBe(20)
       const navigation = tabs(page)
-      await expect(navigation).toBeVisible()
-      await expect(navigation.getByRole('link')).toHaveCount(6)
-      await expect(page.getByLabel('Раздел настроек', { exact: true })).toHaveCount(0)
-      expect(await navigation.evaluate((node) => node.scrollWidth)).toBe(1120)
-      expect((await navigation.boundingBox())!.height).toBe(46)
-      await fullyInside(navigation.getByRole('link', { name: 'Данные', exact: true }), navigation)
+      await expect(navigation).toHaveCount(1)
+      await expect(navigation.getByRole('link')).toHaveCount(5)
+      await expect(page.locator('#settings-section')).toBeHidden()
+      const navBox = (await navigation.boundingBox())!
+      expect(headingBox!.y - navBox.y - navBox.height).toBe(20)
+      expect(navBox.height).toBe(56)
+      expect(await navigation.evaluate((node) => node.scrollWidth)).toBe(width - 40)
+      for (const link of await navigation.getByRole('link').all())
+        await fullyInside(link, navigation)
       if (width === 834) {
-        expect(await navigation.evaluate((node) => node.scrollLeft)).toBe(334)
         await axe(page)
         await capture(page, info, 'tablet-834-main-geometry')
       }
@@ -172,9 +156,9 @@ test('tablet 834: Home/End/arrows reveal focused tabs; Enter and mouse navigate'
     for (const [key, name] of [
       ['Home', 'Компания и график'],
       ['ArrowRight', 'Услуги'],
-      ['End', 'Аккаунт'],
-      ['ArrowLeft', 'Данные'],
-      ['ArrowRight', 'Аккаунт'],
+      ['End', 'Данные'],
+      ['ArrowLeft', 'Команда'],
+      ['ArrowLeft', 'Уведомления'],
     ]) {
       await page.keyboard.press(key!)
       const focused = navigation.getByRole('link', { name: name!, exact: true })
@@ -183,7 +167,8 @@ test('tablet 834: Home/End/arrows reveal focused tabs; Enter and mouse navigate'
       await expect(page).toHaveURL(/\/settings\/privacy$/)
     }
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/\/settings\/account$/)
+    await expect(page).toHaveURL(/\/settings\/notifications$/)
+    await expect(page.getByRole('heading', { name: 'Уведомления', exact: true })).toBeFocused()
     await page.goBack()
     await expect(navigation.getByRole('link', { name: 'Данные', exact: true })).toHaveAttribute(
       'aria-current',
@@ -200,7 +185,7 @@ test('tablet 834: Home/End/arrows reveal focused tabs; Enter and mouse navigate'
   }
 })
 
-test('tablet manager: disabled sections remain explained and are skipped by keyboard', async ({
+test('tablet manager: only authorized sections are shown and keyboard navigation wraps', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 834, height: 1194 })
@@ -208,17 +193,12 @@ test('tablet manager: disabled sections remain explained and are skipped by keyb
   try {
     await ready(page)
     const navigation = tabs(page)
-    for (const name of ['Компания и график', 'Услуги', 'Команда']) {
-      const disabled = navigation.getByRole('link', { name, exact: true })
-      await expect(disabled).toHaveAttribute('aria-disabled', 'true')
-      await expect(disabled).toHaveAttribute('title', 'Раздел недоступен в текущей роли')
-      await expect(disabled).not.toHaveAttribute('href')
-    }
+    await expect(navigation.getByRole('link')).toHaveText(['Уведомления', 'Данные'])
     await navigation.getByRole('link', { name: 'Данные', exact: true }).focus()
     await page.keyboard.press('Home')
     await expect(navigation.getByRole('link', { name: 'Уведомления', exact: true })).toBeFocused()
     await page.keyboard.press('End')
-    await expect(navigation.getByRole('link', { name: 'Аккаунт', exact: true })).toBeFocused()
+    await expect(navigation.getByRole('link', { name: 'Данные', exact: true })).toBeFocused()
     await page.keyboard.press('ArrowRight')
     await expect(navigation.getByRole('link', { name: 'Уведомления', exact: true })).toBeFocused()
     await noDocumentOverflow(page)
@@ -237,11 +217,16 @@ test('767/768 and 1023/1024: correct navigation and dialog at each breakpoint', 
     for (const width of [767, 768, 1023, 1024]) {
       await page.setViewportSize({ width, height: 1194 })
       await ready(page)
-      await expect(tabs(page)).toBeVisible()
-      if (width < 1024)
-        await expect(page.getByLabel('Раздел настроек', { exact: true })).toHaveCount(0)
-      else await expect(page.getByLabel('Раздел настроек', { exact: true })).toBeHidden()
-      await fullyInside(tabs(page).getByRole('link', { name: 'Данные', exact: true }), tabs(page))
+      const selector = page.locator('#settings-section')
+      if (width < 768) {
+        await expect(tabs(page)).toHaveCount(0)
+        await expect(selector).toBeVisible()
+        await expect(selector).toHaveAccessibleName('Раздел настроек: Данные')
+      } else {
+        await expect(selector).toBeHidden()
+        await expect(tabs(page)).toBeVisible()
+        await fullyInside(tabs(page).getByRole('link', { name: 'Данные', exact: true }), tabs(page))
+      }
       const dialog = await openPrivacyDialog(page)
       await expect(privacyDialog(page)).toHaveCount(1)
       const box = await dialog.boundingBox()
@@ -573,7 +558,7 @@ test.describe('tablet synthetic touch', () => {
     }
   })
 
-  test('Chromium native synthetic horizontal touch drag scrolls only the tab strip', async ({
+  test('Chromium native synthetic horizontal touch drag does not scroll or activate tabs', async ({
     page,
     browserName,
   }) => {
@@ -602,12 +587,10 @@ test.describe('tablet synthetic touch', () => {
           })
         }
         await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-        await expect
-          .poll(() => navigation.evaluate((node) => node.scrollLeft))
-          .toBeLessThan(initial - 100)
+        expect(await navigation.evaluate((node) => node.scrollLeft)).toBe(0)
+        expect(initial).toBe(0)
         await expect(page).toHaveURL(/\/settings\/privacy$/)
         await noDocumentOverflow(page)
-        // Re-entry restores the approved initial offset and keeps the active Data action visible.
         await page.reload()
         await fullyInside(tabs(page).getByRole('link', { name: 'Данные', exact: true }), tabs(page))
         expect(fixture.writes()).toEqual([])

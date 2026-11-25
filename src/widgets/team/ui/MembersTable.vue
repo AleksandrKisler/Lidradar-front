@@ -9,14 +9,13 @@ import {
   type TeamRole,
 } from '@/entities/team'
 import { MemberActions } from '@/features/team/manage-member'
+import activeCheck from './assets/team-member-active.svg?no-inline'
 const props = defineProps<{
   tenantId: string
   members: Member[]
   allMembers?: Member[]
   currentUserId: string
   timeZone: string
-  headings?: boolean
-  compactDesktop?: boolean
 }>()
 const emit = defineEmits<{
   roleChanged: [member: Member, role: TeamRole, self: boolean]
@@ -43,97 +42,71 @@ const rows = computed(() => {
 const emailParts = (email: string) => email.match(/[^@._-]+[@._-]?|[@._-]/g) ?? [email]
 </script>
 <template>
-  <div>
-    <div
-      v-if="headings"
-      class="hidden items-center gap-5 border-b border-line pb-4 text-xs leading-[18px] text-muted md:flex"
-      aria-hidden="true"
-    >
-      <span class="min-w-0 flex-1">Участник</span><span class="w-[250px]">Роль и доступ</span
-      ><span class="w-16 text-center">Действие</span>
-    </div>
-    <ul
-      class="divide-y divide-line"
-      :class="headings ? 'md:pt-4' : ''"
-      aria-label="Участники компании"
-    >
-      <li
-        v-for="member in rows"
-        :key="member.membershipId"
-        class="relative flex min-w-0 flex-col gap-2 py-[10px]"
-        :class="compactDesktop ? 'lg:py-[11px] first:lg:pt-[14px] first:lg:pb-[6px]' : ''"
+  <ul class="divide-y divide-line text-[15px] leading-[22px]" aria-label="Участники компании">
+    <li v-for="member in rows" :key="member.membershipId" class="py-2.5 first:pt-0 last:pb-0">
+      <div
+        class="grid min-w-0 items-center gap-x-3 gap-y-1 md:grid-cols-[minmax(0,1fr)_minmax(170px,28%)] lg:grid-cols-[minmax(0,1fr)_minmax(170px,26%)_minmax(145px,20%)]"
       >
-        <div class="flex min-w-0 flex-col gap-2 md:flex-row md:items-center md:gap-5">
-          <div class="order-2 min-w-0 flex-1 md:order-none">
-            <p class="text-base leading-[22px] font-semibold break-words text-ink">
-              {{ member.displayName
-              }}<span
-                v-if="member.userId === currentUserId"
-                :class="compactDesktop ? 'lg:sr-only' : ''"
-              >
-                · Вы</span
-              >
-            </p>
-            <p
-              v-if="member.email"
-              class="mt-1 text-sm leading-5 text-muted [overflow-wrap:anywhere]"
-              :class="compactDesktop ? 'lg:sr-only' : ''"
-            >
+        <div class="min-w-0 [overflow-wrap:anywhere]">
+          <p class="text-base font-semibold text-ink">
+            {{ member.displayName }}<span v-if="member.userId === currentUserId"> · Вы</span>
+          </p>
+          <p class="mt-0.5 text-[#495b72] lg:text-ink">
+            <template v-if="member.email">
               <template v-for="(part, index) in emailParts(member.email)" :key="index"
                 >{{ part }}<wbr
               /></template>
-            </p>
-            <p v-else class="mt-1 text-sm leading-5 text-muted" data-testid="member-closed-account">
-              Учётная запись закрыта
-            </p>
-          </div>
-          <div
-            class="order-1 flex min-w-0 items-center justify-between gap-3 md:order-none md:w-[250px] md:justify-start"
-          >
-            <span class="text-sm leading-5 text-ink">{{ roleLabel(member.role) }}</span>
-            <span
-              class="flex h-7 items-center rounded-full px-[10px] text-xs leading-[18px]"
-              :class="
-                member.status === 'ACTIVE' ? 'bg-success-pale text-success' : 'bg-canvas text-muted'
-              "
-              >{{
-                member.status === 'ACTIVE'
-                  ? '✓ Активен'
-                  : member.status === 'DISABLED'
-                    ? 'Отозван'
-                    : memberStatusLabel(member.status)
-              }}</span
-            >
-          </div>
-          <div
-            v-if="
-              memberActionAvailability(member, allMembers ?? members).changeRole ||
-              openTargets.has(member.userId)
-            "
-            class="order-3 flex justify-end md:order-none"
-          >
-            <MemberActions
-              :tenant-id="tenantId"
-              :member="member"
-              :members="allMembers ?? members"
-              :current-user-id="currentUserId"
-              @dialog-changed="(open) => trackDialog(member, open)"
-              @role-changed="(target, role, self) => emit('roleChanged', target, role, self)"
-              @revoked="(target, self) => emit('revoked', target, self)"
-            />
-          </div>
-          <span v-else class="hidden w-16 md:block" />
+            </template>
+            <span v-else data-testid="member-closed-account">Учётная запись закрыта</span
+            ><template v-if="member.revokedAt">
+              · Доступ отозван {{ teamDate(member.revokedAt, timeZone, !!member.email) }}
+            </template>
+          </p>
         </div>
-        <p
-          v-if="memberActionAvailability(member, allMembers ?? members).reason"
-          class="text-xs leading-[18px] text-muted"
+        <div
+          class="min-w-0 flex flex-wrap items-center gap-x-3 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
         >
-          Последний владелец. Сначала назначьте ещё одного владельца.
-        </p>
-        <p v-if="member.revokedAt" class="text-xs leading-[18px] text-muted">
-          Отозван {{ teamDate(member.revokedAt, timeZone, !!member.email) }}
-        </p>
-      </li>
-    </ul>
-  </div>
+          <span class="text-[#495b72] lg:text-ink">{{ roleLabel(member.role) }}</span>
+          <span
+            class="inline-flex items-center gap-1.5 font-semibold"
+            :class="member.status === 'ACTIVE' ? 'text-success' : 'text-ink'"
+          >
+            <template v-if="member.status === 'ACTIVE'">
+              <img :src="activeCheck" alt="" />Активен
+            </template>
+            <template v-else>
+              {{ member.status === 'DISABLED' ? 'Отозван' : memberStatusLabel(member.status) }}
+            </template>
+          </span>
+        </div>
+        <div
+          v-if="
+            memberActionAvailability(member, allMembers ?? members).changeRole ||
+            openTargets.has(member.userId)
+          "
+          class="md:col-start-2 lg:col-start-3 lg:row-start-1"
+        >
+          <MemberActions
+            :tenant-id="tenantId"
+            :member="member"
+            :members="allMembers ?? members"
+            :current-user-id="currentUserId"
+            @dialog-changed="(open) => trackDialog(member, open)"
+            @role-changed="(target, role, self) => emit('roleChanged', target, role, self)"
+            @revoked="(target, self) => emit('revoked', target, self)"
+          />
+        </div>
+      </div>
+      <p
+        v-if="memberActionAvailability(member, allMembers ?? members).reason"
+        class="mt-3 text-[#495b72] lg:text-ink"
+      >
+        {{
+          member.userId === currentUserId
+            ? 'Вы — единственный владелец. Чтобы изменить свой доступ, сначала назначьте ещё одного владельца.'
+            : 'Последний владелец. Сначала назначьте ещё одного владельца.'
+        }}
+      </p>
+    </li>
+  </ul>
 </template>

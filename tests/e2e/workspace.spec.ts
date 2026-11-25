@@ -1583,7 +1583,7 @@ test.describe('владелец организации', () => {
     const me = rows.filter({ hasText: 'Мария Владелец' })
     await expect(me).toContainText('Вы')
     await expect(me.getByRole('button')).toHaveCount(0)
-    await expect(me).toContainText('Последний владелец')
+    await expect(me).toContainText('Вы — единственный владелец')
     const former = revoked.getByRole('listitem').filter({ hasText: 'Пётр Бывший-Длиннофамильный' })
     await expect(former).toContainText('Отозван')
     await expect(former.getByRole('button')).toHaveCount(0)
@@ -1652,7 +1652,7 @@ test.describe('владелец организации', () => {
     await expect(action).toBeVisible()
     await expect(async () => {
       const [status, button] = await Promise.all([
-        anna.getByText('✓ Активен', { exact: true }).boundingBox(),
+        anna.getByText('Активен', { exact: true }).boundingBox(),
         action.boundingBox(),
       ])
       expect(status).not.toBeNull()
@@ -1665,16 +1665,18 @@ test.describe('владелец организации', () => {
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true)
-    const trash = anna.getByRole('button', { name: 'Отозвать доступ: Анна Смирнова', exact: true })
-    await expect(trash).toBeVisible()
-    for (const button of [action, trash]) {
-      const box = await button.boundingBox()
-      expect(box).not.toBeNull()
-      expect(box!.width).toBeGreaterThanOrEqual(44)
-      expect(box!.height).toBeGreaterThanOrEqual(44)
-      expect(box!.x).toBeGreaterThanOrEqual(0)
-      expect(box!.x + box!.width).toBeLessThanOrEqual(375)
-    }
+    const box = await action.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(375)
+    await action.click()
+    const role = page.getByRole('dialog', { name: 'Изменить доступ', exact: true })
+    await role.getByRole('button', { name: 'Отозвать доступ...', exact: true }).click()
+    const revoke = page.getByRole('dialog', { name: 'Отозвать доступ?', exact: true })
+    await revoke.getByRole('button', { name: 'Отмена', exact: true }).click()
+    await expect(action).toBeFocused()
     await expectNoAxeViolations(page)
   })
 

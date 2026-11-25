@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { GLYPHS, UiAlert, UiButton, UiErrorState, UiSkeleton } from '@/shared/ui'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { UiAlert, UiButton, UiErrorState, UiGlyph, UiSkeleton, UiTooltip } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { useOrganizationQuery } from '@/entities/organization'
 import { useLocationsQuery } from '@/entities/location'
 import { formatPriceRange, useServicesQuery, type ServiceCatalogItem } from '@/entities/service'
-import {
-  ServiceAddButton,
-  ServiceFormDialog,
-  ServiceStatusButton,
-} from '@/features/manage-services'
+import { ServiceFormDialog, ServiceStatusButton } from '@/features/manage-services'
 import SettingsPageHead from './SettingsPageHead.vue'
 import SettingsServiceName from './SettingsServiceName.vue'
 
@@ -72,23 +68,11 @@ const filters: { key: Filter; label: string }[] = [
   { key: 'active', label: 'Активные' },
   { key: 'inactive', label: 'Отключённые' },
 ]
-const width = ref(typeof window === 'undefined' ? 1440 : innerWidth)
+const addButton = ref<InstanceType<typeof UiButton>>()
 let mounted = true
-const resize = () => {
-  width.value = innerWidth
-}
-onMounted(() => window.addEventListener('resize', resize))
 onBeforeUnmount(() => {
   mounted = false
-  window.removeEventListener('resize', resize)
 })
-const layout = computed(() =>
-  width.value < 768 ? 'phone' : width.value < 1024 ? 'tablet' : 'desktop',
-)
-const columns = computed(() =>
-  layout.value === 'desktop' ? [292, 202, 182, 142, 252] : [220, 116, 136, 116, 148],
-)
-const colWidth = (value: number) => `${(value / (layout.value === 'desktop' ? 1070 : 736)) * 100}%`
 const locationName = (id: string | null) =>
   id ? (locations.data.value?.find((item) => item.id === id)?.name ?? 'Точка') : 'Все точки'
 const price = (item: ServiceCatalogItem) =>
@@ -113,11 +97,8 @@ function openEdit(item: ServiceCatalogItem, event: MouseEvent) {
 function returnFocusFor(expectedTenant: string) {
   return () => {
     if (!mounted || tenantId.value !== expectedTenant) return null
-    return (
-      [
-        ...document.querySelectorAll<HTMLButtonElement>('button[aria-label="Добавить услугу"]'),
-      ].find((button) => button.getClientRects().length && !button.disabled) ?? null
-    )
+    const button = addButton.value?.$el
+    return button instanceof HTMLButtonElement && !button.disabled ? button : null
   }
 }
 watch(tenantId, () => {
@@ -128,43 +109,43 @@ watch(tenantId, () => {
 </script>
 
 <template>
-  <div class="lr-services flex min-w-0 flex-col gap-5 pb-2 md:gap-6 md:max-lg:-mx-2">
+  <div class="flex min-w-0 flex-col gap-4 pb-2 md:gap-5">
     <SettingsPageHead
       title="Услуги и цены"
-      subtitle="Каталог помогает распознать услугу и оценить потенциальную выручку."
-      scrolling-tabs
-    >
-      <template #action
-        ><ServiceAddButton class="md:hidden" :disabled="unavailable" @click="openCreate"
-      /></template>
-    </SettingsPageHead>
-    <section
-      class="lr-service-catalog rounded-[18px] md:border md:border-line md:bg-paper md:p-6"
-      aria-labelledby="services-title"
-    >
-      <h2 id="services-title" class="sr-only">Каталог услуг</h2>
-      <header class="flex h-8 items-center justify-between gap-4 md:h-auto lg:h-9">
-        <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Фильтр услуг">
-          <button
-            v-for="option in filters"
-            :key="option.key"
-            type="button"
-            class="h-8 rounded-button px-3 text-sm leading-5 font-medium whitespace-nowrap"
-            :class="filter === option.key ? 'border border-line text-ink' : 'text-muted'"
-            :aria-pressed="filter === option.key"
-            @click="filter = option.key"
-          >
-            {{ option.label }}{{ known ? ` · ${counts[option.key]}` : '' }}
-          </button>
-        </div>
-        <ServiceAddButton class="hidden md:flex" :disabled="unavailable" @click="openCreate" />
+      subtitle="По каталогу LidRadar распознаёт услугу в диалоге. Для оценки потенциальной выручки нужна точная цена."
+    />
+    <section class="service-catalog" aria-labelledby="services-title">
+      <header class="flex min-w-0 flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <h3 id="services-title" class="text-xl leading-[26px] font-semibold text-ink">
+          Каталог услуг
+        </h3>
+        <UiButton
+          ref="addButton"
+          class="service-catalog-add w-full md:w-[195px]"
+          :disabled="unavailable"
+          @click="openCreate"
+        >
+          Добавить услугу
+          <UiGlyph name="plus" class="size-5" />
+        </UiButton>
       </header>
-      <div v-if="services.isPending.value" class="mt-5" role="status" aria-label="Загрузка услуг">
+      <div class="service-filters" role="group" aria-label="Фильтр услуг">
+        <button
+          v-for="option in filters"
+          :key="option.key"
+          type="button"
+          :class="['service-filter', `service-filter--${option.key}`]"
+          :aria-pressed="filter === option.key"
+          @click="filter = option.key"
+        >
+          {{ option.label }}{{ known ? ` · ${counts[option.key]}` : '' }}
+        </button>
+      </div>
+      <div v-if="services.isPending.value" role="status" aria-label="Загрузка услуг">
         <UiSkeleton v-for="n in 3" :key="n" class="mt-2 h-12 w-full" />
       </div>
       <UiErrorState
         v-else-if="!known && services.isError.value"
-        class="mt-5"
         :error="services.error.value"
         title="Не удалось загрузить услуги"
         @retry="services.refetch()"
@@ -173,7 +154,6 @@ watch(tenantId, () => {
         <UiAlert
           v-if="known && services.isError.value"
           tone="danger"
-          class="mt-4"
           title="Не удалось обновить услуги"
         >
           Предыдущие данные остаются на экране.
@@ -182,139 +162,111 @@ watch(tenantId, () => {
         <UiAlert
           v-if="unavailable && (organization.isError.value || locations.isError.value)"
           tone="danger"
-          class="mt-4"
           title="Не удалось загрузить данные компании"
         >
           Добавление станет доступно после загрузки данных.
           <UiButton variant="plain" @click="retryData">Повторить загрузку</UiButton>
         </UiAlert>
-        <p v-if="!items.length" class="mt-5 text-sm text-muted">
+        <p v-if="!items.length" class="text-sm text-muted">
           Услуг пока нет. Добавьте первую: без каталога LidRadar не сможет оценить потенциальную
           выручку.
         </p>
-        <p v-else-if="!visible.length" class="mt-5 text-sm text-muted">В этом фильтре услуг нет.</p>
+        <p v-else-if="!visible.length" class="text-sm text-muted">В этом фильтре услуг нет.</p>
         <template v-else>
-          <div class="mt-4 hidden border-t border-line pt-4 md:block">
-            <table class="w-full text-left" style="table-layout: fixed">
-              <caption class="sr-only">
-                Услуги организации
-              </caption>
-              <colgroup>
-                <col
-                  v-for="(value, index) in columns"
-                  :key="index"
-                  :style="{ width: colWidth(value) }"
-                />
-              </colgroup>
-              <thead>
-                <tr class="text-xs leading-[18px] text-muted">
-                  <th
-                    v-for="(label, index) in ['Название', 'Точка', 'Цена', 'Состояние', 'Действия']"
-                    :key="label"
-                    scope="col"
-                    class="pb-2 font-normal"
-                    :class="index < 4 ? 'pr-3' : ''"
+          <table class="service-table hidden lg:table">
+            <caption class="sr-only">
+              Услуги организации
+            </caption>
+            <colgroup>
+              <col class="w-[26.32%]" />
+              <col class="w-[13.68%]" />
+              <col class="w-[16.98%]" />
+              <col class="w-[14.43%]" />
+              <col class="w-[12.45%]" />
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">Название</th>
+                <th scope="col">Точка</th>
+                <th scope="col">Цена</th>
+                <th scope="col">Состояние</th>
+                <th scope="col" colspan="2">Действия</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in visible" :key="tenantId + item.id">
+                <td><SettingsServiceName :name="item.name" /></td>
+                <td>{{ locationName(item.locationId) }}</td>
+                <td>{{ price(item) }}</td>
+                <td>{{ item.active ? 'Активна' : 'Отключена' }}</td>
+                <td>
+                  <button
+                    type="button"
+                    class="service-edit"
+                    :aria-label="`Изменить услугу «${item.name}»`"
+                    @click="openEdit(item, $event)"
                   >
-                    <span :class="index === 4 ? 'sr-only' : ''">{{ label }}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="item in visible" :key="tenantId + item.id">
-                  <td class="py-2 pr-3"><SettingsServiceName :name="item.name" /></td>
-                  <td class="break-words py-2 pr-3 text-sm leading-5 text-muted">
-                    {{ locationName(item.locationId) }}
-                  </td>
-                  <td class="break-words py-2 pr-3 text-sm leading-5 text-ink">
-                    {{ price(item) }}
-                  </td>
-                  <td class="py-2 pr-3">
-                    <span
-                      class="inline-flex h-7 items-center rounded-full bg-canvas px-2.5 text-xs leading-[18px] whitespace-nowrap"
-                      :class="item.active ? 'text-success' : 'text-muted'"
-                      :style="item.active ? { backgroundColor: '#e5f7f0' } : undefined"
-                      >{{ item.active ? 'Активна' : 'Отключена' }}</span
-                    >
-                  </td>
-                  <td class="py-2">
-                    <div
-                      class="flex items-center justify-end"
-                      :class="layout === 'desktop' ? 'gap-3' : 'gap-2'"
-                    >
-                      <button
-                        type="button"
-                        class="flex size-11 shrink-0 items-center justify-center rounded-field"
-                        :aria-label="`Изменить услугу «${item.name}»`"
-                        @click="openEdit(item, $event)"
-                      >
-                        <img :src="GLYPHS.pencil" width="18" height="18" alt="" />
-                      </button>
-                      <ServiceStatusButton
-                        :tenant-id="tenantId"
-                        :service="item"
-                        :layout="layout"
-                        :return-focus="returnFocusFor(tenantId)"
-                      />
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="mt-5 flex flex-col gap-3 md:hidden">
+                    Изменить
+                  </button>
+                </td>
+                <td>
+                  <ServiceStatusButton
+                    :tenant-id="tenantId"
+                    :service="item"
+                    :return-focus="returnFocusFor(tenantId)"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="lg:hidden">
             <article
               v-for="item in visible"
               :key="tenantId + item.id"
               :aria-label="item.name"
-              class="flex min-w-0 flex-col gap-3 rounded-[18px] border border-line bg-paper p-4"
+              class="service-row"
             >
-              <header class="flex items-center gap-2">
-                <h3 class="min-w-0 flex-1"><SettingsServiceName :name="item.name" /></h3>
-                <button
-                  type="button"
-                  class="flex size-11 shrink-0 items-center justify-center rounded-field"
-                  :aria-label="`Изменить услугу «${item.name}»`"
-                  @click="openEdit(item, $event)"
-                >
-                  <img :src="GLYPHS.pencil" width="18" height="18" alt="" />
-                </button>
-              </header>
-              <div class="grid grid-cols-2 gap-4">
-                <div class="min-w-0">
-                  <p class="text-xs leading-[18px] text-muted">Точка</p>
-                  <p class="mt-1 break-words text-sm leading-5 text-muted">
-                    {{ locationName(item.locationId) }}
-                  </p>
-                </div>
-                <div class="min-w-0">
-                  <p class="text-xs leading-[18px] text-muted">Цена</p>
-                  <p class="mt-1 break-words text-base leading-[22px] font-semibold text-ink">
-                    {{ price(item) }}
-                  </p>
-                </div>
-              </div>
-              <div class="flex items-center justify-between gap-2">
-                <span
-                  class="inline-flex h-7 items-center rounded-full bg-canvas px-2.5 text-xs leading-[18px] whitespace-nowrap"
-                  :class="item.active ? 'text-success' : 'text-muted'"
-                  :style="item.active ? { backgroundColor: '#e5f7f0' } : undefined"
-                  >{{ item.active ? 'Активна' : 'Отключена' }}</span
-                ><ServiceStatusButton
-                  :tenant-id="tenantId"
-                  :service="item"
-                  layout="phone"
-                  :return-focus="returnFocusFor(tenantId)"
-                />
-              </div>
+              <h4 class="service-row-name"><SettingsServiceName :name="item.name" /></h4>
+              <p class="service-row-location">
+                {{ locationName(item.locationId) }}
+                <span class="md:hidden"> · {{ item.active ? 'Активна' : 'Отключена' }}</span>
+              </p>
+              <p class="service-row-state hidden md:block">
+                {{ item.active ? 'Активна' : 'Отключена' }}
+              </p>
+              <p class="service-row-price">{{ price(item) }}</p>
+              <button
+                type="button"
+                class="service-edit service-row-edit"
+                :aria-label="`Изменить услугу «${item.name}»`"
+                @click="openEdit(item, $event)"
+              >
+                Изменить
+              </button>
+              <ServiceStatusButton
+                class="service-row-switch"
+                :tenant-id="tenantId"
+                :service="item"
+                :return-focus="returnFocusFor(tenantId)"
+              />
             </article>
           </div>
         </template>
-        <p
-          v-if="known"
-          class="mt-5 text-xs leading-[18px] text-muted md:mt-2 md:border-t md:border-line md:pt-4"
+        <UiTooltip
+          v-if="items.length"
+          v-slot="{ describedBy }"
+          above
+          document-relative
+          :width="358"
+          text="История сохраняется. Отключённую услугу можно включить снова. Она не участвует в новых сопоставлениях, но остаётся в прежних диалогах и рисках. Пустая цена означает «Не указана», а не нулевую выручку."
+          class="self-start"
         >
-          Показано {{ visible.length }} услуг
-        </p>
+          <button type="button" class="service-history" :aria-describedby="describedBy">
+            Отключённая услуга остаётся в истории диалогов и рисков. Для новых сопоставлений её
+            можно включить снова.
+          </button>
+        </UiTooltip>
       </template>
     </section>
     <ServiceFormDialog
@@ -326,3 +278,230 @@ watch(tenantId, () => {
     />
   </div>
 </template>
+
+<style scoped>
+.service-catalog {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 24px;
+  background: var(--color-paper);
+  box-shadow: 0 4px 16px rgb(60 88 125 / 5%);
+}
+
+.service-catalog-add {
+  flex-shrink: 0;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.service-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.service-filter {
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding-inline: 12px;
+  color: var(--color-ink);
+  font-size: 16px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.service-filter[aria-pressed='true'] {
+  border-color: var(--color-brand);
+}
+
+.service-filter:hover,
+.service-edit:hover {
+  background: var(--color-action-pale);
+}
+
+.service-filter--all {
+  min-width: 91px;
+}
+
+.service-filter--active {
+  min-width: 136px;
+}
+
+.service-filter--inactive {
+  min-width: 161px;
+}
+
+.service-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--color-ink);
+  font-size: 15px;
+  line-height: 22px;
+  text-align: left;
+}
+
+.service-table th {
+  padding: 8px 10px;
+  background: #eaf1fd;
+  font-weight: 600;
+}
+
+.service-table th:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.service-table th:last-child {
+  border-radius: 0 8px 8px 0;
+}
+
+.service-table td {
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+}
+
+.service-table tbody tr + tr td,
+.service-row + .service-row {
+  border-top: 1px solid var(--color-line);
+}
+
+.service-edit {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border-radius: 10px;
+  padding-inline: 16px;
+  color: var(--color-link);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.service-row {
+  display: grid;
+  grid-template:
+    'name switch' auto
+    'location location' auto
+    'price edit' auto
+    / minmax(0, 1fr) 110px;
+  align-items: center;
+  gap: 2px 8px;
+  padding-block: 12px;
+}
+
+.service-row:first-child {
+  padding-top: 6px;
+}
+
+.service-row:last-child {
+  padding-bottom: 6px;
+}
+
+.service-row-name {
+  grid-area: name;
+}
+
+.service-row-location,
+.service-row-state,
+.service-history {
+  color: #495b72;
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.service-row-location {
+  grid-area: location;
+}
+
+.service-row-state {
+  grid-area: state;
+}
+
+.service-row-price {
+  grid-area: price;
+  color: var(--color-ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.service-row-edit {
+  grid-area: edit;
+}
+
+.service-row-switch {
+  grid-area: switch;
+  justify-self: end;
+}
+
+.service-history {
+  min-height: 44px;
+  border-radius: 4px;
+  text-align: left;
+}
+
+@media (width < 768px) {
+  .service-filters {
+    max-width: 250px;
+  }
+}
+
+@media (width >= 768px) {
+  .service-catalog {
+    gap: 16px;
+    padding: 22px;
+  }
+}
+
+@media (768px <= width < 1024px) {
+  .service-row {
+    grid-template:
+      'name price edit switch' auto
+      'location state edit switch' auto
+      / minmax(0, 1fr) minmax(0, 145px) 112px 52px;
+    align-items: center;
+    row-gap: 1px;
+    column-gap: 14px;
+    padding-block: 12.5px;
+  }
+
+  .service-row:first-child {
+    padding-top: 6.5px;
+  }
+
+  .service-row:last-child {
+    padding-bottom: 6.5px;
+  }
+}
+
+@media (width >= 1024px) {
+  .service-catalog {
+    padding: 24px;
+  }
+
+  .service-filter {
+    min-height: 40px;
+    font-size: 15px;
+  }
+
+  .service-edit {
+    min-height: 40px;
+    padding-inline: clamp(0px, 5vw - 56px, 16px);
+  }
+
+  .service-history {
+    min-height: 0;
+    color: var(--color-ink);
+  }
+}
+</style>

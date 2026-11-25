@@ -239,13 +239,10 @@ async function save(): Promise<boolean> {
 
 defineExpose({ save })
 
-/** Поле времени: на телефоне и планшете крупное, на десктопе компактное (Figma «Точка и график»). */
-const timeClass = computed(
-  () =>
-    'h-[46px] min-w-0 flex-1 rounded-field border border-line bg-paper px-3 text-field text-ink md:flex-none lg:h-[34px] aria-invalid:border-danger ' +
-    (settings.value
-      ? 'px-3.5 text-left disabled:opacity-50 lg:disabled:bg-canvas md:w-24'
-      : 'text-center disabled:text-muted md:w-24 lg:w-20'),
+const timeClass = computed(() =>
+  settings.value
+    ? 'h-[46px] w-full min-w-0 rounded-xl border border-[#748298] bg-paper px-2 text-center text-base font-medium text-ink aria-invalid:border-danger disabled:opacity-50 md:h-9'
+    : 'h-[46px] min-w-0 flex-1 rounded-field border border-line bg-paper px-3 text-center text-field text-ink aria-invalid:border-danger disabled:text-muted md:w-24 md:flex-none lg:h-[34px] lg:w-20',
 )
 
 /** Ошибка порядка границ: в виде `settings` красным отмечено только поле закрытия (Figma «График · Ошибка времени»). */
@@ -278,90 +275,89 @@ const labelOf = (weekday: number) => WEEKDAYS.find((day) => day.weekday === week
 <template>
   <form
     ref="formEl"
-    :class="['@container flex flex-col', settings ? 'lr-wh' : '']"
+    :class="['@container flex flex-col', settings ? 'lr-wh gap-3.5 md:gap-4' : '']"
     novalidate
     @submit.prevent="submit"
   >
-    <p v-if="settings && intro" class="text-sm leading-5 whitespace-pre-line text-muted">
+    <p v-if="settings && intro" class="text-[15px] leading-[22px] text-[#495b72]">
       {{ intro }}
     </p>
     <p v-if="!settings" class="text-sm leading-5 text-secondary">
       Время указано для выбранной точки. Для копирования используется первый рабочий день.
     </p>
-    <div v-if="settings || canApplyToAll" class="mt-4">
+    <div v-if="settings || canApplyToAll" :class="{ 'mt-4': !settings }">
       <!-- Обычная кнопка, а не UiButton: длинная подпись должна переноситься, а не раздвигать страницу. -->
       <button
         type="button"
         :class="[
           'block max-w-full disabled:cursor-not-allowed',
           settings
-            ? 'h-16 w-full px-3 disabled:opacity-50 text-center text-field leading-5 font-medium text-muted hover:text-ink md:h-[46px] md:w-auto md:text-left'
+            ? 'min-h-11 text-left text-[15px] leading-[22px] font-semibold text-link hover:underline disabled:opacity-50 lg:px-4'
             : 'text-left text-sm leading-5 text-link hover:underline disabled:opacity-60',
         ]"
         :disabled="submitting || !canApplyToAll"
         @click="applyToAll"
       >
-        <template v-if="settings">
-          <span class="md:hidden">Скопировать часы<br />первого рабочего дня</span>
-          <span class="hidden md:inline">Скопировать часы первого рабочего дня</span>
-        </template>
+        <template v-if="settings">Скопировать часы первого рабочего дня</template>
         <template v-else>Применить ко всем рабочим дням</template>
       </button>
     </div>
-    <ul :class="[settings ? 'mt-4' : 'mt-5', 'flex flex-col']" aria-label="Дни недели">
+    <ul :class="['flex flex-col', settings ? '' : 'mt-5']" aria-label="Дни недели">
       <li
         v-for="day in days"
         :key="day.weekday"
-        :class="[
-          'border-t',
-          settings ? 'border-line' : 'border-hairline',
+        :class="
           settings
-            ? day.closed
-              ? 'py-[9.5px]'
-              : 'pt-2 pb-3 md:py-[9.5px]'
-            : 'py-3 md:max-lg:py-[8.5px] lg:py-[5.5px]',
-        ]"
+            ? 'border-line not-first:border-t not-first:pt-[5px] not-last:pb-[5px]'
+            : 'border-t border-hairline py-3 md:max-lg:py-[8.5px] lg:py-[5.5px]'
+        "
       >
         <div
-          :class="[
-            'lr-dr flex md:flex-row md:items-center md:justify-between',
+          :class="
             settings
-              ? day.closed
-                ? 'flex-row items-center gap-1'
-                : 'flex-col gap-1'
-              : 'flex-col gap-2.5 md:gap-4',
-          ]"
+              ? 'schedule-row flex items-center justify-between gap-2 md:gap-3'
+              : 'flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between md:gap-4'
+          "
         >
           <label
-            :class="[
-              'flex items-center pl-4 text-ink md:flex-1',
+            :class="
               settings
-                ? 'day-label min-h-[46px] gap-3.5 text-base leading-[22px] font-semibold lg:min-h-[34px]'
-                : 'gap-3 text-field leading-6 md:pl-0',
-            ]"
+                ? 'flex min-h-[46px] min-w-0 flex-1 items-center gap-1.5 text-base leading-[22px] break-words text-ink md:min-h-11 md:gap-2'
+                : 'flex items-center gap-3 pl-4 text-field leading-6 text-ink md:flex-1 md:pl-0'
+            "
           >
             <input
               type="checkbox"
               :name="`day-${day.weekday}`"
-              class="size-4 accent-brand"
+              class="shrink-0 accent-brand"
+              :class="[
+                settings ? 'size-6' : 'size-4',
+                { 'opacity-50': submitting && settings, 'opacity-60': submitting && !settings },
+              ]"
               :checked="!day.closed"
               :disabled="submitting && !settings"
               :aria-disabled="submitting || undefined"
-              :class="submitting ? (settings ? 'opacity-50' : 'opacity-60') : ''"
               @click="submitting && $event.preventDefault()"
               @change="toggle(day, ($event.target as HTMLInputElement).checked)"
             />
-            {{ labelOf(day.weekday) }}
+            <span class="min-w-0">{{ labelOf(day.weekday) }}</span>
           </label>
           <div
             v-if="!day.closed"
-            :class="['lr-tc flex items-center gap-3 md:gap-4', settings ? 'lg:gap-3' : '']"
+            :class="
+              settings
+                ? 'schedule-times grid grid-cols-2 gap-2 md:gap-3'
+                : 'flex items-center gap-3 md:gap-4'
+            "
           >
             <label
-              class="lr-tg flex min-w-0 flex-1 items-center gap-3 text-sm md:flex-none"
-              :class="settings ? 'text-muted' : 'text-secondary'"
+              :class="
+                settings
+                  ? 'min-w-0'
+                  : 'flex min-w-0 flex-1 items-center gap-3 text-sm text-secondary md:flex-none'
+              "
             >
-              <span aria-hidden="true">с</span>
+              <span v-if="!settings" aria-hidden="true">с</span>
               <span class="sr-only">{{ labelOf(day.weekday) }}, открытие</span>
               <input
                 v-model="day.opensAt"
@@ -379,10 +375,13 @@ const labelOf = (weekday: number) => WEEKDAYS.find((day) => day.weekday === week
               />
             </label>
             <label
-              class="lr-tg flex min-w-0 flex-1 items-center gap-3 text-sm md:flex-none"
-              :class="settings ? 'text-muted' : 'text-secondary'"
+              :class="
+                settings
+                  ? 'min-w-0'
+                  : 'flex min-w-0 flex-1 items-center gap-3 text-sm text-secondary md:flex-none'
+              "
             >
-              <span aria-hidden="true">до</span>
+              <span v-if="!settings" aria-hidden="true">до</span>
               <span class="sr-only">{{ labelOf(day.weekday) }}, закрытие</span>
               <input
                 v-model="day.closesAt"
@@ -403,8 +402,10 @@ const labelOf = (weekday: number) => WEEKDAYS.find((day) => day.weekday === week
           <span
             v-else
             :class="[
-              'text-sm leading-5 md:flex md:min-h-[46px] md:items-center lg:min-h-[34px]',
-              settings ? 'lr-cl ml-auto text-muted' : 'text-secondary',
+              'text-sm leading-5',
+              settings
+                ? 'schedule-times text-[#495b72]'
+                : 'text-secondary md:flex md:min-h-[46px] md:items-center lg:min-h-[34px]',
             ]"
             >Выходной</span
           >
@@ -427,7 +428,7 @@ const labelOf = (weekday: number) => WEEKDAYS.find((day) => day.weekday === week
     <UiAlert v-else-if="saved" class="mt-4" tone="success">График сохранён.</UiAlert>
     <UiAlert
       v-if="errorView"
-      class="mt-4"
+      :class="{ 'mt-4': !settings }"
       tone="danger"
       :title="settings ? 'Не удалось сохранить график' : errorView.title"
       :trace-id="traceId"
@@ -441,11 +442,18 @@ const labelOf = (weekday: number) => WEEKDAYS.find((day) => day.weekday === week
     <div
       v-if="!hideSubmit"
       :class="[
-        'mt-4 flex flex-wrap items-center justify-between',
-        settings ? 'hours-footer flex-col items-stretch gap-3 md:gap-0' : 'gap-4',
+        settings
+          ? 'flex flex-col gap-3.5 md:gap-4'
+          : 'mt-4 flex flex-wrap items-center justify-between gap-4',
       ]"
     >
-      <p class="text-xs leading-[18px] text-muted">
+      <p
+        :class="
+          settings
+            ? 'text-[15px] leading-[22px] text-[#495b72]'
+            : 'text-xs leading-[18px] text-muted'
+        "
+      >
         {{
           settings
             ? 'Сохраняется вся неделя. Один интервал в день.'
@@ -457,7 +465,7 @@ const labelOf = (weekday: number) => WEEKDAYS.find((day) => day.weekday === week
         :class="
           settings
             ? [
-                'w-full md:ml-auto md:w-[220px]',
+                'w-full md:w-[176px]',
                 submitting
                   ? ''
                   : settingsErrors
@@ -484,25 +492,39 @@ const labelOf = (weekday: number) => WEEKDAYS.find((day) => day.weekday === week
   </form>
 </template>
 
-<style>
-.lr-wh [type='checkbox']:not(:checked) {
-  appearance: none;
-  border: 1px solid #d2d2d7;
-  border-radius: 4px;
+<style scoped>
+.lr-wh input[type='checkbox'] {
+  border-radius: 8px;
 }
-/* Между desktop-колонками строка складывается по доступной ширине самого графика. */
-@container (max-width: 599px) {
-  .lr-wh .lr-dr:not(:has(.lr-cl)) {
-    flex-direction: column;
-    align-items: stretch;
+
+.lr-wh input[type='checkbox']:not(:checked) {
+  appearance: none;
+  border: 1px solid #748298;
+  background: var(--color-paper);
+}
+
+.schedule-times {
+  width: min(168px, calc(100% - 140px));
+  flex-shrink: 0;
+}
+
+@media (min-width: 768px) {
+  .schedule-times {
+    width: 204px;
   }
-  .lr-wh .lr-tc {
-    display: grid;
-    grid-template-columns: 8px 1fr 18px 1fr;
-    gap: 12px;
+}
+
+@container (max-width: 270px) {
+  .schedule-row {
+    flex-wrap: wrap;
   }
-  .lr-wh .lr-tg {
-    display: contents;
+
+  .schedule-row > label {
+    flex-basis: 100%;
+  }
+
+  .schedule-times {
+    width: 100%;
   }
 }
 </style>

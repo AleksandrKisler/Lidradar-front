@@ -40,6 +40,7 @@ async function setup(
   role: 'OWNER' | 'MANAGER' = 'OWNER',
   invitationsFail = false,
   seatLimit: number | null | undefined = undefined,
+  tariffRequired = false,
 ) {
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -56,7 +57,8 @@ async function setup(
     vi.fn(async (request: Request) => {
       const path = new URL(request.url).pathname
       requests.push(path)
-      if (path.endsWith('/organization/tariff') && seatLimit !== undefined)
+      if (path.endsWith('/organization/tariff')) {
+        if (seatLimit === undefined) return json({ assignment: null, required: tariffRequired })
         return json({
           required: false,
           assignment: { tariffId: 'GROWTH', revision: 1 },
@@ -67,6 +69,9 @@ async function setup(
           sourceUsed: 1,
           sourceLimit: 4,
         })
+      }
+      if (tariffRequired && /\/(members|invitations)$/.test(path))
+        return json({ error: { code: 'TARIFF_SELECTION_REQUIRED' } }, 409)
       if (path.endsWith('/members')) return json({ items: [member] })
       if (path.endsWith('/invitations'))
         return json(
@@ -122,21 +127,36 @@ afterEach(() => {
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
 })
-describe('R54 страница команды', () => {
-  it('subtitle использует серверные места, а не длину списков, и сохраняет compare origin', async () => {
+describe('страница команды', () => {
+  const quota = '[aria-label="Места команды"]'
+  const invite = 'button[aria-describedby="team-quota"]'
+  const compare = 'a[href="/settings-tariff?from=team"]'
+
+  it('использует серверные места при расхождении со списками и блокирует открытие', async () => {
     const { wrapper } = await setup('OWNER', false, 5)
-    expect(wrapper.get('header').text()).toContain('Студия · Growth · Занято 5 из 5 мест')
+    const region = wrapper.get(quota)
+    expect(region.text()).toContain('Growth · Занято 5 из 5 мест')
+    expect(region.text()).not.toContain('1 участник и 0')
     expect(wrapper.findAll('[aria-label="Участники компании"] li')).toHaveLength(1)
-    expect(wrapper.get('header a[href="/settings-tariff?from=team"]').text()).toBe('Growth')
-    expect(
-      wrapper.get('header a[href="/settings-tariff?from=team"]').attributes('aria-label'),
-    ).toBe('Сравнить тарифы')
+    expect(region.get(compare).text()).toBe('Сравнить тарифы')
+    expect(wrapper.get(invite).attributes('disabled')).toBeDefined()
   })
-  it('неизвестный seatLimit не превращается в безлимитный или выдуманный конечный лимит', async () => {
-    const { wrapper } = await setup('OWNER', false, null)
-    expect(wrapper.get('header').text()).toContain('Занято 5 из — мест')
-    expect(wrapper.find('a[href="/settings-tariff?from=team"]').exists()).toBe(false)
-    expect(wrapper.find('button[aria-label="Пригласить участника"]').exists()).toBe(true)
+  it('неполная квота отключает приглашение и предлагает перечитать данные', async () => {
+    const { wrapper, requests } = await setup('OWNER', false, null)
+    const region = wrapper.get(quota)
+    expect(region.text()).toContain('Не удалось проверить места команды')
+    expect(region.text()).not.toContain('Занято')
+    expect(wrapper.find(compare).exists()).toBe(false)
+    expect(wrapper.get(invite).attributes('disabled')).toBeDefined()
+    await region.get('button').trigger('click')
+    await settle()
+    expect(requests.filter((path) => path.endsWith('/organization/tariff'))).toHaveLength(2)
+  })
+  it('обязательный тариф доступен даже при отказе обоих списков', async () => {
+    const { wrapper } = await setup('OWNER', false, undefined, true)
+    expect(wrapper.get(quota).get(compare).text()).toBe('Выбрать тариф')
+    expect(wrapper.get(invite).attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Не удалось загрузить команду')
   })
 
   it('self demotion перечитывает сессию и переводит на разрешённый Radar', async () => {
@@ -193,7 +213,7 @@ describe('R54 страница команды', () => {
     vi.mocked(fetchMe).mockRejectedValueOnce(new Error('session unavailable'))
     await click('Стать менеджером')
     expect(wrapper.text()).toContain('Доступ изменён. Не удалось обновить сессию')
-    expect(wrapper.find('button[aria-label="Пригласить участника"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-describedby="team-quota"]').exists()).toBe(false)
     const patches = vi
       .mocked(fetch)
       .mock.calls.filter(([request]) => (request as Request).method === 'PATCH').length
@@ -218,7 +238,7 @@ describe('R54 страница команды', () => {
     const { wrapper, requests } = await setup('MANAGER')
     expect(wrapper.text()).toContain('Раздел доступен владельцу')
     expect(requests).toEqual([])
-    expect(wrapper.find('button[aria-label="Пригласить участника"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-describedby="team-quota"]').exists()).toBe(false)
   })
   it('отказ приглашений не стирает успешно загруженных участников', async () => {
     const { wrapper } = await setup('OWNER', true)

@@ -1,25 +1,11 @@
 <script setup lang="ts">
-/**
- * «Настройки → Компания и график» (Figma 1189:10892, 1246:10274, 1277:11798 и состояния). Организация и точки
- * загружаются независимо: ошибка одного блока не скрывает другой. Смена
- * выбранной точки при несохранённом графике и уход со страницы требуют
- * подтверждения. Ошибка повторного чтения не стирает показанное: строка над карточками
- * предлагает «Повторить обновление».
- */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
-import {
-  UiAlert,
-  UiButton,
-  UiErrorState,
-  UiGlyph,
-  UiSheetDialog,
-  UiSkeleton,
-  UiSpinner,
-  UiTooltip,
-} from '@/shared/ui'
+import { UiAlert, UiButton, UiErrorState, UiGlyph, UiSheetDialog, UiSkeleton } from '@/shared/ui'
+import { isApiError } from '@/shared/api'
 import { useSessionStore } from '@/entities/session'
 import {
+  getTariffQuota,
   timeZoneLabel,
   useOrganizationQuery,
   useOnboardingTariff,
@@ -38,30 +24,69 @@ const session = useSessionStore()
 const tenantId = computed(() => session.tenantId ?? '')
 const organization = useOrganizationQuery(() => session.tenantId)
 const locations = useLocationsQuery(() => session.tenantId)
-const { current: tariff, catalog } = useOnboardingTariff(() => session.tenantId)
-const tariffPlan = computed(() =>
-  catalog.data.value?.items.find((item) => item.id === tariff.data.value?.assignment?.tariffId),
+const { current: tariff } = useOnboardingTariff(() => session.tenantId, { catalog: false })
+const quota = computed(() =>
+  getTariffQuota(tariff.data.value, 'locations', {
+    reading: tariff.isFetching.value,
+    failed: tariff.isError.value,
+  }),
 )
-const quotaFull = computed(
-  () =>
-    tariff.data.value?.locationLimit != null &&
-    tariff.data.value.locationUsed >= tariff.data.value.locationLimit,
-)
-const quotaUnavailable = computed(
-  () => !tariff.data.value || tariff.isError.value || tariff.isFetching.value,
-)
+const conflictPending = ref(false)
+const tariffName = computed(() => {
+  const tariffId = tariff.data.value?.assignment?.tariffId
+  return tariffId ? tariffLabel(tariffId) : ''
+})
+const tariffUnassigned = computed(() => tariff.data.value?.assignment === null)
+const chooseTariff = computed(() => tariffUnassigned.value && tariff.data.value?.required === true)
+const quotaCounts = computed(() => {
+  const counts = quota.value.counts
+  if (!counts) return ''
+  const lastTwo = counts.limit % 100
+  const noun = counts.limit % 10 === 1 && lastTwo !== 11 ? 'точки' : 'точек'
+  return `${tariffName.value} · Занято ${counts.used} из ${counts.limit} ${noun}`
+})
+const quotaFetching = tariff.isFetching
+const quotaIsFull = computed(() => {
+  const counts = quota.value.counts
+  return counts ? counts.used >= counts.limit : false
+})
+const limitMessage = 'Для новой точки выберите другой тариф.'
+const quotaExplanation =
+  'В лимит входят действующие точки и точки с подключением, которое занимает слот. Каждая точка считается один раз.'
+const quotaMessage = computed(() => {
+  if (quota.value.status === 'unavailable') return 'Не удалось проверить лимит точек.'
+  if (conflictPending.value && quota.value.status === 'loading') {
+    return 'Проверяем лимит точек после отказа в добавлении…'
+  }
+  if (quota.value.status === 'loading' && !tariff.data.value) return 'Проверяем лимит точек…'
+  if (quota.value.status === 'full') return limitMessage
+  if (quota.value.status === 'required') return 'Чтобы добавить точку, сначала выберите тариф.'
+  return ''
+})
 
 const selectedId = ref<string | null>(null)
 const hoursDirty = ref(false)
 const hoursBusy = ref(false)
-watch(tenantId, () => {
-  selectedId.value = null
-  hoursDirty.value = false
-  hoursBusy.value = false
-  dialogOpen.value = false
-  editing.value = null
-  decideLeave(false)
-})
+const creationBlocked = computed(
+  () => hoursBusy.value || conflictPending.value || !quota.value.canCreate,
+)
+let tenantGeneration = 0
+watch(
+  tenantId,
+  () => {
+    tenantGeneration += 1
+    conflictPending.value = false
+    companyStatus.value = 'idle'
+    scheduleStatus.value = 'idle'
+    selectedId.value = null
+    hoursDirty.value = false
+    hoursBusy.value = false
+    dialogOpen.value = false
+    editing.value = null
+    decideLeave(false)
+  },
+  { flush: 'sync' },
+)
 const allLocations = computed(() => locations.data.value ?? [])
 watch(
   allLocations,
@@ -75,25 +100,28 @@ watch(
 const selected = computed<Location | null>(
   () => allLocations.value.find((item) => item.id === selectedId.value) ?? null,
 )
-// Keep first-configuration guidance stable through saving; switch/reload starts a new context.
-const scheduleIntro = ref('')
+const scheduleStartsNew = ref(false)
 watch(
-  () => `${tenantId.value}:${selected.value?.id ?? ''}`,
+  () => [tenantId.value, selected.value?.id] as const,
   () => {
-    scheduleIntro.value = selected.value?.businessHours.length
-      ? 'Указано местное время точки.\nВне рабочего графика счётчик ожидания не растёт.'
-      : 'Часы ниже — черновик для первой настройки.\nВне рабочего графика счётчик ожидания не растёт.'
+    scheduleStartsNew.value = !selected.value?.businessHours.length
   },
   { immediate: true },
 )
+const scheduleIntro = computed(() => {
+  if (!selected.value) return ''
+  const timezone = timeZoneLabel(selected.value.timezone)
+  const scheduleNote = 'Вне графика счётчик ожидания приостанавливается.'
+  return scheduleStartsNew.value
+    ? `${timezone}. Часы ниже — черновик для первой настройки. ${scheduleNote}`
+    : `${timezone}. ${scheduleNote}`
+})
 type Status = 'saving' | 'saved' | 'error' | 'dirty' | 'idle'
 const companyStatus = ref<Status>('idle')
 const scheduleStatus = ref<Status>('idle')
 function updateScheduleStatus(status: Status) {
   scheduleStatus.value = status
-  if (status === 'saving')
-    scheduleIntro.value =
-      'Указано местное время точки.\nВне рабочего графика счётчик ожидания не растёт.'
+  if (status === 'saved') scheduleStartsNew.value = false
 }
 
 /**
@@ -153,6 +181,7 @@ function beforeUnload(event: BeforeUnloadEvent): void {
 }
 // Страница уходит вместе с окном и слушателем: ни подвисшего вопроса, ни «Покинуть сайт?» без причины.
 onBeforeUnmount(() => {
+  tenantGeneration += 1
   window.removeEventListener('beforeunload', beforeUnload)
   decideLeave(false)
 })
@@ -161,42 +190,45 @@ watch(hoursDirty, (dirty) => {
   else window.removeEventListener('beforeunload', beforeUnload)
 })
 
-const initialLoading = computed(() => organization.isPending.value || locations.isPending.value)
-const refreshFailed = computed(
-  () =>
-    (organization.isError.value && Boolean(organization.data.value)) ||
-    (locations.isError.value && Boolean(locations.data.value)),
-)
-function retryRefresh(): void {
-  if (organization.isError.value) void organization.refetch()
-  if (locations.isError.value) void locations.refetch()
-}
-
 const dialogOpen = ref(false)
 const dialogTrigger = ref<HTMLElement | null>(null)
-function returnDialogFocus(): HTMLElement | null {
-  return dialogTrigger.value?.isConnected
-    ? dialogTrigger.value
-    : ([...document.querySelectorAll<HTMLElement>('[data-settings-add]')].find(
-        (element) => element.getClientRects().length,
-      ) ?? null)
-}
+const locationsTitle = ref<HTMLElement | null>(null)
 const editing = ref<Location | null>(null)
-function openCreate(event?: Event): void {
-  if (quotaFull.value || quotaUnavailable.value) return
-  dialogTrigger.value = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null
+function returnDialogFocus(): HTMLElement | null {
+  const trigger = dialogTrigger.value
+  if (trigger?.isConnected && trigger.getClientRects().length && !trigger.matches(':disabled')) {
+    return trigger
+  }
+  const availableAdd = locationsTitle.value
+    ?.closest('section')
+    ?.querySelector<HTMLElement>('[data-settings-add]:not(:disabled)')
+  return availableAdd ?? locationsTitle.value
+}
+function openCreate(event: Event): void {
+  if (creationBlocked.value) return
+  dialogTrigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   dialogTrigger.value?.focus()
   editing.value = null
   dialogOpen.value = true
 }
-function openEdit(location: Location, trigger?: HTMLElement): void {
-  dialogTrigger.value = trigger ?? null
+function openEdit(location: Location, event: Event): void {
+  dialogTrigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   dialogTrigger.value?.focus()
   editing.value = location
   dialogOpen.value = true
 }
+async function refreshQuota(): Promise<void> {
+  const generation = tenantGeneration
+  const result = await tariff.refetch()
+  if (generation === tenantGeneration && result.isSuccess) conflictPending.value = false
+}
+function onLocationFailure(error: unknown): void {
+  if (editing.value || !isApiError(error)) return
+  if (error.httpStatus !== 409 || error.code !== 'TARIFF_STRUCTURE_LIMIT') return
+  conflictPending.value = true
+  void refreshQuota()
+}
 
-const currentTariff = tariff.data
 const organizationData = organization.data
 const organizationPending = organization.isPending
 const organizationError = organization.error
@@ -204,276 +236,241 @@ const locationList = locations.data
 const locationsPending = locations.isPending
 const locationsError = locations.isError
 const locationsErrorCause = locations.error
-const tariffError = tariff.isError
-const priceCaption = computed(
-  () =>
-    `Сейчас бесплатно${tariffPlan.value ? ` · будущая цена ${(tariffPlan.value.monthlyPriceMinor / 100).toLocaleString('ru-RU')} ₽/мес` : ''}`,
-)
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col pb-2 md:max-lg:-mx-2">
+  <div class="flex min-w-0 flex-col gap-4 pb-2 md:gap-5">
     <SettingsPageHead
-      class="lg:-mt-1 lg:gap-[14px]"
       title="Компания и график"
-      subtitle="Параметры компании, точки и рабочее время для проверки рисков."
-      scrolling-tabs
-    >
-      <template v-if="currentTariff?.assignment" #aside>
-        <RouterLink
-          :to="{ name: 'settings-tariff', query: { from: 'locations' } }"
-          aria-label="Сравнить тарифы"
-          class="flex min-h-[82px] w-[510px] max-w-full mr-[5px] flex-col gap-1 rounded-[10px] border border-[#c5d2cd] bg-[#e7f1ec] px-[13px] py-[9px] text-[#205c4b] focus-visible:outline-2 focus-visible:outline-link"
-        >
-          <span class="text-xl leading-7 font-semibold"
-            >{{ tariffLabel(currentTariff.assignment.tariffId) }} · Тарифы ↗</span
-          >
-          <span class="text-base leading-[22px] font-semibold">{{ priceCaption }}</span>
-        </RouterLink>
-      </template>
-    </SettingsPageHead>
-    <section
-      v-if="currentTariff?.assignment"
-      class="mt-4 flex flex-wrap items-center justify-between lg:hidden gap-3 rounded-control border border-line bg-success-pale p-4"
-      aria-label="Тариф компании"
-    >
-      <div>
-        <p class="font-semibold">{{ tariffLabel(currentTariff.assignment.tariffId) }}</p>
-        <p class="mt-1 text-sm">{{ priceCaption }}</p>
-      </div>
-      <RouterLink
-        :to="{ name: 'settings-tariff', query: { from: 'locations' } }"
-        class="inline-flex min-h-11 items-center text-link underline"
-        >Сравнить тарифы</RouterLink
-      >
-    </section>
-    <div class="my-5 flex min-h-[66px] items-center md:my-6 md:min-h-[46px]">
-      <div v-if="refreshFailed" class="flex flex-col gap-3 md:flex-row md:items-center md:gap-4">
-        <UiButton variant="secondary" class="md:shrink-0" @click="retryRefresh"
-          >Повторить обновление</UiButton
-        >
-        <UiAlert tone="danger" title="Параметры компании не обновлены">
-          Показаны последние загруженные данные. Несохранённый график сохранён в форме.
-        </UiAlert>
-      </div>
-      <p
-        v-else-if="initialLoading"
-        class="flex items-center gap-3 text-meta text-secondary"
-        role="status"
-      >
-        <UiSpinner class="size-4 text-brand" />
-        Загружаем данные…
-      </p>
-      <UiAlert v-else tone="warning" class="company-save-guidance w-full"
-        >Изменения сохраняются отдельно в каждом блоке.<template #icon
-          ><UiGlyph name="circle-alert" class="size-5" /></template
-      ></UiAlert>
-    </div>
+      subtitle="Параметры компании и график точки сохраняются отдельно."
+    />
 
-    <section
-      aria-labelledby="company-title"
-      class="min-w-0 rounded-[18px] border border-line bg-paper p-4 md:p-6"
-    >
-      <div class="flex min-h-7 items-center justify-between gap-3">
-        <h2 id="company-title" class="text-xl leading-7 font-semibold text-ink">Компания</h2>
-        <SettingsSaveStatus data-testid="settings-company-status" :status="companyStatus" />
+    <section aria-labelledby="company-title" class="company-panel">
+      <div class="flex min-h-[26px] flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <h3 id="company-title" class="text-xl leading-[26px] font-semibold text-ink">Компания</h3>
+        <SettingsSaveStatus
+          :class="{ 'sr-only': companyStatus === 'idle' }"
+          data-testid="settings-company-status"
+          :status="companyStatus"
+        />
       </div>
-      <div class="mt-4">
-        <div
-          v-if="organizationPending"
-          role="status"
-          aria-label="Загрузка компании"
-          class="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
+      <div
+        v-if="organizationPending"
+        role="status"
+        aria-label="Загрузка компании"
+        class="grid gap-4 md:grid-cols-3"
+      >
+        <UiSkeleton v-for="field in 3" :key="field" class="h-[74px]" />
+      </div>
+      <UiErrorState
+        v-else-if="!organizationData"
+        :error="organizationError"
+        title="Не удалось загрузить компанию"
+        @retry="organization.refetch()"
+      />
+      <OrganizationForm
+        v-else
+        :key="tenantId"
+        :tenant-id="tenantId"
+        :organization="organizationData"
+        @status="companyStatus = $event"
+      />
+      <UiAlert
+        v-if="organizationData && organizationError"
+        tone="warning"
+        title="Данные компании не обновились"
+      >
+        <UiButton variant="secondary" @click="organization.refetch()"
+          >Повторить загрузку компании</UiButton
         >
-          <UiSkeleton v-for="field in 3" :key="field" class="h-[74px]" />
-        </div>
-        <UiErrorState
-          v-else-if="!organizationData"
-          :error="organizationError"
-          title="Не удалось загрузить компанию"
-          @retry="organization.refetch()"
-        />
-        <OrganizationForm
-          v-else
-          :key="tenantId"
-          :tenant-id="tenantId"
-          :organization="organizationData"
-          @status="companyStatus = $event"
-        />
-      </div>
+      </UiAlert>
     </section>
 
     <div
       data-testid="settings-points-schedule"
-      class="mt-5 grid min-w-0 max-lg:rounded-[18px] max-lg:bg-paper max-lg:ring-1 max-lg:ring-inset max-lg:ring-line md:mt-6 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-6"
+      class="grid min-w-0 items-start gap-4 md:gap-5 lg:grid-cols-[minmax(260px,36.1%)_minmax(0,1fr)] lg:gap-4"
     >
-      <section
-        aria-labelledby="locations-title"
-        class="min-w-0 p-4 md:p-6 lg:rounded-[18px] lg:bg-paper lg:ring-1 lg:ring-inset lg:ring-line"
-      >
-        <div class="flex min-h-7 items-center justify-between gap-3">
-          <h2 id="locations-title" class="text-xl leading-7 font-semibold text-ink lg:flex-1">
-            <span class="lg:hidden">Точки и график</span
-            ><span class="hidden lg:inline">{{
-              locationList && !allLocations.length ? 'Точек пока нет' : 'Точки'
-            }}</span>
-          </h2>
-          <UiTooltip
-            v-if="currentTariff"
-            v-slot="{ describedBy }"
-            class="mr-8 max-lg:hidden"
-            text="Достигнут лимит точек. Чтобы добавить точку, выберите другой тариф."
-            :disabled="!quotaFull"
+      <section aria-labelledby="locations-title" class="company-panel">
+        <div class="flex items-center gap-2">
+          <h3
+            id="locations-title"
+            ref="locationsTitle"
+            tabindex="-1"
+            class="min-w-0 flex-1 text-xl leading-[26px] font-semibold text-ink lg:flex-none"
           >
-            <button
-              type="button"
-              class="text-base font-semibold text-[#205c4b]"
-              aria-label="Лимит точек"
-              :aria-describedby="describedBy"
-              :disabled="!quotaFull"
-            >
-              {{ currentTariff.locationUsed }} из {{ currentTariff.locationLimit ?? '—' }}
-            </button>
-          </UiTooltip>
+            Точки
+          </h3>
           <button
             v-if="allLocations.length"
             type="button"
-            class="hidden size-7 items-center justify-center rounded-field text-brand hover:bg-brand/10 disabled:opacity-50 lg:flex"
+            class="grid size-11 shrink-0 place-items-center rounded-field text-brand hover:bg-brand/10 disabled:opacity-40"
             aria-label="Добавить точку"
-            :disabled="hoursBusy || quotaFull || quotaUnavailable"
+            :disabled="creationBlocked"
             data-settings-add
             @click="openCreate"
           >
             <UiGlyph name="plus" class="size-5" />
           </button>
+          <button
+            v-if="selected"
+            type="button"
+            class="grid size-11 shrink-0 place-items-center rounded-field text-brand hover:bg-brand/10 disabled:opacity-40 lg:ml-auto"
+            aria-label="Изменить точку"
+            :disabled="hoursBusy"
+            @click="openEdit(selected, $event)"
+          >
+            <UiGlyph name="pencil" class="size-[18px]" />
+          </button>
         </div>
-        <p v-if="currentTariff" class="mt-3 text-sm text-secondary lg:hidden">
-          {{ currentTariff.locationUsed }} из {{ currentTariff.locationLimit ?? '—' }} точек
-        </p>
-        <UiAlert v-if="quotaFull" tone="info" title="Достигнут лимит точек" class="mt-3 lg:hidden"
-          >Чтобы добавить точку, выберите другой тариф.<RouterLink
+
+        <section
+          aria-label="Лимит точек"
+          class="flex flex-col gap-1 rounded-xl bg-[#f0f5fb] px-3.5 pt-3 pb-1.5 text-[15px] leading-[22px] text-[#495b72]"
+        >
+          <p v-if="quotaCounts" class="text-base font-semibold text-ink">{{ quotaCounts }}</p>
+          <p v-else-if="tariffName" class="text-base font-semibold text-ink">{{ tariffName }}</p>
+          <p v-if="tariffUnassigned">Тариф не назначен.</p>
+          <p v-if="quota.status === 'unavailable'" role="status">
+            {{ quotaMessage }}
+            <template v-if="quotaCounts">Показаны последние загруженные значения.</template>
+          </p>
+          <p v-else-if="quota.status === 'loading' && quotaMessage && !quotaCounts" role="status">
+            {{ quotaMessage }}
+          </p>
+          <p v-else-if="quota.status === 'required'">{{ quotaMessage }}</p>
+          <p v-if="quotaCounts">
+            {{ quotaIsFull ? `${limitMessage} ${quotaExplanation}` : quotaExplanation }}
+          </p>
+          <UiButton
+            v-if="quota.status === 'unavailable'"
+            variant="secondary"
+            class="mt-1 self-start"
+            :disabled="quotaFetching"
+            @click="refreshQuota()"
+            >Повторить проверку квоты</UiButton
+          >
+          <RouterLink
+            v-if="tariffName || chooseTariff"
             :to="{ name: 'settings-tariff', query: { from: 'locations' } }"
-            class="mt-2 flex min-h-11 w-fit items-center text-link underline"
-            >Сравнить тарифы</RouterLink
-          ></UiAlert
-        >
-        <UiAlert
-          v-else-if="tariffError"
-          tone="warning"
-          title="Не удалось проверить лимит точек"
-          class="mt-3"
-          ><UiButton variant="secondary" @click="tariff.refetch()">Повторить</UiButton></UiAlert
-        >
+            class="inline-flex min-h-11 w-fit items-center rounded-field font-semibold text-link hover:underline focus-visible:outline-2 focus-visible:outline-link"
+            >{{ chooseTariff ? 'Выбрать тариф' : 'Сравнить тарифы' }}</RouterLink
+          >
+        </section>
+
         <div
           v-if="locationsPending"
           role="status"
           aria-label="Загрузка точек"
-          class="mt-4 flex flex-col gap-4"
+          class="flex flex-col gap-4"
         >
-          <UiSkeleton v-for="card in 3" :key="card" class="h-[54px]" />
+          <UiSkeleton v-for="card in 3" :key="card" class="h-[44px]" />
         </div>
         <UiErrorState
           v-else-if="!locationList"
-          class="mt-4"
           :error="locationsErrorCause"
           title="Не удалось загрузить точки"
           @retry="locations.refetch()"
         />
-        <template v-else-if="!allLocations.length">
-          <h3 class="mt-4 text-base font-medium lg:hidden">Точек пока нет</h3>
-          <p class="mt-3 text-sm leading-5 text-secondary">
+        <div v-else-if="!allLocations.length" class="flex flex-col gap-3">
+          <h4 class="text-base font-medium">Точек пока нет</h4>
+          <p class="text-sm leading-5 text-secondary">
             Добавьте точку, чтобы задать её часовой пояс и пороги ожидания.
           </p>
-          <UiButton variant="secondary" class="mt-4 w-full" data-settings-add @click="openCreate"
+          <UiButton
+            variant="secondary"
+            :disabled="creationBlocked"
+            data-settings-add
+            @click="openCreate"
             >Добавить точку</UiButton
           >
+        </div>
+        <template v-else>
+          <ul aria-label="Список точек" class="flex min-w-0 flex-wrap gap-2">
+            <li v-for="location in allLocations" :key="location.id" class="min-w-0 max-w-full">
+              <SettingsPointCard
+                :location="location"
+                :selected="selectedId === location.id"
+                :disabled="hoursBusy"
+                @select="selectLocation(location.id, $event)"
+              />
+            </li>
+          </ul>
+          <template v-if="selected">
+            <dl class="border-b border-line pb-4 text-[15px] leading-[22px] text-[#495b72]">
+              <div class="point-detail">
+                <dt>Состояние точки</dt>
+                <dd>{{ selected.active ? 'Активна' : 'Неактивна' }}</dd>
+              </div>
+            </dl>
+            <h4 class="text-base leading-[22px] font-semibold text-ink">Пороги ожидания</h4>
+            <dl class="flex flex-col gap-3 text-[15px] leading-[22px] text-[#495b72]">
+              <div class="point-detail">
+                <dt>Нет ответа</dt>
+                <dd>{{ selected.responseThresholdMinutes }} мин</dd>
+              </div>
+              <div class="point-detail">
+                <dt>Следующий шаг</dt>
+                <dd>{{ selected.agreementThresholdMinutes }} мин</dd>
+              </div>
+            </dl>
+          </template>
+          <p class="text-[15px] leading-[22px] text-[#495b72]">
+            Порог считается в рабочие минуты выбранной точки.
+          </p>
         </template>
-        <ul
-          v-else
-          aria-label="Список точек"
-          class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 lg:grid-cols-1"
+        <UiAlert
+          v-if="locationList && locationsError"
+          tone="warning"
+          title="Список точек не обновился"
         >
-          <li v-for="location in allLocations" :key="location.id" class="min-w-0">
-            <SettingsPointCard
-              :location="location"
-              :selected="selectedId === location.id"
-              :disabled="hoursBusy"
-              @select="selectLocation(location.id, $event)"
-              @edit="openEdit(location, $event)"
-            />
-          </li>
-          <li class="lg:hidden">
-            <button
-              type="button"
-              class="flex h-[54px] w-full items-center justify-between rounded-[12px] border border-[#b6cff2] pl-3 pr-4 text-base leading-[22px] font-medium text-link hover:border-brand disabled:opacity-50"
-              :disabled="hoursBusy"
-              data-settings-add
-              @click="openCreate"
-            >
-              Добавить точку<UiGlyph name="plus" class="size-5" />
-            </button>
-          </li>
-        </ul>
-      </section>
-      <section
-        v-if="selected"
-        aria-labelledby="schedule-title"
-        class="min-w-0 border-line p-4 max-lg:border-t md:p-6 lg:rounded-[18px] lg:border lg:bg-paper"
-      >
-        <div class="flex items-start justify-between gap-3">
-          <h2
-            id="schedule-title"
-            class="min-w-0 break-words text-xl leading-7 font-semibold text-ink"
+          <UiButton variant="secondary" @click="locations.refetch()"
+            >Повторить загрузку точек</UiButton
           >
-            <span class="md:hidden">График работы</span
-            ><span class="hidden md:inline">График · {{ selected.name }}</span>
-          </h2>
+        </UiAlert>
+      </section>
+
+      <section aria-labelledby="schedule-title" class="company-panel">
+        <div class="flex min-h-[26px] flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <h3
+            id="schedule-title"
+            class="min-w-0 max-w-full text-xl leading-[26px] font-semibold break-words text-ink"
+          >
+            {{
+              selected
+                ? `График точки «${selected.name}»`
+                : locationList
+                  ? 'График появится после добавления точки'
+                  : locationsError
+                    ? 'График недоступен'
+                    : 'График работы'
+            }}
+          </h3>
           <SettingsSaveStatus
+            v-if="selected"
+            :class="{ 'sr-only': scheduleStatus === 'idle' }"
             data-testid="settings-schedule-status"
             :status="scheduleStatus"
             schedule
           />
         </div>
-        <p class="mt-2 text-sm leading-5 text-muted">
-          <span class="mb-1 block text-base leading-6 font-medium text-ink md:hidden">{{
-            selected.name
-          }}</span
-          >{{ timeZoneLabel(selected.timezone) }}
-        </p>
-        <div class="mt-4">
-          <BusinessHoursEditor
-            :key="`${tenantId}:${selected.id}`"
-            :tenant-id="tenantId"
-            :location="selected"
-            appearance="settings"
-            :intro="scheduleIntro"
-            @update:dirty="hoursDirty = $event"
-            @busy="hoursBusy = $event"
-            @status="updateScheduleStatus"
-          />
-        </div>
-      </section>
-      <section
-        v-else
-        aria-labelledby="schedule-title"
-        class="min-w-0 border-line p-4 max-lg:border-t md:p-6 lg:rounded-[18px] lg:border lg:bg-paper"
-      >
-        <h2 id="schedule-title" class="text-xl leading-7 font-semibold text-ink">
-          {{
-            locationList
-              ? 'График появится после добавления точки'
-              : locationsError
-                ? 'График недоступен'
-                : 'График работы'
-          }}
-        </h2>
-        <p v-if="locationList" class="mt-3 text-sm leading-5 text-secondary">
+        <BusinessHoursEditor
+          v-if="selected"
+          :key="`${tenantId}:${selected.id}`"
+          :tenant-id="tenantId"
+          :location="selected"
+          appearance="settings"
+          :intro="scheduleIntro"
+          @update:dirty="hoursDirty = $event"
+          @busy="hoursBusy = $event"
+          @status="updateScheduleStatus"
+        />
+        <p v-else-if="locationList" class="text-sm leading-5 text-secondary">
           Для каждой точки задаётся своя неделя и местное время.
         </p>
-        <p v-else-if="locationsError" class="mt-3 text-sm text-secondary">
+        <p v-else-if="locationsError" class="text-sm text-secondary">
           Сначала повторите загрузку точек. Сохранённые графики не изменены.
         </p>
-        <div v-else role="status" aria-label="Загрузка графика" class="mt-4 flex flex-col gap-4">
+        <div v-else role="status" aria-label="Загрузка графика" class="flex flex-col gap-4">
           <UiSkeleton v-for="day in WEEKDAYS" :key="day.weekday" class="h-[54px]" />
         </div>
       </section>
@@ -507,19 +504,63 @@ const priceCaption = computed(
       :tenant-id="tenantId"
       :location="editing"
       :default-timezone="organizationData?.defaultTimezone ?? 'Europe/Moscow'"
-    />
+      :creation-blocked="creationBlocked"
+      :creation-block-message="quotaMessage"
+      @failed="onLocationFailure"
+    >
+      <template #creation-block-action>
+        <UiButton
+          v-if="quota.status === 'unavailable'"
+          variant="secondary"
+          class="mt-2"
+          :disabled="quotaFetching"
+          @click="refreshQuota()"
+          >Повторить проверку квоты</UiButton
+        >
+      </template>
+    </LocationFormDialog>
   </div>
 </template>
 
 <style scoped>
+.company-panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+  border-radius: 24px;
+  padding: 16px;
+  background: var(--color-paper);
+  box-shadow: 0 4px 16px rgb(60 88 125 / 5%);
+}
+
+.point-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.point-detail dd {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+@media (min-width: 768px) {
+  .company-panel {
+    gap: 16px;
+    padding: 22px;
+  }
+}
+
 @media (min-width: 1024px) {
-  .company-save-guidance {
-    min-height: 44px;
-    border: 1px solid #ffd0a7;
-    border-radius: 10px;
-    padding: 11px 15px;
-    font-size: 14px;
-    line-height: 20px;
+  .company-panel {
+    padding: 24px;
+    box-shadow: 0 4px 8px rgb(60 88 125 / 5%);
+  }
+
+  .point-detail {
+    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+    gap: 12px;
   }
 }
 </style>

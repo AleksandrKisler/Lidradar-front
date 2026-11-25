@@ -29,7 +29,8 @@ import { deferred } from './settings-company'
 export const TEAM_NOW = '2026-11-01T08:45:00Z'
 export const TEAM_USER = '01990000-0000-7000-8000-000000000101'
 export const TEAM_CODE = 'demo_'.padEnd(43, 'x')
-type Endpoint = 'members' | 'invitations' | 'create' | 'role' | 'revokeMember' | 'revokeInvitation'
+type Endpoint =
+  'tariff' | 'members' | 'invitations' | 'create' | 'role' | 'revokeMember' | 'revokeInvitation'
 export type TeamCall = {
   endpoint: Endpoint
   method: string
@@ -81,7 +82,10 @@ export function teamInvitation(index = 1, status: Invitation['status'] = 'PENDIN
     revokedBy: status === 'REVOKED' ? TEAM_USER : null,
   }
 }
-export async function settingsTeamFixture(page: Page, options: { manager?: boolean } = {}) {
+export async function settingsTeamFixture(
+  page: Page,
+  options: { manager?: boolean; seatLimit?: number } = {},
+) {
   await mockOwner(page, { events: 'silent', role: options.manager ? 'MANAGER' : 'OWNER' })
   await page.clock.setFixedTime(new Date(TEAM_NOW))
   const members = [
@@ -99,6 +103,7 @@ export async function settingsTeamFixture(page: Page, options: { manager?: boole
     holds = new Map<Endpoint, ReturnType<typeof deferred>>()
   let manager = !!options.manager,
     removed = false
+  let seatUsedOverride: number | null = null
   await page.route('**/api/v1/auth/me', (route) =>
     route.fulfill({
       json: {
@@ -149,17 +154,19 @@ export async function settingsTeamFixture(page: Page, options: { manager?: boole
     const request = route.request(),
       path = new URL(request.url()).pathname,
       method = request.method()
-    const endpoint: Endpoint = path.includes('/members')
-      ? method === 'GET'
-        ? 'members'
-        : method === 'PATCH'
-          ? 'role'
-          : 'revokeMember'
-      : method === 'GET'
-        ? 'invitations'
-        : method === 'POST'
-          ? 'create'
-          : 'revokeInvitation'
+    const endpoint: Endpoint = path.endsWith('/tariff')
+      ? 'tariff'
+      : path.includes('/members')
+        ? method === 'GET'
+          ? 'members'
+          : method === 'PATCH'
+            ? 'role'
+            : 'revokeMember'
+        : method === 'GET'
+          ? 'invitations'
+          : method === 'POST'
+            ? 'create'
+            : 'revokeInvitation'
     const body =
       method === 'POST' || method === 'PATCH'
         ? (request.postDataJSON() as Record<string, string | null>)
@@ -193,6 +200,29 @@ export async function settingsTeamFixture(page: Page, options: { manager?: boole
       return route.fulfill({
         status: failure.status,
         json: { error: { code: failure.code, message: '', traceId: '' } },
+      })
+    if (endpoint === 'tariff')
+      return route.fulfill({
+        json: {
+          required: false,
+          assignment: {
+            tenantId: TENANT_ID,
+            tariffId: options.seatLimit === 5 ? 'GROWTH' : 'PRO',
+            selectedBy: TEAM_USER,
+            selectedAt: stamp,
+            revision: 1,
+            termsVersion: 'fixture',
+          },
+          locationUsed: 1,
+          locationLimit: 2,
+          sourceUsed: 1,
+          sourceLimit: 4,
+          seatUsed:
+            seatUsedOverride ??
+            members.filter((member) => member.status === 'ACTIVE').length +
+              invitations.filter((invitation) => invitation.status === 'PENDING').length,
+          seatLimit: options.seatLimit ?? 10,
+        },
       })
     if (endpoint === 'members') return route.fulfill({ json: { items: members } })
     if (endpoint === 'invitations') return route.fulfill({ json: { items: invitations } })
@@ -244,6 +274,7 @@ export async function settingsTeamFixture(page: Page, options: { manager?: boole
     return route.fulfill({ status: 204 })
   }
   await page.route(/\/api\/v1\/organization\/(members|invitations)(\/[^/?]+)?$/, handler)
+  await page.route('**/api/v1/organization/tariff', handler)
   // The event stream is local and silent; fixtures never contact a backend.
   await page.addInitScript(() => {
     const fetchNetwork = window.fetch.bind(window)
@@ -278,6 +309,9 @@ export async function settingsTeamFixture(page: Page, options: { manager?: boole
     invitations,
     calls,
     failures,
+    setSeatUsed(value: number | null) {
+      seatUsedOverride = value
+    },
     hold(endpoint: Endpoint) {
       holds.set(endpoint, deferred())
     },

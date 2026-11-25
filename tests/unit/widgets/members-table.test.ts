@@ -30,39 +30,25 @@ function render(members: Member[] = [manager, owner]) {
       members,
       currentUserId: 'u1',
       timeZone: 'Europe/Moscow',
-      headings: true,
     },
     global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] as never },
   })
 }
 beforeEach(() => setActivePinia(createPinia()))
 describe('R54 участники', () => {
-  it('показывает владельца первым, «Вы», защиту и доступные имена иконок менеджера', async () => {
+  it('показывает владельца первым, «Вы», защиту и доступное действие менеджера', async () => {
     const wrapper = render()
     await vi.dynamicImportSettled()
     const rows = wrapper.findAll('li')
     expect(wrapper.get('ul').attributes('aria-label')).toBe('Участники компании')
     expect(rows[0]!.text()).toContain('Мария · Вы')
-    expect(rows[0]!.text()).toContain('Последний владелец')
+    expect(rows[0]!.text()).toContain('Вы — единственный владелец')
     expect(rows[0]!.findAll('button')).toHaveLength(0)
     expect(rows[1]!.get('button').attributes('aria-label')).toBe('Изменить доступ: Анна')
-    expect(rows[1]!.findAll('button')[1]!.attributes('aria-label')).toBe('Отозвать доступ: Анна')
     expect(rows[1]!.text()).toContain(manager.email)
     expect(rows[1]!.findAll('wbr').length).toBeGreaterThan(4)
-    expect(rows[1]!.get('button').classes()).toEqual(expect.arrayContaining(['h-11', 'w-12']))
-    wrapper.unmount()
-  })
-  it('compact desktop сохраняет identity email и те же доступные команды/защиту', async () => {
-    const wrapper = render()
-    await wrapper.setProps({ compactDesktop: true })
-    await vi.dynamicImportSettled()
-    expect(wrapper.text()).toContain(manager.email)
-    expect(wrapper.text()).toContain('Мария · Вы')
-    expect(wrapper.text()).toContain('Последний владелец')
-    expect(wrapper.findAll('button').map((button) => button.attributes('aria-label'))).toEqual([
-      'Изменить доступ: Анна',
-      'Отозвать доступ: Анна',
-    ])
+    expect(rows[1]!.get('button').classes()).toContain('min-h-11')
+    expect(rows[1]!.findAll('button')).toHaveLength(1)
     wrapper.unmount()
   })
   it('отозванное членство и закрытая учётная запись сохраняются без команд с подтверждённой датой', () => {

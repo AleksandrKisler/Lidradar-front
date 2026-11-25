@@ -1,20 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { describeError, isApiError } from '@/shared/api'
-import { GLYPHS, UiAlert, UiButton, UiGlyph, UiSheetDialog, UiTooltip } from '@/shared/ui'
+import { UiAlert, UiButton, UiGlyph, UiSheetDialog } from '@/shared/ui'
 import type { ServiceCatalogItem } from '@/entities/service'
 import { useServiceCommands } from '../model/use-services-commands'
-import active from './assets/service-switch-active.svg?no-inline'
-import inactive from './assets/service-switch-inactive.svg?no-inline'
 
 const props = withDefaults(
   defineProps<{
     tenantId: string
     service: ServiceCatalogItem
-    layout?: 'desktop' | 'tablet' | 'phone'
     returnFocus?: (() => HTMLElement | null) | undefined
   }>(),
-  { layout: 'desktop', returnFocus: undefined },
+  { returnFocus: undefined },
 )
 const emit = defineEmits<{ changed: [] }>()
 const commands = useServiceCommands(() => props.tenantId)
@@ -59,40 +56,26 @@ async function change(deactivate: boolean) {
 </script>
 
 <template>
-  <div class="flex flex-col items-end gap-1">
-    <div class="flex items-center" :class="layout === 'desktop' ? 'gap-3' : 'gap-2'">
-      <button
-        type="button"
-        role="switch"
-        :aria-checked="service.active"
-        :aria-label="`Активность услуги «${service.name}»`"
-        :aria-busy="commands.isPending.value || undefined"
-        :disabled="commands.isPending.value"
-        class="flex size-11 shrink-0 items-center justify-center rounded-button disabled:opacity-45"
-        @click="toggle"
+  <div class="flex min-w-0 flex-col items-start gap-1">
+    <button
+      type="button"
+      role="switch"
+      :aria-checked="service.active"
+      :aria-label="`Активность услуги «${service.name}»`"
+      :aria-busy="commands.isPending.value || undefined"
+      :disabled="commands.isPending.value"
+      class="flex h-11 w-[52px] shrink-0 items-center justify-start rounded-button disabled:opacity-45"
+      @click="toggle"
+    >
+      <span
+        aria-hidden="true"
+        class="flex h-7 w-12 items-center rounded-full p-1"
+        :class="service.active ? 'justify-end bg-brand' : 'justify-start bg-[#748298]'"
       >
-        <img :src="service.active ? active : inactive" width="40" height="24" alt="" />
-      </button>
-      <UiTooltip
-        v-slot="{ describedBy }"
-        align-end
-        document-relative
-        :width="layout === 'tablet' ? 358 : layout === 'phone' ? 324 : 320"
-        :above="layout === 'tablet'"
-        text="История сохраняется. Отключённую услугу можно включить снова. Она не участвует в новых сопоставлениях, но остаётся в прежних диалогах и рисках. Пустая цена означает «Не указана», а не нулевую выручку."
-      >
-        <button
-          type="button"
-          aria-label="Об отключении услуги и цене"
-          :aria-describedby="describedBy"
-          class="flex shrink-0 items-center justify-center"
-          :class="layout === 'desktop' ? 'size-5' : 'size-11'"
-        >
-          <img :src="GLYPHS['settings-help']" width="20" height="20" alt="" />
-        </button>
-      </UiTooltip>
-    </div>
-    <p v-if="errorView && !confirmOpen" class="text-xs text-danger" role="alert">
+        <span class="size-5 rounded-full bg-paper" />
+      </span>
+    </button>
+    <p v-if="errorView && !confirmOpen" class="text-xs break-words text-danger" role="alert">
       {{ errorView.title }}
     </p>
     <UiSheetDialog

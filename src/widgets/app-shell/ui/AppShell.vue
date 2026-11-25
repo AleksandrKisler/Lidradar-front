@@ -16,6 +16,7 @@ import { AccountDeletionBanner, EmailVerificationBanner } from '@/features/auth-
 import RealtimeBadge from './RealtimeBadge.vue'
 import SidebarBody from './SidebarBody.vue'
 import RadarShell from './RadarShell.vue'
+import WorkspaceBrand from './WorkspaceBrand.vue'
 import { useSessionStore } from '@/entities/session'
 
 const emit = defineEmits<{
@@ -71,9 +72,7 @@ const radarShell = computed(() => route.meta.shell === 'radar')
         >
           <UiIcon name="menu" class="size-6" />
         </button>
-        <p class="flex items-center gap-2 text-xl leading-7 font-semibold text-ink">
-          <UiIcon name="radar" class="size-7" />LidRadar
-        </p>
+        <WorkspaceBrand class="gap-2 text-xl leading-7" />
       </header>
       <header
         v-else

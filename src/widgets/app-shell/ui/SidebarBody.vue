@@ -8,12 +8,12 @@
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { accountLocation } from '@/shared/lib'
-import { UiIcon } from '@/shared/ui'
 import { roleLabel, useSessionStore } from '@/entities/session'
 import { useAdminMeQuery } from '@/entities/admin'
 import { LogoutButton } from '@/features/auth-session'
 import { WorkspaceSwitcher } from '@/features/select-workspace'
 import SidebarNav from './SidebarNav.vue'
+import WorkspaceBrand from './WorkspaceBrand.vue'
 
 const emit = defineEmits<{
   navigate: []
@@ -34,9 +34,7 @@ const isPlatformAdmin = computed(() => adminMe.data.value?.platformAdmin === tru
 <template>
   <div class="flex min-h-0 flex-1 flex-col gap-6">
     <div class="flex flex-col gap-6">
-      <p class="flex h-8 items-center gap-2 text-xl leading-7 font-semibold text-ink">
-        <UiIcon name="radar" class="size-7" />LidRadar
-      </p>
+      <WorkspaceBrand class="h-8 gap-2 text-xl leading-7" />
       <WorkspaceSwitcher @switched="(id) => emit('workspaceSwitched', id)" />
       <div class="h-px bg-line" aria-hidden="true" />
       <SidebarNav @navigate="emit('navigate')" />

@@ -168,6 +168,12 @@ for (const [width, height, footerGap] of [
     await page.getByRole('link', { name: 'Сменить тариф' }).click()
     await expect(page).toHaveURL(/\/settings\/tariff\?from=account$/)
     await expect(page.locator('.package-shell main')).toBeVisible()
+    const logo = page
+      .locator('aside, header')
+      .getByText('LidRadar', { exact: true })
+      .filter({ visible: true })
+    await expect(logo).toBeVisible()
+    await expect(logo.locator('img')).toHaveAttribute('src', /\/package-brand(?:-[\w-]+)?\.svg$/)
 
     const panel = page.getByTestId('tariff-state-panel')
     const cancel = page.getByRole('button', { name: 'Отмена', exact: true })

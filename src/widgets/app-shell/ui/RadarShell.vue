@@ -30,9 +30,8 @@ import { WorkspaceSwitcher } from '@/features/select-workspace'
 import { accountInitials } from '../model/account'
 import RadarNav from './RadarNav.vue'
 import RealtimeBadge from './RealtimeBadge.vue'
+import WorkspaceBrand from './WorkspaceBrand.vue'
 import { isSectionCurrent, usesSettingsV2Shell, usesV2Shell } from '../model/navigation'
-import vnextBrand from './assets/vnext/brand.svg?no-inline'
-import packageBrand from './assets/vnext/package-brand.svg?no-inline'
 
 const emit = defineEmits<{
   loggedOut: [result: { confirmed: boolean }]
@@ -153,19 +152,7 @@ function onSwitched(tenantId: string): void {
       class="hidden border-r border-hairline bg-panel lg:sticky lg:top-0 lg:flex lg:h-dvh lg:self-start lg:flex-col lg:justify-between lg:gap-6 lg:overflow-y-auto lg:py-6 lg:pr-[23px] lg:pl-6"
     >
       <div class="flex flex-col gap-6">
-        <p
-          :class="locationContext || settingsV2 ? 'package-brand' : ''"
-          class="flex h-8 items-center gap-2 text-xl leading-7 font-semibold text-ink"
-        >
-          <span v-if="locationContext || settingsV2" class="flex size-7 items-center justify-center"
-            ><img :src="packageBrand" alt="" class="max-w-none"
-          /></span>
-          <img v-else-if="v2Shell" :src="vnextBrand" width="30" height="30" alt="" /><UiIcon
-            v-else
-            name="radar"
-            class="size-7"
-          />LidRadar
-        </p>
+        <WorkspaceBrand class="h-8 gap-2 text-xl leading-7" />
         <RadarNav />
       </div>
       <div :class="v2Shell ? 'analytics-workspace' : ''" class="flex flex-col gap-3">
@@ -189,9 +176,7 @@ function onSwitched(tenantId: string): void {
           >
             <UiIcon name="menu" class="size-6" />
           </button>
-          <p class="flex h-8 items-center gap-2 text-xl leading-7 font-semibold text-ink">
-            <UiIcon name="radar" class="size-7" />LidRadar
-          </p>
+          <WorkspaceBrand class="h-8 gap-2 text-xl leading-7" />
         </div>
         <div class="flex shrink-0 items-center gap-2 md:gap-4">
           <p
@@ -226,9 +211,7 @@ function onSwitched(tenantId: string): void {
         </div>
       </header>
       <header v-else class="package-appbar">
-        <p class="flex items-center gap-2.5 text-[23px] leading-[30px] font-semibold">
-          <img :src="vnextBrand" width="30" height="30" alt="" />LidRadar
-        </p>
+        <WorkspaceBrand class="gap-2.5 text-[23px] leading-[30px]" />
         <button
           type="button"
           class="flex size-11 items-center justify-center rounded-full hover:bg-segment"
@@ -388,13 +371,7 @@ function onSwitched(tenantId: string): void {
 
   <UiDialog v-model:open="menuOpen" :vnext="v2Shell" title="Меню" size="drawer">
     <template #header>
-      <p class="flex h-8 items-center gap-2 text-xl leading-7 font-semibold text-ink">
-        <img v-if="v2Shell" :src="vnextBrand" width="30" height="30" alt="" /><UiIcon
-          v-else
-          name="radar"
-          class="size-7"
-        />LidRadar
-      </p>
+      <WorkspaceBrand class="h-8 gap-2 text-xl leading-7" />
     </template>
     <div class="flex min-h-full flex-col justify-between gap-6 bg-panel px-4 pt-4 pb-6">
       <RadarNav size="drawer" @navigate="menuOpen = false" />
@@ -456,11 +433,6 @@ function onSwitched(tenantId: string): void {
     gap: 48px;
   }
   .analytics-shell > aside > div:first-child > p {
-    gap: 10px;
-    font-size: 23px;
-    line-height: 30px;
-  }
-  .analytics-shell > aside > div:first-child > p.package-brand {
     gap: 12px;
     font-size: 20px;
     line-height: 26px;

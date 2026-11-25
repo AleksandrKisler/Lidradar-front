@@ -8,6 +8,41 @@ const modules = [
   { path: '/settings/company', label: 'Настройки', suffix: 'Настройки', date: false },
 ] as const
 
+for (const width of [1440, 834, 390]) {
+  test(`логотип рабочей области в разделах на ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await mockOwner(page)
+
+    const brand = /\/package-brand(?:-[\w-]+)?\.svg$/
+    const evidence = process.env.WORKSPACE_BRAND_EVIDENCE_DIR
+    for (const path of ['/radar', ...modules.map((module) => module.path)]) {
+      await page.goto(path)
+      const menuTrigger = page.getByRole('button', { name: 'Меню', exact: true })
+      const logo = page.locator('aside, header').getByText('LidRadar', { exact: true }).filter({
+        visible: true,
+      })
+      await expect(logo).toBeVisible()
+      const icon = logo.locator('img')
+      await expect(icon).toHaveAttribute('src', brand)
+      await expect
+        .poll(() => icon.evaluate((image: HTMLImageElement) => image.naturalWidth))
+        .toBeGreaterThan(0)
+      if (evidence) {
+        await page.evaluate(() => document.fonts.ready)
+        await page.screenshot({ path: `${evidence}/${width}${path.replaceAll('/', '-')}.png` })
+      }
+
+      if (await menuTrigger.isVisible()) {
+        await menuTrigger.click()
+        const drawer = page.getByRole('dialog', { name: 'Меню', exact: true })
+        const drawerLogo = drawer.getByText('LidRadar', { exact: true })
+        await expect(drawerLogo).toBeVisible()
+        await expect(drawerLogo.locator('img')).toHaveAttribute('src', brand)
+      }
+    }
+  })
+}
+
 test.describe('общая оболочка C четырёх разделов', () => {
   test.beforeEach(async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-10-25T11:30:00Z'))

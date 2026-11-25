@@ -77,7 +77,7 @@ function update(patch: Partial<RiskFilters>): void {
       <UiSelect
         v-if="locations.length > 1"
         size="filter"
-        class="risk-location-filter min-w-[100px] flex-1 lg:w-[156px]"
+        class="risk-location-filter min-w-[100px] flex-1 lg:max-w-[144px]"
         aria-label="Точка"
         :model-value="modelValue.locationId ?? ''"
         :options="locationOptions"
@@ -86,7 +86,7 @@ function update(patch: Partial<RiskFilters>): void {
       />
       <UiSelect
         size="filter"
-        class="risk-severity-filter min-w-[100px] flex-1 lg:w-[156px]"
+        class="risk-severity-filter min-w-[100px] flex-1 lg:max-w-[188px]"
         aria-label="Важность"
         :model-value="modelValue.severity ?? ''"
         :options="severityOptions"
@@ -97,7 +97,7 @@ function update(patch: Partial<RiskFilters>): void {
       />
       <UiSelect
         size="filter"
-        class="min-w-[100px] flex-1 lg:w-[156px]"
+        class="min-w-[100px] flex-1 lg:max-w-[144px]"
         aria-label="Тип риска"
         :model-value="modelValue.riskType ?? ''"
         :options="typeOptions"

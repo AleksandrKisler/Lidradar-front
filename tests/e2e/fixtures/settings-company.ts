@@ -193,10 +193,19 @@ export async function openSettings(page: Page) {
 /** Move only Date beyond the query stale time, then emit the browser focus signal. */
 export async function refreshSettings(page: Page) {
   await page.clock.setFixedTime(new Date('2026-10-25T11:36:00Z'))
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await expect(
-    page.getByText('Обновляем данные. Предыдущие значения остаются на экране.', { exact: true }),
-  ).toBeVisible()
+  const endpoints =
+    new URL(page.url()).pathname === '/settings/services'
+      ? ['services']
+      : ['organization', 'locations']
+  await Promise.all([
+    ...endpoints.map((endpoint) =>
+      page.waitForRequest(
+        (request) =>
+          request.method() === 'GET' && new URL(request.url()).pathname === `/api/v1/${endpoint}`,
+      ),
+    ),
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))),
+  ])
   // Expire only the query cache; all captured UI timestamps use the canonical clock.
   await page.clock.setFixedTime(new Date(SETTINGS_NOW))
 }
@@ -272,7 +281,7 @@ export async function prepareSettingsScenario(
     await expect(
       page.getByText(
         scenario === 'refreshing'
-          ? 'Обновляем данные. Предыдущие значения остаются на экране.'
+          ? 'Изменения сохраняются отдельно в каждом блоке.'
           : 'Параметры компании не обновлены',
         { exact: true },
       ),

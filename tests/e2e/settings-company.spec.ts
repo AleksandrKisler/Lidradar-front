@@ -151,17 +151,34 @@ test('US-M02-06: retained draft on refresh failure, retry, atomic week busy and 
   page,
 }) => {
   test.setTimeout(60_000)
+  const evidence = process.env.SETTINGS_REFRESH_ARTIFACT_DIR
+  if (evidence) await page.setViewportSize({ width: 1440, height: 1000 })
   fixture = await settingsFixture(page)
   await openSettings(page)
   const opening = page.locator('input[name=opens-1]')
   await opening.fill('10:00')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    window.scrollTo(0, 0)
+  })
+  const company = page.getByRole('heading', { name: 'Компания', exact: true })
+  const guidance = page.getByText('Изменения сохраняются отдельно в каждом блоке.', { exact: true })
+  const companyBounds = await company.boundingBox()
+  expect(companyBounds).not.toBeNull()
+  const scheduleBounds = await opening.boundingBox()
+  expect(scheduleBounds).not.toBeNull()
+  if (evidence) await page.screenshot({ path: `${evidence}/company-before-1440.png` })
   fixture.hold('company')
   fixture.hold('locations')
   await refreshSettings(page)
   await expect(
     page.getByText('Обновляем данные. Предыдущие значения остаются на экране.', { exact: true }),
-  ).toBeVisible()
+  ).toHaveCount(0)
+  await expect(guidance).toBeVisible()
   await expect(opening).toHaveValue('10:00')
+  expect(await company.boundingBox()).toEqual(companyBounds)
+  expect(await opening.boundingBox()).toEqual(scheduleBounds)
+  if (evidence) await page.screenshot({ path: `${evidence}/company-refresh-1440.png` })
   fixture.failures.add('company')
   fixture.failures.add('locations')
   fixture.release('company')

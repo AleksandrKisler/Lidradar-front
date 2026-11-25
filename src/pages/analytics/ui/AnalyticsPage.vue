@@ -98,32 +98,15 @@ const pageDescription = computed(() => {
   if (!tenantId.value || rangeError.value || organization.isError.value) return ready
   if (activeTab.value === 'overview') {
     if (summary.isPending.value) return 'Загружаем сводку за выбранный период…'
-    if (summary.data.value && summary.isFetching.value)
-      return `Обновляем сводку за ${periodDescription.value}…`
   } else if (activeTab.value === 'quality') {
     if (summary.isPending.value && precision.isPending.value)
       return 'Загружаем риски и оценки за выбранный период…'
     if (summary.isError.value && precision.isError.value) return 'Данные блоков пока недоступны.'
-    if (
-      !summary.isPending.value &&
-      !precision.isPending.value &&
-      (summary.data.value || precision.data.value) &&
-      (summary.isFetching.value || precision.isFetching.value)
-    )
-      return 'Обновляем риски и оценки текущего периода…'
   } else {
     if (summary.isPending.value && payments.isPending.value)
       return 'Загружаем итоги и журнал за выбранный период…'
     if (summary.isError.value && initialPaymentsError.value)
       return 'Итоги и журнал пока недоступны.'
-    if (
-      !summary.isPending.value &&
-      !payments.isPending.value &&
-      (summary.data.value || payments.data.value) &&
-      (summary.isFetching.value ||
-        (payments.isFetching.value && !payments.isFetchingNextPage.value))
-    )
-      return 'Обновляем итоги и журнал текущего периода…'
   }
   return ready
 })

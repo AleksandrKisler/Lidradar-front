@@ -176,6 +176,73 @@ async function setup(page: Page) {
   })
 }
 test.beforeEach(async ({ page }) => setup(page))
+
+test('аналитика: обычный подзаголовок при повторном чтении всех вкладок', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(path)
+  const refresh = page.getByRole('button', { name: 'Обновить аналитику', exact: true })
+  const subtitle = page.getByText('Результаты работы с рисками и подтверждённые оплаты', {
+    exact: true,
+  })
+  const tabs = [
+    ['overview', 'Обзор', '43 000'],
+    ['quality', 'Риски и качество', '80 %'],
+    ['payments', 'Оплаты', '59 000'],
+  ] as const
+  const select = async (label: string, data: string) => {
+    await page.getByRole('tab', { name: label, exact: true }).click()
+    const panel = page.getByRole('tabpanel')
+    await expect(panel).toContainText(data)
+    await expect(subtitle).toBeVisible()
+    return Promise.all([panel.boundingBox(), subtitle.boundingBox()])
+  }
+  const take = async (id: string, state: string) => {
+    if (testInfo.project.name === 'chromium')
+      await page.screenshot({ path: `${artifact}/analytics-${id}-${state}-1440.png` })
+  }
+  await expect(refresh).toBeEnabled()
+  await page.evaluate(() => document.fonts.ready)
+  const baseline = new Map()
+  for (const [id, label, data] of tabs) {
+    const bounds = await select(label, data)
+    expect(bounds).not.toContain(null)
+    baseline.set(id, bounds)
+    await take(id, 'before')
+  }
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const endpoints = ['analytics/summary', 'analytics/payments', 'risks/precision']
+  for (const endpoint of endpoints) {
+    await page.route(`**/api/v1/${endpoint}**`, async (route) => {
+      await hold
+      return route.fallback()
+    })
+  }
+  try {
+    await Promise.all([
+      ...endpoints.map((endpoint) =>
+        page.waitForRequest(
+          (request) =>
+            request.method() === 'GET' && new URL(request.url()).pathname === `/api/v1/${endpoint}`,
+        ),
+      ),
+      refresh.click(),
+    ])
+    await expect(refresh).toBeDisabled()
+    await expect(refresh).toHaveAttribute('aria-busy', 'true')
+    for (const [id, label, data] of tabs) {
+      expect(await select(label, data)).toEqual(baseline.get(id))
+      await take(id, 'refresh')
+    }
+  } finally {
+    release()
+  }
+  await expect(refresh).toBeEnabled()
+})
 for (const [device, width, height] of [
   ['Desktop', 1440, 1000],
   ['Tablet', 834, 1194],

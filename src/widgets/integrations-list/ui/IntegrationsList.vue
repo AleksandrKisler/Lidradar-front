@@ -144,14 +144,6 @@ async function refresh() {
         Показаны ранее загруженные данные. Время снимка не изменилось.
       </p>
     </div>
-    <div
-      v-else-if="permitted && hasData && (refreshing || connections.isFetching.value)"
-      class="integration-refreshing"
-      role="status"
-    >
-      <UiSpinner class="size-4 shrink-0 text-brand" />
-      <p>Обновляем состояние. Показаны прежние данные.</p>
-    </div>
     <section aria-labelledby="integrations-title" class="integrations-section">
       <div class="integrations-toolbar">
         <div>
@@ -576,14 +568,6 @@ async function refresh() {
   flex-shrink: 0;
 }
 .refresh-error-hint {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--color-secondary);
-}
-.integration-refreshing {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-size: 12px;
   line-height: 18px;
   color: var(--color-secondary);

@@ -729,7 +729,78 @@ async function confirm(page: Page): Promise<Locator> {
   return dialog
 }
 
+async function expectRefreshInButton(page: Page) {
+  const button = refresh(page)
+  await expect(button).toBeDisabled()
+  await expect(button).toHaveAttribute('aria-busy', 'true')
+  const spinner = button.locator('svg')
+  await expect(spinner).toHaveCount(1)
+  await expect(spinner).toHaveCSS('width', '20px')
+  await expect(spinner).toHaveCSS('height', '20px')
+  await expect(
+    page.getByText('Обновляем состояние. Показаны прежние данные.', { exact: true }),
+  ).toHaveCount(0)
+}
+
 for (const [device, width, height] of viewports) {
+  test(`интеграции: повторное чтение пустого списка без сдвига ${device}`, async ({
+    page,
+  }, testInfo) => {
+    const state = await setup(page)
+    state.items = []
+    await page.setViewportSize({ width, height })
+    await page.goto('/integrations')
+    const empty = page.getByRole('heading', { name: 'Подключите первый источник' })
+    const toolbar = page.getByRole('heading', { name: 'Источники сообщений', exact: true })
+    const subtitle = page.getByText(
+      'Переписка клиентов и личные уведомления — два независимых подключения.',
+      { exact: true },
+    )
+    await expect(empty).toBeVisible()
+    await expect(refresh(page)).toBeEnabled()
+    await page.evaluate(() => document.fonts.ready)
+    const bounds = await Promise.all([
+      empty.boundingBox(),
+      toolbar.boundingBox(),
+      subtitle.boundingBox(),
+    ])
+    expect(bounds).not.toContain(null)
+    const take = async (name: string) => {
+      if (testInfo.project.name === 'chromium')
+        await page.screenshot({ path: `${artifact}/integrations-${name}-${width}.png` })
+    }
+    await take('before')
+    const stalled = gate()
+    const reads = state.reads
+    state.listGate = stalled
+    try {
+      await refresh(page).click()
+      await expect.poll(() => state.reads).toBe(reads + 1)
+      await expectRefreshInButton(page)
+      await expect(empty).toBeVisible()
+      expect(
+        await Promise.all([empty.boundingBox(), toolbar.boundingBox(), subtitle.boundingBox()]),
+      ).toEqual(bounds)
+      await noOverflow(page)
+      await take('refresh')
+      state.listError = device === 'Desktop'
+    } finally {
+      stalled.release()
+      state.listGate = null
+    }
+    if (device === 'Desktop') {
+      const error = page.getByRole('alert').filter({ hasText: 'Не удалось обновить источники' })
+      await expect(error).toBeVisible()
+      await expect(empty).toBeVisible()
+      await take('refresh-error')
+      state.listError = false
+      await error.getByRole('button', { name: 'Повторить', exact: true }).click()
+      await expect(error).toHaveCount(0)
+    }
+    await expect(refresh(page)).toBeEnabled()
+    await expect(empty).toBeVisible()
+  })
+
   test(`интеграции: состояния и browser evidence ${device}`, async ({ page }) => {
     test.setTimeout(120_000)
     const state = await setup(page)
@@ -908,22 +979,13 @@ for (const [device, width, height] of viewports) {
       .getByRole('button', { name: 'Повторить', exact: true })
       .click()
     await expect(page.getByText('Не удалось обновить источники', { exact: true })).toHaveCount(0)
+    const cardBounds = await card(page).boundingBox()
+    expect(cardBounds).not.toBeNull()
     state.listGate = gate()
     await refresh(page).click()
-    await expect(refresh(page)).toBeDisabled()
+    await expectRefreshInButton(page)
     await expect(card(page)).toBeVisible()
-    await assertStatusAboveToolbar(
-      page,
-      page.getByRole('status').filter({ hasText: 'Обновляем состояние. Показаны прежние данные.' }),
-    )
-    const refreshingCaption = page.locator('.integration-refreshing > p')
-    await expect(refreshingCaption).toHaveCSS('font-size', '12px')
-    await expect(refreshingCaption).toHaveCSS('line-height', '18px')
-    const refreshingSpinner = page.locator('.integration-refreshing svg')
-    await expect(refreshingSpinner).toHaveCount(1)
-    await expect(refreshingSpinner).toHaveCSS('width', '16px')
-    await expect(refreshingSpinner).toHaveCSS('height', '16px')
-    await expect(refreshingSpinner).toHaveCSS('color', 'rgb(0, 102, 214)')
+    expect(await card(page).boundingBox()).toEqual(cardBounds)
     await capture(page, 'Refreshing', device)
     state.listGate.release()
     state.listGate = null

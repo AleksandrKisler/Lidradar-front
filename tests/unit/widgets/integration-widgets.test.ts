@@ -110,6 +110,7 @@ const button = (wrapper: Pick<VueWrapper, 'findAll'>, label: string) => {
 }
 const badge = (wrapper: Pick<VueWrapper, 'get'>) =>
   wrapper.get('[data-testid="source-status"]').text()
+const firstSourceChoices = 'ul[aria-label="Выбор первого источника"]'
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -151,7 +152,7 @@ describe('US-M04 list and page states', () => {
     const list = renderList()
     await vi.waitFor(() => expect(list.text()).toContain('Не удалось загрузить источники'))
     expect(list.text()).toContain('Состояние подключений пока неизвестно.')
-    expect(list.text()).not.toContain('Подключите первый источник')
+    expect(list.find(firstSourceChoices).exists()).toBe(false)
     expect(list.find('ul[aria-label="Подключения"]').exists()).toBe(false)
     expect(button(list, 'Повторить').exists()).toBe(true)
     expect(list.text()).not.toMatch(/private failure|private trace/)
@@ -169,27 +170,52 @@ describe('US-M04 list and page states', () => {
     expect(skeleton.text()).toContain('Последнее событие')
     expect(skeleton.text()).toContain('Успешная операция')
     expect(skeleton.text()).toContain('Последняя ошибка')
-    expect(list.text()).not.toMatch(
-      /Клиентская переписка|Активно|Подключите первый источник|нояб\./,
-    )
+    expect(list.text()).not.toMatch(/Клиентская переписка|Активно|нояб\./)
+    expect(list.find(firstSourceChoices).exists()).toBe(false)
     expect(list.find('ul[aria-label="Подключения"]').exists()).toBe(false)
   })
 
-  it('empty state offers Telegram with a 20px logo and keeps unavailable MAX distinct', async () => {
-    fetchMock.mockImplementation(async (request) =>
-      pathOf(request) === '/api/v1/integrations' ? json({ items: [] }) : fallback(request),
+  it('empty state offers Telegram and VK connection dialogs and keeps unavailable MAX distinct', async () => {
+    fetchMock.mockImplementation(async (request) => {
+      const path = pathOf(request)
+      if (path === '/api/v1/integrations') return json({ items: [] })
+      if (path === '/api/v1/organization/tariff') {
+        return json({ assignment: { tariffId: 'GROWTH' }, sourceUsed: 0, sourceLimit: 4 })
+      }
+      return fallback(request)
+    })
+    const list = await renderPage()
+    await vi.waitFor(() =>
+      expect(list.get('.source-summary').text()).toBe(
+        'Growth · Занято 0 из 4 общих слотов Telegram и VK',
+      ),
     )
-    const list = renderList()
-    await vi.waitFor(() => expect(list.text()).toContain('Подключите первый источник'))
-    const connect = list.get('.integration-empty').get('button')
-    expect(connect.text()).toBe('Подключить Telegram')
-    expect(connect.get('img').attributes()).toMatchObject({ width: '20', height: '20', alt: '' })
-    expect(connect.get('img').attributes('src')).toContain('telegram-connect.svg')
+    const choices = list.get(firstSourceChoices)
+    const cards = choices.findAll('li')
+    expect(cards.map((card) => card.get('h3').text())).toEqual(['Telegram', 'VK'])
+    expect(choices.findAll('button').map((action) => action.text())).toEqual([
+      'Подключить Telegram',
+      'Подключить VK',
+    ])
+    expect(list.get('.integrations-toolbar').findAll('button')).toHaveLength(0)
+    expect(cards[0]!.get('img').attributes()).toMatchObject({ width: '24', height: '24', alt: '' })
+    expect(cards[0]!.get('img').attributes('src')).toContain('/telegram.svg')
+    expect(cards[1]!.get('img').attributes()).toMatchObject({ width: '40', height: '40', alt: '' })
+    expect(cards[1]!.get('img').attributes('src')).toContain('/vk.svg')
     const max = list.get('section[aria-label="MAX — интеграция в работе"]')
     expect(max.text()).toContain('В работе')
     expect(max.find('button').exists()).toBe(false)
-    await connect.trigger('click')
-    expect(list.findComponent({ name: 'ConnectChannelDialog' }).props('open')).toBe(true)
+
+    const telegramDialog = list.getComponent({ name: 'ConnectChannelDialog' })
+    const vkDialog = list.getComponent({ name: 'VKConnectionDialog' })
+    await button(choices, 'Подключить Telegram').trigger('click')
+    expect(telegramDialog.props('open')).toBe(true)
+    expect(vkDialog.props('open')).toBe(false)
+    telegramDialog.vm.$emit('update:open', false)
+    await button(choices, 'Подключить VK').trigger('click')
+    expect(telegramDialog.props('open')).toBe(false)
+    expect(vkDialog.props('open')).toBe(true)
+    expect(vkDialog.props('summary')).toBe('Growth · Занято 0 из 4 · 0 Telegram и 0 VK')
   })
 
   it('refresh failure keeps known cards and an addressed retry clears the banner after recovery', async () => {
@@ -211,7 +237,7 @@ describe('US-M04 list and page states', () => {
     await vi.waitFor(() => expect(list.text()).toContain('Не удалось обновить источники'))
     expect(list.text()).toContain('Известный источник')
     expect(list.text()).toContain('Показаны ранее загруженные данные. Время снимка не изменилось.')
-    expect(list.text()).not.toContain('Подключите первый источник')
+    expect(list.find(firstSourceChoices).exists()).toBe(false)
     await button(list, 'Повторить').trigger('click')
     await vi.waitFor(() => expect(list.text()).toContain('Обновлённый источник'))
     expect(list.text()).not.toContain('Не удалось обновить источники')
@@ -437,7 +463,7 @@ describe('F-INT-01 organization timezone through the real page', () => {
     expect(button(card, 'Отключить').attributes('disabled')).toBeUndefined()
     expect(card.get('.source-read').text()).toContain('Часовой пояс не загружен')
     expect(card.text()).not.toMatch(/11:20|12:30/)
-    expect(page.text()).not.toContain('Подключите первый источник')
+    expect(page.find(firstSourceChoices).exists()).toBe(false)
 
     organization.resolve(json({ defaultTimezone: 'Europe/Moscow' }))
     await vi.waitFor(() => expect(card.get('dl').text()).toMatch(/3 нояб\.,\s+14:20/))
@@ -474,9 +500,8 @@ describe('F-INT-01 organization timezone through the real page', () => {
     expect(card.get('.source-read').text()).toContain('Часовой пояс не загружен')
     expect(badge(card)).toBe('Активно')
     expect(button(card, 'Проверить связь').exists()).toBe(true)
-    expect(page.text()).not.toMatch(
-      /Подключите первый источник|Ошибка источника|private failure|private trace|11:20|12:30/,
-    )
+    expect(page.find(firstSourceChoices).exists()).toBe(false)
+    expect(page.text()).not.toMatch(/Ошибка источника|private failure|private trace|11:20|12:30/)
     const callsBeforeRetry = fetchMock.mock.calls.length
     const cachedSources = client.getQueryData(integrationKeys.list('tenant-a'))
     const cachedHealth = client.getQueryData(integrationKeys.health('tenant-a', base.id))

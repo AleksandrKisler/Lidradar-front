@@ -307,24 +307,31 @@ async function assertStatusAboveToolbar(page: Page, status: Locator) {
   expect(statusBounds.y + statusBounds.height).toBeLessThanOrEqual(toolbarBounds.y)
   expect(await status.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe('0px')
 }
+const firstSourceChoices = (page: Page) =>
+  page.getByRole('list', { name: 'Выбор первого источника', exact: true })
+
 async function assertEmptyConnect(page: Page) {
-  await expect(
-    page
-      .locator('.integrations-toolbar')
-      .getByRole('button', { name: 'Подключить Telegram', exact: true }),
-  ).toHaveCount(0)
-  const inside = page
-    .locator('.integration-empty')
-    .getByRole('button', { name: 'Подключить Telegram', exact: true })
-  await expect(inside).toHaveCount(1)
-  await expect(connectTrigger(page)).toHaveCount(1)
-  await expect(inside).toBeVisible()
-  await expect(inside).toBeEnabled()
-  const logo = inside.locator('img')
-  await expect(logo).toHaveCount(1)
-  const rect = (await logo.boundingBox())!
-  expect(rect.width).toBe(20)
-  expect(rect.height).toBe(20)
+  const choices = firstSourceChoices(page)
+  await expect(choices.getByRole('listitem')).toHaveCount(2)
+  for (const [provider, logoSize] of [
+    ['Telegram', 24],
+    ['VK', 40],
+  ] as const) {
+    const action = { name: `Подключить ${provider}`, exact: true }
+    await expect(page.locator('.integrations-toolbar').getByRole('button', action)).toHaveCount(0)
+    await expect(page.getByRole('button', action)).toHaveCount(1)
+    const card = choices.getByRole('listitem').filter({
+      has: page.getByRole('heading', { name: provider, exact: true }),
+    })
+    const trigger = card.getByRole('button', action)
+    await expect(trigger).toBeVisible()
+    await expect(trigger).toBeEnabled()
+    const logo = card.locator('img')
+    await expect(logo).toHaveCount(1)
+    const rect = (await logo.boundingBox())!
+    expect(rect.width).toBe(logoSize)
+    expect(rect.height).toBe(logoSize)
+  }
 }
 async function settleFiniteTransitions(page: Page) {
   const settled = await page.evaluate(async () => {
@@ -750,7 +757,7 @@ for (const [device, width, height] of viewports) {
     state.items = []
     await page.setViewportSize({ width, height })
     await page.goto('/integrations')
-    const empty = page.getByRole('heading', { name: 'Подключите первый источник' })
+    const empty = firstSourceChoices(page)
     const toolbar = page.getByRole('heading', { name: 'Источники сообщений', exact: true })
     const subtitle = page.getByText(
       'Переписка клиентов и личные уведомления — два независимых подключения.',
@@ -930,7 +937,7 @@ for (const [device, width, height] of viewports) {
     }
     state.items = []
     await page.reload()
-    await expect(page.getByRole('heading', { name: 'Подключите первый источник' })).toBeVisible()
+    await expect(firstSourceChoices(page)).toBeVisible()
     await assertEmptyConnect(page)
     await capture(page, 'Empty', device)
     state.listError = true
@@ -948,7 +955,7 @@ for (const [device, width, height] of viewports) {
     await expect(
       page.getByRole('heading', { name: 'Не удалось загрузить источники' }),
     ).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Подключите первый источник' })).toHaveCount(0)
+    await expect(firstSourceChoices(page)).toHaveCount(0)
     await assertHeaderConnect(page, width)
     if (width < 768) {
       const retry = (await page

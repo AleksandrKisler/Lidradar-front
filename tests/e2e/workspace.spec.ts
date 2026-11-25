@@ -1380,14 +1380,14 @@ test.describe('владелец организации', () => {
       page.getByRole('heading', { name: 'Источник сообщений не подключён' }),
     ).toBeVisible()
     await expect(page.getByText('Сейчас всё под контролем')).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'Подключить Telegram' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Подключить источник' })).toHaveAttribute(
       'href',
       '/integrations',
     )
     await expectNoAxeViolations(page)
 
-    // Из пустого радара сразу подключается Telegram, без выбора провайдера.
-    await page.getByRole('link', { name: 'Подключить Telegram' }).click()
+    // Из пустого Radar переходим в «Интеграции» и открываем подключение Telegram.
+    await page.getByRole('link', { name: 'Подключить источник' }).click()
     await page.getByRole('button', { name: 'Подключить Telegram' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Подключить Telegram' })
     await expect(dialog.getByLabel('Источник', { exact: true })).toHaveCount(0)
@@ -1408,7 +1408,9 @@ test.describe('владелец организации', () => {
     await selectStartTariff(page)
     await page.goto('/integrations')
     await expect(page.getByRole('heading', { name: 'Интеграции' })).toBeVisible()
-    await expect(page.getByText('Подключите первый источник')).toBeVisible()
+    await expect(
+      page.getByRole('list', { name: 'Выбор первого источника', exact: true }),
+    ).toBeVisible()
     await expectNoAxeViolations(page)
 
     // Telegram: токен проверяется по формату и уходит один раз.

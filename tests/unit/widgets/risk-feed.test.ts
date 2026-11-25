@@ -86,7 +86,7 @@ describe('лента Radar: пустое состояние', () => {
     )
     expect(wrapper.text()).not.toContain('под контролем')
     const link = wrapper.get('a')
-    expect(link.text()).toBe('Подключить Telegram')
+    expect(link.text()).toBe('Подключить источник')
     expect(JSON.parse(link.attributes('data-to')!)).toEqual({ name: 'integrations' })
     wrapper.unmount()
   })

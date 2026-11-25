@@ -206,7 +206,7 @@ onScopeDispose(() => clearInterval(timer))
             :to="{ name: 'integrations' }"
             class="inline-flex h-input items-center justify-center rounded-button bg-brand px-6 text-field leading-5 font-medium text-white hover:bg-brand-dark"
           >
-            Подключить Telegram
+            Подключить источник
           </RouterLink>
         </template>
       </UiEmptyState>

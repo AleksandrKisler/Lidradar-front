@@ -16,7 +16,8 @@ import {
 import IntegrationCard from './IntegrationCard.vue'
 import IntegrationNotifications from './IntegrationNotifications.vue'
 import maxDisabled from './assets/max-disabled.svg?no-inline'
-import telegramConnect from './assets/telegram-connect.svg?no-inline'
+import telegramLogo from './assets/telegram.svg?no-inline'
+import vkLogo from './assets/vk.svg?no-inline'
 import refreshIcon from './assets/refresh.svg?no-inline'
 import errorIcon from './assets/error.svg?no-inline'
 import manualIcon from './assets/refresh-manual.svg?no-inline'
@@ -60,9 +61,13 @@ const full = computed(
     tariff.data.value?.sourceLimit != null &&
     tariff.data.value.sourceUsed >= tariff.data.value.sourceLimit,
 )
+const slotUsage = computed(
+  () =>
+    `${tariffName.value} · Занято ${tariff.data.value?.sourceUsed ?? '—'} из ${tariff.data.value?.sourceLimit ?? '—'}`,
+)
 const summary = computed(
   () =>
-    `${tariffName.value} · Занято ${tariff.data.value?.sourceUsed ?? '—'} из ${tariff.data.value?.sourceLimit ?? '—'} · ${live.value.filter((x) => x.provider === 'CONNECTED_BUSINESS_BOT').length} Telegram и ${live.value.filter((x) => x.provider === 'VK_COMMUNITY').length} VK`,
+    `${slotUsage.value} · ${live.value.filter((x) => x.provider === 'CONNECTED_BUSINESS_BOT').length} Telegram и ${live.value.filter((x) => x.provider === 'VK_COMMUNITY').length} VK`,
 )
 onMounted(async () => {
   if (restoredDraft.value) {
@@ -85,6 +90,7 @@ const items = computed(() =>
     return rank(left.status) - rank(right.status) || right.updatedAt.localeCompare(left.updatedAt)
   }),
 )
+const emptySources = computed(() => hasData.value && items.value.length === 0)
 const locationName = (id: string | null) =>
   id ? (locations.data.value?.find((location) => location.id === id)?.name ?? 'Точка') : null
 async function refresh() {
@@ -148,12 +154,13 @@ async function refresh() {
       <div class="integrations-toolbar">
         <div>
           <h2 id="integrations-title">Источники сообщений</h2>
-          <p v-if="permitted" class="source-summary">{{ summary }}</p>
+          <p v-if="permitted" class="source-summary">
+            {{ emptySources ? `${slotUsage} общих слотов Telegram и VK` : summary }}
+          </p>
         </div>
-        <div class="connect-actions">
-          <UiButton v-if="permitted && (items.length > 0 || !hasData)" @click="dialogOpen = true"
-            >Подключить Telegram</UiButton
-          ><UiButton v-if="permitted" variant="secondary" @click="openVK">Подключить VK</UiButton>
+        <div v-if="permitted && !emptySources" class="connect-actions">
+          <UiButton @click="dialogOpen = true">Подключить Telegram</UiButton>
+          <UiButton variant="secondary" @click="openVK">Подключить VK</UiButton>
         </div>
       </div>
       <div class="integrations-layout">
@@ -216,14 +223,26 @@ async function refresh() {
             >
           </div>
           <template v-else>
-            <div v-if="!items.length" class="integration-empty">
-              <h3>Подключите первый источник</h3>
-              <p>LidRadar будет получать новые сообщения клиентов из Telegram и VK.</p>
-              <UiButton @click="dialogOpen = true"
-                ><img :src="telegramConnect" width="20" height="20" alt="" />Подключить
-                Telegram</UiButton
-              >
-            </div>
+            <ul v-if="emptySources" class="integrations-cards" aria-label="Выбор первого источника">
+              <li class="source-choice-card">
+                <div class="source-choice-heading">
+                  <span class="source-choice-telegram">
+                    <img :src="telegramLogo" width="24" height="24" alt="" />
+                  </span>
+                  <h3>Telegram</h3>
+                </div>
+                <p>Получайте сообщения клиентов через Telegram-бота.</p>
+                <UiButton @click="dialogOpen = true">Подключить Telegram</UiButton>
+              </li>
+              <li class="source-choice-card">
+                <div class="source-choice-heading">
+                  <img :src="vkLogo" width="40" height="40" alt="" />
+                  <h3>VK</h3>
+                </div>
+                <p>Получайте сообщения клиентов из чата с сообществом VK.</p>
+                <UiButton @click="openVK">Подключить VK</UiButton>
+              </li>
+            </ul>
             <ul v-else class="integrations-cards" aria-label="Подключения">
               <IntegrationCard
                 v-for="connection in items"
@@ -451,10 +470,6 @@ async function refresh() {
 .integration-first-error p {
   margin-top: 4px;
 }
-.integration-empty button {
-  width: 268px;
-  max-width: 100%;
-}
 .integration-first-error > button {
   width: 228px;
   max-width: 100%;
@@ -525,10 +540,6 @@ async function refresh() {
   }
   .integration-help {
     padding: 20px;
-  }
-  .integration-empty button {
-    width: 100%;
-    padding-inline: 8px;
   }
   .skeleton-metadata {
     grid-template-columns: minmax(0, 1fr);
@@ -801,11 +812,55 @@ async function refresh() {
   width: 100%;
 }
 .integration-max,
-.integration-help {
+.integration-help,
+.source-choice-card {
   border: 0;
   border-radius: 24px;
   background: var(--color-paper);
   box-shadow: 0 4px 16px rgb(60 88 125 / 5%);
+}
+.source-choice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 24px;
+}
+.source-choice-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.source-choice-heading > img,
+.source-choice-telegram {
+  flex-shrink: 0;
+}
+.source-choice-telegram {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  background: #0088cc;
+}
+.source-choice-heading h3 {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.source-choice-card p {
+  font-size: 15px;
+  line-height: 22px;
+}
+.source-choice-card :deep(.ui-button) {
+  width: 216px;
+  max-width: 100%;
+  margin-top: auto;
+  padding-inline: 12px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
 }
 .integration-help {
   gap: 13px;
@@ -863,6 +918,9 @@ async function refresh() {
   background: var(--color-line);
 }
 @media (max-width: 1023px) {
+  .source-choice-card :deep(.ui-button) {
+    width: 100%;
+  }
   .integration-max {
     display: flex;
     gap: 8px;
@@ -883,7 +941,8 @@ async function refresh() {
     margin-top: 3px;
   }
   .integration-max,
-  .integration-help {
+  .integration-help,
+  .source-choice-card {
     padding: 20px;
     gap: 14px;
   }
@@ -944,6 +1003,10 @@ async function refresh() {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
+  .source-choice-card {
+    gap: 12px;
+    padding: 16px;
+  }
   .integrations-heading {
     grid-template-rows: 48px auto;
     gap: 4px 12px;
@@ -992,6 +1055,7 @@ async function refresh() {
 
 <style scoped>
 .source-summary,
+.source-choice-card p,
 .integrations-heading p,
 .integration-help p,
 .integration-max > p {

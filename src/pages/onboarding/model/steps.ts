@@ -7,6 +7,7 @@ import type { OnboardingStepKey } from '@/entities/organization'
 
 const routes: Record<OnboardingStepKey, string> = {
   ORGANIZATION: 'onboarding-company',
+  TARIFF: 'onboarding-plan',
   LOCATION: 'onboarding-location',
   SERVICES: 'onboarding-services',
   CHANNEL: 'onboarding-channel',

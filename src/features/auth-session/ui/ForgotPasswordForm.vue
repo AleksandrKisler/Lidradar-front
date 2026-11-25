@@ -101,7 +101,7 @@ function useAnotherAddress(): void {
       <div class="h-[46px] rounded-field bg-line motion-safe:animate-pulse" />
     </div>
     <div
-      class="flex h-[46px] items-center justify-center rounded-button bg-line text-field leading-5 font-medium text-muted"
+      class="flex h-[46px] items-center justify-center rounded-button bg-panel text-field leading-[22px] font-semibold text-ink"
     >
       Отправить ссылку
     </div>

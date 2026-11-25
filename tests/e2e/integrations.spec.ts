@@ -205,10 +205,44 @@ async function assertLayout(page: Page, width: number) {
   const helpBounds = (await page
     .getByRole('complementary', { name: 'Справка об источниках' })
     .boundingBox())!
-  if (width >= 1280) {
-    expect(helpBounds.x).toBeGreaterThan(sourceBounds.x + sourceBounds.width)
-    expect(helpBounds.y).toBeCloseTo(sourceBounds.y, 0)
-  } else expect(helpBounds.y).toBeGreaterThan(sourceBounds.y + sourceBounds.height)
+  const noticeBounds = (await notifications(page).boundingBox())!
+  const maxBounds = (await page.locator('.integration-max').boundingBox())!
+  // D3r9: source cards above MAX; notifications + help are a separate lower pair.
+  expect(maxBounds.y).toBeGreaterThanOrEqual(sourceBounds.y + sourceBounds.height)
+  expect(noticeBounds.y).toBeGreaterThanOrEqual(maxBounds.y + maxBounds.height)
+  if (width >= 768) {
+    const gap = width >= 1024 ? 20 : 16
+    expect(helpBounds.y).toBeCloseTo(noticeBounds.y, 0)
+    expect(helpBounds.x - noticeBounds.x - noticeBounds.width).toBeCloseTo(gap, 0)
+    expect(helpBounds.width).toBeCloseTo(noticeBounds.width, 0)
+    expect(sourceBounds.x).toBeCloseTo(noticeBounds.x, 0)
+    expect(sourceBounds.width).toBeCloseTo(noticeBounds.width, 0)
+  } else {
+    expect(helpBounds.x).toBeCloseTo(noticeBounds.x, 0)
+    expect(helpBounds.width).toBeCloseTo(noticeBounds.width, 0)
+    expect(helpBounds.y - noticeBounds.y - noticeBounds.height).toBeCloseTo(14, 0)
+  }
+  // D3r9 exact content metrics: spacing must survive both one/two source fixtures.
+  await expect(card(page).locator('.source-metadata dd').first()).toHaveCSS('font-size', '16px')
+  await expect(notifications(page).locator('.integration-notifications__helper')).toHaveCSS(
+    'font-size',
+    '16px',
+  )
+  await expect(page.locator('.integration-help > p').first()).toHaveCSS('font-size', '16px')
+  await expect(page.locator('.integration-help > p').last()).toHaveCSS('font-size', '15px')
+  if (width < 1024) {
+    await expect(card(page)).toHaveCSS('row-gap', width < 768 ? '12px' : '14px')
+    await expect(card(page).locator('.source-header')).toHaveCSS('row-gap', '7px')
+    await expect(card(page).locator('.source-metadata')).toHaveCSS('row-gap', '7px')
+    await expect(notifications(page)).toHaveCSS('padding', width < 768 ? '16px' : '20px')
+    await expect(notifications(page)).toHaveCSS('row-gap', '14px')
+    await expect(page.locator('.integration-max')).toHaveCSS('row-gap', '8px')
+    await expect(page.locator('.integration-help')).toHaveCSS('row-gap', '14px')
+  }
+  if (width < 768) {
+    expect(maxBounds.y - sourceBounds.y - sourceBounds.height).toBeCloseTo(18, 0)
+    expect(noticeBounds.y - maxBounds.y - maxBounds.height).toBeCloseTo(18, 0)
+  }
   const check = (await card(page)
     .getByRole('button', { name: 'Проверить связь', exact: true })
     .boundingBox())!
@@ -218,14 +252,19 @@ async function assertLayout(page: Page, width: number) {
   const disconnect = (await card(page)
     .getByRole('button', { name: 'Отключить', exact: true })
     .boundingBox())!
-  if (width < 768) {
-    expect(check.y + check.height).toBeLessThanOrEqual(instruction.y)
+  if (width < 1024) {
+    expect(instruction.y - check.y - check.height).toBeCloseTo(2, 0)
     expect(check.x).toBeCloseTo(instruction.x, 0)
+    expect(disconnect.x - instruction.x).toBeCloseTo((check.width + 8) / 2, 0)
+    await expect(card(page).getByRole('button', { name: 'Отключить', exact: true })).toHaveCSS(
+      'padding-left',
+      '0px',
+    )
     expect(check.width).toBeGreaterThan(instruction.width + disconnect.width)
   } else expect(check.y).toBeCloseTo(instruction.y, 0)
   expect(instruction.y).toBeCloseTo(disconnect.y, 0)
   const badge = card(page).getByTestId('source-status')
-  expect((await badge.boundingBox())!.height).toBeGreaterThanOrEqual(28)
+  expect((await badge.boundingBox())!.height).toBeCloseTo(26, 0)
   const icon = (await badge.locator('img').boundingBox())!
   expect(icon.width).toBe(14)
   expect(icon.height).toBe(14)
@@ -244,7 +283,7 @@ async function assertHeaderConnect(page: Page, width: number) {
     expect(refreshBounds.height).toBe(46)
     expect(
       description.y - Math.max(title.y + title.height, refreshBounds.y + refreshBounds.height),
-    ).toBeCloseTo(24, 0)
+    ).toBeCloseTo(6, 0)
   }
   const trigger = page
     .locator('.integrations-toolbar')
@@ -537,7 +576,10 @@ async function capture(page: Page, state: string, device: string, options: Captu
         state,
         device,
         viewport: page.viewportSize(),
-        browser: { name: 'Chromium', version: page.context().browser()?.version() },
+        browser: {
+          name: page.context().browser()?.browserType().name(),
+          version: page.context().browser()?.version(),
+        },
         ...environment,
         clock: fixedTime,
         tenantTimeZone: 'Europe/Moscow',
@@ -881,7 +923,7 @@ for (const [device, width, height] of viewports) {
     await expect(refreshingSpinner).toHaveCount(1)
     await expect(refreshingSpinner).toHaveCSS('width', '16px')
     await expect(refreshingSpinner).toHaveCSS('height', '16px')
-    await expect(refreshingSpinner).toHaveCSS('color', 'rgb(0, 113, 227)')
+    await expect(refreshingSpinner).toHaveCSS('color', 'rgb(0, 102, 214)')
     await capture(page, 'Refreshing', device)
     state.listGate.release()
     state.listGate = null
@@ -893,11 +935,11 @@ for (const [device, width, height] of viewports) {
     expect(state.checks).toBe(1)
     await expect(card(page).getByRole('button', { name: 'Проверяем…' })).toHaveCSS(
       'color',
-      'rgb(0, 113, 227)',
+      'rgb(0, 102, 214)',
     )
     await expect(card(page).getByRole('button', { name: 'Отключить', exact: true })).toHaveCSS(
       'color',
-      'rgb(86, 91, 100)',
+      'rgb(85, 97, 118)',
     )
     state.checkGate.release()
     state.checkGate = null
@@ -940,7 +982,12 @@ for (const [device, width, height] of viewports) {
     const partialInstruction = (await card(page)
       .getByRole('button', { name: 'Инструкция', exact: true })
       .boundingBox())!
-    expect(partialInstruction.y).toBeGreaterThanOrEqual(retryDisconnect.y + retryDisconnect.height)
+    if (width < 1024) {
+      expect(partialInstruction.y - retryDisconnect.y - retryDisconnect.height).toBeCloseTo(2, 0)
+    } else {
+      expect(partialInstruction.y).toBeCloseTo(retryDisconnect.y, 0)
+      expect(partialInstruction.x).toBeGreaterThanOrEqual(retryDisconnect.x + retryDisconnect.width)
+    }
     await capture(page, 'Partial', device)
     state.notificationError = true
     await page.reload()
@@ -959,8 +1006,9 @@ for (const [device, width, height] of viewports) {
     await expect(notifications(page)).not.toContainText('Не подключены')
     await expect(notifications(page).getByText('Подключены', { exact: true })).toHaveCount(0)
     await expect(
-      notifications(page).getByText('Уведомления в Telegram', { exact: true }),
+      notifications(page).getByRole('heading', { name: 'Личные уведомления', exact: true }),
     ).toBeVisible()
+    await expect(notifications(page).locator('.notifications-connect')).toBeDisabled()
     const loadingBar = (await notifications(page)
       .locator('.integration-notifications__skeleton')
       .boundingBox())!

@@ -4,7 +4,7 @@
 Применяй к существующей рабочей копии, не создавай чистый worktree без её правок.
 
 ```text
-Продолжи незавершённый frontend LidRadar после Claude по AGENTS.md и
+Продолжи незавершённый frontend LidRadar по AGENTS.md и
 docs/frontend-v2/CODEX-OPERATING-RULES.md. Сохрани текущие изменения.
 
 Прочитай актуальный STATUS, ACCESS-RESUME, последний test-report/manifest,
@@ -15,11 +15,11 @@ G01 уже принят, F03 начат. Не начинай регистрац�
 После инвентаризации исправляй подтверждённые оставшиеся findings R1.
 
 Основная сессия Sol пишет код. Независимые ограниченные задачи можно передать
-lidradar-explorer или lidradar-worker с коротким brief и отдельным write set.
+lidradar-explorer или lidradar-frontend с коротким brief и отдельным write set.
 Общая регистрация US-M01-01/02 остаётся у одного автора. После интеграции
 заморозь snapshot: lidradar-qa выполняет TEST, затем FUNCTIONAL; после обоих
 PASS lidradar-visual-review проверяет реальные desktop/tablet/mobile изображения.
-Не вызывай LEGACY-агентов Claude, вложенных агентов и Astra автоматически.
+Вложенные агенты запрещены. Astra используется только по явному поручению.
 
 Живой QA: локальный dev:stage через proxy к backend-stage; сначала проверь
 revision/API hash/миграцию. Локальный backend не нужен. Unit/mock и живые

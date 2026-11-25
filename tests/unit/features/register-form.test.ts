@@ -155,7 +155,8 @@ describe('закрытая форма C (AC-C01, AC-C03, AC-C04)', () => {
       expect(input.attributes('disabled')).toBeDefined()
       expect((input.element as HTMLInputElement).value).toBe('')
     }
-    expect(form.get('button[aria-label="Показать пароль"]').attributes('disabled')).toBeDefined()
+    expect(form.find('button[aria-label="Показать пароль"]').exists()).toBe(false)
+    expect(form.get('input[name="new-password"]').attributes('type')).toBe('password')
     const button = form.get('button[type="submit"]')
     expect(button.attributes('disabled')).toBeDefined()
     expect(button.text()).toBe('Создать аккаунт')

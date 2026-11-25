@@ -154,6 +154,7 @@ function start(): void {
     </UiAlert>
     <UiDialog
       v-model:open="confirmOpen"
+      vnext
       :title="target ? `Перевести сделку в «${opportunityStageLabel(target)}»?` : ''"
       :description="target ? describeClosingStage(target) : ''"
       :dismissible="!change.isPending.value"

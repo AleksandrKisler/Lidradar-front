@@ -16,6 +16,7 @@ const props = defineProps<{
   currentUserId: string
   timeZone: string
   headings?: boolean
+  compactDesktop?: boolean
 }>()
 const emit = defineEmits<{
   roleChanged: [member: Member, role: TeamRole, self: boolean]
@@ -60,15 +61,23 @@ const emailParts = (email: string) => email.match(/[^@._-]+[@._-]?|[@._-]/g) ?? 
         v-for="member in rows"
         :key="member.membershipId"
         class="relative flex min-w-0 flex-col gap-2 py-[10px]"
+        :class="compactDesktop ? 'lg:py-[11px] first:lg:pt-[14px] first:lg:pb-[6px]' : ''"
       >
         <div class="flex min-w-0 flex-col gap-2 md:flex-row md:items-center md:gap-5">
           <div class="order-2 min-w-0 flex-1 md:order-none">
             <p class="text-base leading-[22px] font-semibold break-words text-ink">
-              {{ member.displayName }}<span v-if="member.userId === currentUserId"> · Вы</span>
+              {{ member.displayName
+              }}<span
+                v-if="member.userId === currentUserId"
+                :class="compactDesktop ? 'lg:sr-only' : ''"
+              >
+                · Вы</span
+              >
             </p>
             <p
               v-if="member.email"
               class="mt-1 text-sm leading-5 text-muted [overflow-wrap:anywhere]"
+              :class="compactDesktop ? 'lg:sr-only' : ''"
             >
               <template v-for="(part, index) in emailParts(member.email)" :key="index"
                 >{{ part }}<wbr

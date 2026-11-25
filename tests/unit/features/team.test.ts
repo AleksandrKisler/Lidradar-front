@@ -10,6 +10,19 @@ import { InviteMemberDialog } from '@/features/team/invite-member'
 import { MemberActions } from '@/features/team/manage-member'
 import { RevokeInvitationButton } from '@/features/team/revoke-invitation'
 
+vi.mock('@/entities/organization/api/organization-api', async (original) => ({
+  ...(await original<typeof import('@/entities/organization/api/organization-api')>()),
+  fetchOrganizationTariff: vi.fn(async () => ({
+    required: false,
+    assignment: { tariffId: 'GROWTH', termsVersion: 'terms-1', revision: 1 },
+    locationUsed: 1,
+    locationLimit: 2,
+    sourceUsed: 2,
+    sourceLimit: 4,
+    seatUsed: 4,
+    seatLimit: 5,
+  })),
+}))
 vi.mock('@/entities/session/api/auth-api', () => ({
   fetchMe: vi.fn(),
   logout: vi.fn(),

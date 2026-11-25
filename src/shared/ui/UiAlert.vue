@@ -65,7 +65,7 @@ const titles = {
   <div
     :role="tone === 'danger' || tone === 'warning' ? 'alert' : 'status'"
     :class="[
-      'text-sm leading-5',
+      'ui-alert text-sm leading-5',
       privacyPage ? 'rounded-card p-4' : 'rounded-field border',
       tones[tone],
       privacyPage ? '' : compact ? 'p-3' : 'px-[15px] py-[11px]',
@@ -87,6 +87,7 @@ const titles = {
         <p
           v-if="title"
           :class="[
+            'ui-alert-title',
             compact && !privacyPage ? 'font-normal' : 'font-medium',
             titles[tone],
             textClass,

@@ -78,6 +78,7 @@ async function disconnect(): Promise<void> {
     </UiAlert>
     <UiDialog
       v-model:open="confirmOpen"
+      vnext
       title="Отключить источник?"
       :description="`${connection.name} · ${providerLabel(connection.provider)}. Сохранённые диалоги и риски останутся, новые сообщения перестанут поступать.`"
       :dismissible="!mutation.isPending.value"

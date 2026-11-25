@@ -446,6 +446,86 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '429': { description: 'RATE_LIMITED — предел выгрузок организации; EXPORT_BUSY — в процессе уже идёт предельное число выгрузок. Retry-After указывает срок повтора.', headers: { Retry-After: { $ref: '#/components/headers/RetryAfter' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/organization/tariffs:
+    parameters: [{ $ref: '#/components/parameters/TenantId' }]
+    get:
+      operationId: listTariffPlans
+      summary: Read the published tariff catalog
+      responses:
+        '200':
+          description: Published terms for comparison.
+          content: { application/json: { schema: { $ref: '#/components/schemas/TariffCatalog' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/organization/tariff:
+    parameters: [{ $ref: '#/components/parameters/TenantId' }]
+    get:
+      operationId: getOrganizationTariff
+      summary: Read the current assignment and resource occupancy
+      responses:
+        '200':
+          description: An unassigned organization has a null assignment.
+          content: { application/json: { schema: { $ref: '#/components/schemas/OrganizationTariff' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: selectOrganizationTariff
+      summary: Confirm tariff terms as the current owner
+      description: A successful command records an assignment revision and audit. Repeating the same intent is safe. Selecting a plan never grants payment consent.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/SelectTariff' } } }
+      responses:
+        '200':
+          description: Committed assignment revision.
+          content: { application/json: { schema: { $ref: '#/components/schemas/TariffAssignment' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: Stale terms or assignment revision, conflicting replay, expired key, or incompatible resource occupancy. TARIFF_STRUCTURE_LIMIT and TARIFF_SOURCE_LIMIT include the measured use, allowed limit and list of blockers in error.details.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  /api/v1/organization/tariff/history:
+    parameters: [{ $ref: '#/components/parameters/TenantId' }]
+    get:
+      operationId: getTariffHistory
+      summary: Read tariff assignment history as owner
+      responses:
+        '200':
+          description: Committed assignment revisions.
+          content: { application/json: { schema: { $ref: '#/components/schemas/TariffHistory' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/organization/tariff/usage:
+    parameters: [{ $ref: '#/components/parameters/TenantId' }]
+    get:
+      operationId: getOrganizationTariffUsage
+      summary: Read monthly control volumes for the selected organization as owner
+      responses:
+        '200':
+          description: Published thresholds for the assigned terms. Unavailable counts are null and coverage is UNKNOWN.
+          content: { application/json: { schema: { $ref: '#/components/schemas/TariffUsage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/admin/tariff-usage:
+    parameters: [{ $ref: '#/components/parameters/TenantId' }]
+    get:
+      operationId: getAdminTariffUsage
+      summary: Read tariff monitoring for one tenant as an active platform administrator
+      responses:
+        '200':
+          description: Published thresholds for the assigned terms. Unavailable counts are null and coverage is UNKNOWN.
+          content: { application/json: { schema: { $ref: '#/components/schemas/TariffUsage' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/organization/onboarding:
     parameters: [{ $ref: '#/components/parameters/TenantId' }]
     get:
@@ -690,8 +770,10 @@ paths:
       - { $ref: '#/components/parameters/TenantId' }
       - { $ref: '#/components/parameters/ConnectorProvider' }
     post:
-      summary: Create a channel connection
+      summary: Connect a channel in the selected tenant
       description: 'OWNER-only (integration.manage). The webhook secret may be omitted: the server then issues a 256-bit base64url secret, returns it once in this response for providers without remote registration and persists only its SHA-256 verifier. CONNECTED_BUSINESS_BOT also requires botToken submitted once over TLS; the token is encrypted at rest with the connection as associated data, never logged and never returned (ADR 0045). Before anything is stored the token is confirmed with Telegram getMe and the bot id from getMe is reserved for this connection (ADR 0062): a token Telegram rejects is answered 400 CHANNEL_CREDENTIALS_REJECTED, an unreachable Telegram 503 CONNECTOR_UNAVAILABLE, and in both cases no connection is created. Older connections of the same bot that predate the bot id (migration 000031) are checked with getMe first: a working old token makes this request 409 CHANNEL_ALREADY_CONNECTED.'
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, minLength: 1, maxLength: 255 }, description: Optional for Telegram connection recovery. For VK pass this header or clientRequestId. When both are present their values must match. }
       operationId: connectChannel
       requestBody:
         required: true
@@ -702,12 +784,15 @@ paths:
         '201':
           description: 'Connection created. A Telegram connection is ACTIVE after setWebhook/getWebhookInfo verification (or, with LIDRADAR_TELEGRAM_UPDATES=polling, after deleteWebhook and an empty getWebhookInfo url; ADR 0062), or ERROR with a safe code when remote provisioning failed. webhookSecret is present only when the server generated it for a provider whose sender must be configured by the operator.'
           content: { application/json: { schema: { $ref: '#/components/schemas/ConnectedChannel' } } }
+        '202':
+          description: VK connection saved for verification. Receiving starts after a successful Bots Long Poll packet, which may be empty.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ConnectedChannel' } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'CHANNEL_ALREADY_CONNECTED: the same bot already has a live connection, possibly in another organization; disconnect it first (ADR 0062).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '503': { description: 'Telegram provisioning is not configured safely, or Telegram could not be reached to confirm the token (CONNECTOR_UNAVAILABLE); no connection is created.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'SOURCE_SLOT_LIMIT_REACHED for VK or TARIFF_SOURCE_LIMIT for Telegram when the shared source limit is reached. CHANNEL_ALREADY_CONNECTED if the community or bot already has a live binding. No other tenant is identified.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '503': { description: 'CONNECTOR_UNAVAILABLE when the provider or the required VK slot reservation is unavailable. Resolve an ambiguous command by replaying its key.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/integrations/{connectionId}:
     parameters:
       - { $ref: '#/components/parameters/TenantId' }
@@ -723,6 +808,28 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { description: 'The local connection is disconnected, but Telegram webhook removal could not be verified.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /api/v1/integrations/{connectionId}/repair:
+    parameters:
+      - { $ref: '#/components/parameters/TenantId' }
+      - { $ref: '#/components/parameters/ConnectionId' }
+    post:
+      summary: Retry verification or replace the key of the same VK community
+      operationId: repairVKConnection
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, minLength: 1, maxLength: 255 }, description: Same command key as clientRequestId if both are present. }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RepairVK' } } }
+      responses:
+        '202':
+          description: Persisted connection with its current generation.
+          content: { application/json: { schema: { $ref: '#/components/schemas/ChannelConnection' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Generation changed or command conflicts with a prior request., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '503': { description: Provider unavailable., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /api/v1/integrations/{connectionId}/health:
     parameters:
       - { $ref: '#/components/parameters/TenantId' }
@@ -1973,11 +2080,86 @@ components:
       required: [membership]
       properties:
         membership: { $ref: '#/components/schemas/MembershipSummary' }
+    TariffId:
+      type: string
+      enum: [START, GROWTH, PRO]
+    TariffPlan:
+      type: object
+      required: [id, status, termsVersion, monthlyPriceMinor, currency, sourceLimit, locationLimit, seatLimit, conversationThreshold, messageThreshold]
+      properties:
+        id: { $ref: '#/components/schemas/TariffId' }
+        status: { type: string }
+        termsVersion: { type: string }
+        monthlyPriceMinor: { type: integer, format: int64, description: Monthly subscription price in kopecks. }
+        currency: { type: string, const: RUB }
+        sourceLimit: { type: integer, minimum: 1 }
+        locationLimit: { type: integer, minimum: 1 }
+        seatLimit: { type: integer, minimum: 1 }
+        conversationThreshold: { type: integer, minimum: 1 }
+        messageThreshold: { type: integer, minimum: 1 }
+    TariffCatalog:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/TariffPlan' } }
+    SelectTariff:
+      type: object
+      additionalProperties: false
+      required: [tariffId, termsVersion, expectedRevision]
+      properties:
+        tariffId: { $ref: '#/components/schemas/TariffId' }
+        termsVersion: { type: string }
+        expectedRevision: { type: integer, format: int64, minimum: 0, description: Zero for initial selection. }
+    TariffAssignment:
+      type: object
+      required: [tenantId, tariffId, termsVersion, revision, selectedBy, selectedAt]
+      properties:
+        tenantId: { type: string, format: uuid }
+        tariffId: { $ref: '#/components/schemas/TariffId' }
+        termsVersion: { type: string }
+        revision: { type: integer, format: int64, minimum: 1 }
+        selectedBy: { type: string, format: uuid }
+        selectedAt: { type: string, format: date-time }
+    TariffMetric:
+      type: object
+      required: [used, threshold]
+      properties:
+        used: { type: [integer, 'null'], format: int64, minimum: 0 }
+        threshold: { type: [integer, 'null'], minimum: 1 }
+    TariffUsage:
+      type: object
+      required: [tenantId, tariffId, termsVersion, defaultTimezone, coverage, conversations, messages]
+      properties:
+        tenantId: { type: string, format: uuid }
+        tariffId: { oneOf: [{ $ref: '#/components/schemas/TariffId' }, { type: 'null' }] }
+        termsVersion: { type: [string, 'null'] }
+        defaultTimezone: { type: string, description: Current organization timezone. }
+        coverage: { type: string, const: UNKNOWN }
+        conversations: { $ref: '#/components/schemas/TariffMetric' }
+        messages: { $ref: '#/components/schemas/TariffMetric' }
+    OrganizationTariff:
+      type: object
+      required: [required, assignment, sourceUsed, sourceLimit, locationUsed, locationLimit, seatUsed, seatLimit]
+      properties:
+        required: { type: boolean, description: This organization must complete the tariff step. }
+        assignment:
+          oneOf: [{ $ref: '#/components/schemas/TariffAssignment' }, { type: 'null' }]
+        locationUsed: { type: integer, minimum: 0 }
+        locationLimit: { type: [integer, 'null'], minimum: 1 }
+        seatUsed: { type: integer, minimum: 0 }
+        seatLimit: { type: [integer, 'null'], minimum: 1 }
+        sourceUsed: { type: integer, minimum: 0 }
+        sourceLimit: { type: [integer, 'null'], minimum: 1 }
+    TariffHistory:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/TariffAssignment' } }
     OnboardingStep:
       type: object
       required: [key, required, done]
       properties:
-        key: { type: string, enum: [ORGANIZATION, LOCATION, SERVICES, CHANNEL, TELEGRAM_LINK] }
+        key: { type: string, enum: [ORGANIZATION, TARIFF, LOCATION, SERVICES, CHANNEL, TELEGRAM_LINK] }
         required: { type: boolean }
         done: { type: boolean }
     OnboardingFacts:
@@ -1995,8 +2177,8 @@ components:
       required: [complete, nextStep, steps, facts, computedAt]
       properties:
         complete: { type: boolean, description: Все обязательные шаги выполнены. }
-        nextStep: { type: [string, 'null'], enum: [ORGANIZATION, LOCATION, SERVICES, CHANNEL, TELEGRAM_LINK, null] }
-        steps: { type: array, minItems: 5, maxItems: 5, items: { $ref: '#/components/schemas/OnboardingStep' } }
+        nextStep: { type: [string, 'null'], enum: [ORGANIZATION, TARIFF, LOCATION, SERVICES, CHANNEL, TELEGRAM_LINK, null] }
+        steps: { type: array, minItems: 5, maxItems: 6, items: { $ref: '#/components/schemas/OnboardingStep' } }
         facts: { $ref: '#/components/schemas/OnboardingFacts' }
         computedAt: { type: string, format: date-time }
     Organization:
@@ -2123,7 +2305,7 @@ components:
         active: { type: boolean, description: May be set true to reactivate an item; DELETE sets it false. }
     ConnectorProvider:
       type: string
-      enum: [TEST, IMPORT, GENERIC_WEBHOOK, CONNECTED_BUSINESS_BOT]
+      enum: [TEST, IMPORT, GENERIC_WEBHOOK, CONNECTED_BUSINESS_BOT, VK_COMMUNITY]
     ConnectionStatus:
       type: string
       enum: [ACTIVE, DEGRADED, ERROR, DISCONNECTED]
@@ -2141,6 +2323,7 @@ components:
       type: object
       required: [id, locationId, provider, name, status, capabilities, lastEventAt, lastSuccessAt, lastErrorAt, lastErrorCode, createdAt, updatedAt]
       properties:
+        vk: { $ref: '#/components/schemas/VKPollState' }
         id: { type: string, format: uuid }
         locationId: { type: [string, 'null'], format: uuid }
         provider: { $ref: '#/components/schemas/ConnectorProvider' }
@@ -2161,6 +2344,7 @@ components:
       type: object
       required: [status, lastEventAt, lastSuccessAt, lastErrorAt, lastErrorCode, checkedAt]
       properties:
+        vk: { $ref: '#/components/schemas/VKPollState' }
         status: { $ref: '#/components/schemas/ConnectionStatus' }
         lastEventAt: { type: [string, 'null'], format: date-time }
         lastSuccessAt: { type: [string, 'null'], format: date-time }
@@ -2182,6 +2366,7 @@ components:
         health: { $ref: '#/components/schemas/ConnectionHealth' }
         verification: { type: string, enum: [REMOTE, LOCAL], description: 'REMOTE — результат живого запроса к поставщику; LOCAL — сохранённое состояние без удалённой регистрации.' }
     ConnectChannelRequest:
+      description: For VK_COMMUNITY provide the selected location, vk.accessToken and a command key. The key can be sent in clientRequestId or the Idempotency-Key header.
       type: object
       additionalProperties: false
       required: [name]
@@ -2196,6 +2381,46 @@ components:
           pattern: '^[0-9]{5,20}:[A-Za-z0-9_-]{20,128}$'
           writeOnly: true
           description: Required only for CONNECTED_BUSINESS_BOT and rejected for other providers.
+        clientRequestId: { type: string, minLength: 1, maxLength: 255 }
+        vk: { $ref: '#/components/schemas/VKCredentials' }
+    VKCredentials:
+      type: object
+      additionalProperties: false
+      required: [accessToken]
+      properties:
+        accessToken: { type: string, minLength: 1, maxLength: 4096, writeOnly: true }
+    RepairVK:
+      type: object
+      additionalProperties: false
+      required: [expectedGeneration]
+      properties:
+        expectedGeneration: { type: integer, format: int64, minimum: 1 }
+        clientRequestId: { type: string, minLength: 1, maxLength: 255 }
+        vk: { $ref: '#/components/schemas/VKCredentials' }
+    VKPollState:
+      type: object
+      required: [generation, communityId, communityName, phase, nextAction, startedAt, settingsCheckedAt, incomingAt, outgoingAt, coverageGaps]
+      properties:
+        generation: { type: integer, format: int64, minimum: 1 }
+        communityId: { type: string, pattern: '^[1-9][0-9]*$' }
+        communityName: { type: string }
+        phase: { type: string, enum: [CHECKING, READY, RECOVERING, ACTION_REQUIRED, DISCONNECTED] }
+        nextAction:
+          type: string
+          enum: [WAIT, CHECK_VK_SETTINGS, REPLACE_ACCESS_TOKEN, SEND_TEST_MESSAGES, NONE, REVIEW_COVERAGE_GAP, CONNECT]
+        startedAt: { type: string, format: date-time }
+        settingsCheckedAt: { type: [string, 'null'], format: date-time }
+        incomingAt: { type: [string, 'null'], format: date-time }
+        outgoingAt: { type: [string, 'null'], format: date-time }
+        coverageGaps:
+          type: array
+          items:
+            type: object
+            required: [from, until, reason]
+            properties:
+              from: { type: string, format: date-time }
+              until: { type: [string, 'null'], format: date-time }
+              reason: { type: string }
     WebhookReceipt:
       type: object
       required: [rawEventId, status, duplicate]

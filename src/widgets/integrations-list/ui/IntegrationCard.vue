@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { formatDateTime } from '@/shared/lib'
+import { formatDateTime, formatLongDateTime } from '@/shared/lib'
 import { UiButton, UiSheetDialog, UiGlyph } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import {
@@ -10,10 +10,15 @@ import {
   useConnectionHealthQuery,
   type ChannelConnection,
 } from '@/entities/integration'
-import { TelegramInstructionDialog } from '@/features/connect-channel'
+import {
+  TelegramInstructionDialog,
+  VKConnectionDialog,
+  useRepairVK,
+} from '@/features/connect-channel'
 import { useCheckChannelHealth } from '@/features/check-channel-health'
 import { useDisconnectChannel } from '@/features/disconnect-channel'
 import IntegrationBanner from './IntegrationBanner.vue'
+import vkLogo from './assets/vk.svg?no-inline'
 import telegram from './assets/telegram.svg?no-inline'
 import checkIcon from './assets/check.svg?no-inline'
 import partialIcon from './assets/partial.svg?no-inline'
@@ -29,7 +34,13 @@ const props = defineProps<{
   locationName: string | null
   timeZone: string | null
 }>()
+const emit = defineEmits<{ changed: [] }>()
 const session = useSessionStore()
+const keyOpen = ref(false)
+const repair = useRepairVK(
+  () => props.tenantId,
+  () => props.connection,
+)
 const permitted = computed(
   () => session.tenantId === props.tenantId && session.can('integration.manage'),
 )
@@ -65,7 +76,11 @@ const returnFromConfirmation = () =>
     : null
 const telegramSource = computed(() => props.connection.provider === 'CONNECTED_BUSINESS_BOT')
 const provider = computed(() =>
-  telegramSource.value ? 'Telegram' : providerLabel(props.connection.provider),
+  telegramSource.value
+    ? 'Telegram'
+    : props.connection.provider === 'VK_COMMUNITY'
+      ? 'VK'
+      : providerLabel(props.connection.provider),
 )
 const snapshot = computed(() => health.data.value ?? props.connection)
 const partial = computed(
@@ -84,10 +99,23 @@ const status = computed(() => {
       label: 'Активно',
       tone: check.result.value?.verification === 'LOCAL' ? 'neutral' : 'success',
     }
+  if (props.connection.provider === 'VK_COMMUNITY') {
+    const phase = props.connection.vk?.phase
+    return phase === 'READY' && props.connection.status === 'ACTIVE'
+      ? { label: 'Подключено', tone: 'success' }
+      : ['CHECKING', 'RECOVERING'].includes(phase ?? '')
+        ? {
+            label: phase === 'RECOVERING' ? 'Восстанавливаем' : 'Проверяем подключение',
+            tone: 'info',
+          }
+        : { label: 'Требует внимания', tone: 'warning' }
+  }
   if (snapshot.value.status === 'DEGRADED') return { label: 'Требует внимания', tone: 'warning' }
   return connectionStatusView(props.connection.provider, snapshot.value)
 })
-const busy = computed(() => check.isPending.value || disconnect.isPending.value)
+const busy = computed(
+  () => check.isPending.value || disconnect.isPending.value || repair.busy.value,
+)
 const noEvents = computed(
   () => !disconnected.value && snapshot.value.status === 'ACTIVE' && !snapshot.value.lastEventAt,
 )
@@ -100,6 +128,11 @@ const sourceErrorText = computed(() =>
       : 'Источник сообщил об ошибке. Проверьте настройки подключения.',
 )
 const readAt = computed(() => health.data.value?.checkedAt ?? null)
+const readTime = computed(() => {
+  if (!readAt.value || !props.timeZone) return null
+  if (!formatDateTime(readAt.value, props.timeZone)) return 'Дата недоступна'
+  return formatLongDateTime(new Date(readAt.value), props.timeZone).replace(/\s\d{4} · /, ', ')
+})
 const remoteSuccess = computed(
   () =>
     check.result.value?.verification === 'REMOTE' && check.result.value.health.status === 'ACTIVE',
@@ -116,6 +149,7 @@ async function confirmDisconnect() {
   if (!disconnect.error.value) {
     confirmOpen.value = false
     check.reset()
+    emit('changed')
   }
 }
 watch(
@@ -143,10 +177,24 @@ watch(
         <span v-if="telegramSource" class="telegram-mark"
           ><img :src="telegram" width="24" height="24" alt=""
         /></span>
-        <span v-else class="source-mark"><UiGlyph name="nav-integrations" class="size-6" /></span>
+        <img
+          v-else-if="connection.provider === 'VK_COMMUNITY'"
+          :src="vkLogo"
+          width="40"
+          height="40"
+          alt=""
+        /><span v-else class="source-mark"><UiGlyph name="nav-integrations" class="size-6" /></span>
         <div class="min-w-0 flex-1">
           <h3 class="source-name">{{ connection.name || provider }}</h3>
-          <p class="source-provider">{{ provider }} · {{ locationName ?? 'Вся организация' }}</p>
+          <p class="source-provider">
+            <span :class="{ 'vk-provider-prefix': connection.provider === 'VK_COMMUNITY' }">{{
+              provider
+            }}</span
+            ><template v-if="connection.vk?.communityName">
+              «{{ connection.vk.communityName }}»</template
+            >
+            · {{ locationName ? `точка «${locationName}»` : 'Вся организация' }}
+          </p>
         </div>
       </div>
       <span
@@ -180,7 +228,36 @@ watch(
         <span v-else class="status-dot" aria-hidden="true" />{{ status.label }}
       </span>
     </div>
-    <dl class="source-metadata">
+    <hr class="source-divider source-divider--top" />
+    <dl v-if="connection.provider === 'VK_COMMUNITY'" class="source-metadata">
+      <div>
+        <dt>Входящие от клиентов</dt>
+        <dd>
+          {{ connection.vk?.incomingAt ? when(connection.vk.incomingAt) : 'Пока не получены' }}
+        </dd>
+      </div>
+      <div>
+        <dt>Ответы сообщества</dt>
+        <dd>
+          {{ connection.vk?.outgoingAt ? when(connection.vk.outgoingAt) : 'Пока не получены' }}
+        </dd>
+      </div>
+      <div>
+        <dt>Первый опрос Long Poll</dt>
+        <dd>
+          {{
+            connection.vk?.phase === 'READY'
+              ? 'Успешно'
+              : connection.vk?.phase === 'ACTION_REQUIRED'
+                ? 'Нужна настройка'
+                : disconnected
+                  ? 'Отключено'
+                  : 'Ожидаем ответ'
+          }}
+        </dd>
+      </div>
+    </dl>
+    <dl v-else class="source-metadata">
       <div>
         <dt>Последнее событие</dt>
         <dd>{{ when(snapshot.lastEventAt) }}</dd>
@@ -194,7 +271,7 @@ watch(
         <dd>{{ when(snapshot.lastErrorAt) }}</dd>
       </div>
     </dl>
-    <hr class="source-divider" />
+    <hr class="source-divider source-divider--after" />
     <div v-if="partial" class="source-result" role="status">
       <p class="source-inline source-inline--danger">
         <img :src="dangerBody" width="20" height="20" alt="" />Источник отключён в LidRadar
@@ -246,7 +323,11 @@ watch(
       <p class="font-medium">Новые сообщения не поступают</p>
       <p>Сохранённые диалоги и риски остаются доступны.</p>
     </div>
-    <div v-if="noEvents && !check.result.value" class="source-result" role="status">
+    <div
+      v-if="telegramSource && noEvents && !check.result.value"
+      class="source-result"
+      role="status"
+    >
       <p class="font-medium">Новых событий пока нет</p>
       <p>Отправьте сообщение в доступный боту чат и обновите экран.</p>
     </div>
@@ -275,6 +356,38 @@ watch(
     <p v-if="disconnect.outcome.value === 'retried'" class="text-sm text-secondary" role="status">
       Повтор выполнен. Удаление настройки у Telegram не подтверждено.
     </p>
+    <p
+      v-if="connection.provider === 'VK_COMMUNITY' && !disconnected"
+      class="source-result"
+      role="status"
+    >
+      {{
+        connection.vk?.phase === 'READY'
+          ? 'Long Poll подключён. Сообщения появятся после первого входящего или ответа сообщества.'
+          : connection.vk?.phase === 'ACTION_REQUIRED'
+            ? 'Проверьте сообщения, права ключа и настройки Long Poll в сообществе VK.'
+            : 'Подключение сохранено. Проверяем настройки и ждём первого ответа VK.'
+      }}
+    </p>
+    <IntegrationBanner
+      v-if="repair.error.value"
+      title="Не удалось подтвердить восстановление"
+      :description="repair.error.value"
+    />
+    <p
+      v-if="telegramSource || connection.provider !== 'VK_COMMUNITY'"
+      class="source-read source-read--before"
+      aria-live="polite"
+    >
+      <template v-if="!timeZone && (readAt || check.result.value)"
+        >Часовой пояс не загружен</template
+      >
+      <template v-else-if="check.result.value?.verification === 'REMOTE' && !disconnected"
+        >Проверка выполнена {{ when(check.result.value.health.checkedAt) }}</template
+      >
+      <template v-else-if="readAt">Состояние прочитано {{ readTime }}</template>
+      <template v-else>Состояние из списка подключений.</template>
+    </p>
     <div
       class="source-actions"
       :class="{
@@ -286,15 +399,19 @@ watch(
         v-if="!disconnected"
         variant="secondary"
         class="source-check"
-        :loading="check.isPending.value"
+        :loading="check.isPending.value || repair.busy.value"
         :disabled="disconnect.isPending.value"
-        @click="check.run()"
+        @click="connection.provider === 'VK_COMMUNITY' ? repair.run() : check.run()"
         >{{
           check.isPending.value
             ? 'Проверяем…'
             : telegramSource
               ? 'Проверить связь'
-              : 'Обновить статус'
+              : connection.provider !== 'VK_COMMUNITY'
+                ? 'Обновить статус'
+                : connection.vk?.phase === 'ACTION_REQUIRED'
+                  ? 'Восстановить связь'
+                  : 'Проверить связь'
         }}</UiButton
       >
       <UiButton
@@ -313,6 +430,14 @@ watch(
         >Инструкция</UiButton
       >
       <UiButton
+        v-if="connection.provider === 'VK_COMMUNITY' && !disconnected"
+        variant="ghost"
+        class="source-instruction"
+        :disabled="busy"
+        @click="keyOpen = true"
+        >Заменить ключ</UiButton
+      >
+      <UiButton
         v-if="!disconnected"
         variant="plain"
         class="source-disconnect"
@@ -321,16 +446,17 @@ watch(
         >Отключить</UiButton
       >
     </div>
-    <p class="source-read" aria-live="polite">
-      <template v-if="!timeZone && (readAt || check.result.value)"
-        >Часовой пояс не загружен</template
-      >
-      <template v-else-if="check.result.value?.verification === 'REMOTE' && !disconnected"
-        >Проверка выполнена {{ when(check.result.value.health.checkedAt) }}</template
-      >
-      <template v-else-if="readAt">Состояние прочитано {{ when(readAt) }}</template>
-      <template v-else>Состояние из списка подключений.</template>
-    </p>
+    <VKConnectionDialog
+      v-if="connection.provider === 'VK_COMMUNITY'"
+      v-model:open="keyOpen"
+      :tenant-id="tenantId"
+      :locations="[]"
+      :connection="connection"
+      :summary="connection.name"
+      tariff-name=""
+      :full="false"
+      @refresh="emit('changed')"
+    />
     <TelegramInstructionDialog
       v-if="instructionOpen"
       v-model:open="instructionOpen"
@@ -340,6 +466,7 @@ watch(
     />
     <UiSheetDialog
       v-model:open="confirmOpen"
+      vnext
       title="Отключить источник?"
       :description="connection.name || provider"
       entity-form
@@ -433,7 +560,7 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: 26px;
   padding: 0 10px;
   border-radius: 9999px;
   font-size: 12px;
@@ -592,6 +719,311 @@ watch(
   }
   .source-actions--partial .source-instruction {
     width: 148px;
+  }
+}
+</style>
+
+<style scoped>
+.integration-card {
+  border: 0;
+  border-radius: 24px;
+  box-shadow: 0 4px 16px rgb(60 88 125 / 5%);
+  gap: 16px;
+}
+.source-name {
+  font-size: 22px;
+  line-height: 28px;
+}
+.source-provider {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
+  margin-top: 3px;
+}
+.source-header {
+  position: relative;
+  align-items: center;
+  gap: 8px;
+}
+.source-status {
+  background: none !important;
+  padding: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.source-status--success {
+  color: var(--color-success);
+}
+.source-identity {
+  min-width: 0;
+}
+.source-identity > div {
+  min-width: 0;
+}
+.source-metadata {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.source-metadata > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.source-metadata dt {
+  font-size: 15px;
+  line-height: 22px;
+}
+.source-metadata dd {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  text-align: right;
+  margin: 0;
+}
+.source-divider--after {
+  display: none;
+}
+.source-actions {
+  display: flex;
+  gap: 16px;
+  margin-top: auto;
+}
+.source-actions :deep(button) {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  border-radius: 20px;
+  min-height: 44px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+.source-actions .source-disconnect:not(:disabled) {
+  color: var(--color-link);
+  padding-inline: 0;
+}
+.source-read {
+  font-size: 15px;
+  line-height: 22px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.source-read--after {
+  display: none;
+}
+.source-result {
+  font-size: 15px;
+  line-height: 22px;
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .integration-card {
+    padding: 20px;
+    gap: 14px;
+  }
+  .source-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .source-identity {
+    display: contents;
+  }
+  .source-identity > div {
+    display: contents;
+  }
+  .source-identity > span,
+  .source-identity > img {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .source-name {
+    grid-column: 1/-1;
+    grid-row: 1;
+    padding-left: 52px;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+  }
+  .source-provider {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .source-status {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .source-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .source-check {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .source-actions :deep(button:not(.source-check)) {
+    padding-inline: 0;
+    justify-content: flex-start;
+  }
+  .source-actions .source-disconnect {
+    justify-self: start;
+  }
+  .source-read {
+    min-height: 66px;
+  }
+}
+@media (max-width: 767px) {
+  .integration-card {
+    padding: 16px;
+    gap: 12px;
+  }
+  .source-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .source-identity {
+    display: contents;
+  }
+  .source-identity > div {
+    display: contents;
+  }
+  .source-identity > span,
+  .source-identity > img {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .source-name {
+    grid-column: 1/-1;
+    grid-row: 1;
+    padding-left: 52px;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+  }
+  .source-provider {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .source-status {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 0;
+  }
+  .source-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .source-check {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+  .source-actions :deep(button:not(.source-check)) {
+    padding-inline: 0;
+    justify-content: flex-start;
+  }
+  .source-actions .source-disconnect {
+    justify-self: start;
+  }
+  .source-read {
+    min-height: 44px;
+  }
+  .source-metadata {
+    gap: 9px;
+  }
+  .source-metadata dd {
+    margin: 0;
+  }
+}
+</style>
+
+<style scoped>
+.source-provider,
+.source-metadata dt,
+.source-read,
+.source-result {
+  color: #556176;
+}
+.source-actions :deep(.source-check) {
+  border-color: #748298;
+}
+.source-status {
+  font-size: 15px;
+}
+.source-read {
+  min-height: 44px;
+}
+.source-actions :deep(button) {
+  height: 44px;
+  min-height: 44px;
+}
+.source-metadata > div {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.source-metadata dd {
+  max-width: 100%;
+}
+.source-name {
+  color: var(--color-ink);
+}
+@media (max-width: 1023px) {
+  .vk-provider-prefix {
+    display: none;
+  }
+  .source-read {
+    min-height: 66px;
+    align-items: flex-start;
+  }
+  .source-actions :deep(button) {
+    height: 44px;
+  }
+  .source-actions :deep(button:not(.source-check)) {
+    height: 44px;
+  }
+  .source-metadata > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .source-actions {
+    gap: 2px 8px;
+  }
+  .source-header {
+    gap: 7px;
+  }
+  .source-metadata {
+    gap: 7px;
+  }
+}
+</style>
+
+<style scoped>
+@media (max-width: 767px) {
+  .source-read {
+    min-height: 44px;
+  }
+  .integration-card:has(.vk-provider-prefix) .source-metadata > div:nth-child(-n + 2) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 153.22px);
+    gap: 8px;
+  }
+}
+</style>
+
+<style scoped>
+@media (min-width: 1024px) {
+  .source-check {
+    width: 161px;
+  }
+  .source-actions .source-instruction {
+    width: 122px;
+    padding: 0;
+    justify-content: flex-start;
+  }
+  .integration-card:has(.vk-provider-prefix) .source-instruction {
+    width: 141px;
+  }
+  .source-actions .source-disconnect {
+    width: 106px;
+    padding: 0;
+    justify-content: flex-start;
   }
 }
 </style>

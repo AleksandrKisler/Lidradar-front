@@ -133,9 +133,8 @@ describe('страницы регистрации по приглашениям'
     expect(calls).toEqual(['POST /api/v1/auth/registration/invitation/check'])
     // После успеха — B3: данные аккаунта без поля кода, повторный ввод не нужен.
     expect(wrapper.find('input[name="invite-code"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain(
-      'Приглашение проверено. Заполните данные для создания аккаунта.',
-    )
+    expect(wrapper.text()).toContain('Приглашение проверено')
+    expect(wrapper.text()).toContain('Заполните данные для создания аккаунта.')
     expect(wrapper.text()).toContain('Использовать другое приглашение')
     wrapper.unmount()
   })
@@ -337,7 +336,7 @@ describe('страницы регистрации по приглашениям'
     await wrapper.get('form').trigger('submit')
     await settle()
     expect(useSessionStore().canCreateOrganization).toBe(false)
-    expect(router.currentRoute.value.name).toBe('onboarding-location')
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
     wrapper.unmount()
   })
 

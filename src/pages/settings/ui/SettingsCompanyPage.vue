@@ -16,9 +16,15 @@ import {
   UiSheetDialog,
   UiSkeleton,
   UiSpinner,
+  UiTooltip,
 } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
-import { timeZoneLabel, useOrganizationQuery } from '@/entities/organization'
+import {
+  timeZoneLabel,
+  useOrganizationQuery,
+  useOnboardingTariff,
+  tariffLabel,
+} from '@/entities/organization'
 import { WEEKDAYS, useLocationsQuery, type Location } from '@/entities/location'
 import { OrganizationForm } from '@/features/edit-organization'
 import { LocationFormDialog } from '@/features/manage-locations'
@@ -32,6 +38,18 @@ const session = useSessionStore()
 const tenantId = computed(() => session.tenantId ?? '')
 const organization = useOrganizationQuery(() => session.tenantId)
 const locations = useLocationsQuery(() => session.tenantId)
+const { current: tariff, catalog } = useOnboardingTariff(() => session.tenantId)
+const tariffPlan = computed(() =>
+  catalog.data.value?.items.find((item) => item.id === tariff.data.value?.assignment?.tariffId),
+)
+const quotaFull = computed(
+  () =>
+    tariff.data.value?.locationLimit != null &&
+    tariff.data.value.locationUsed >= tariff.data.value.locationLimit,
+)
+const quotaUnavailable = computed(
+  () => !tariff.data.value || tariff.isError.value || tariff.isFetching.value,
+)
 
 const selectedId = ref<string | null>(null)
 const hoursDirty = ref(false)
@@ -169,6 +187,7 @@ function returnDialogFocus(): HTMLElement | null {
 }
 const editing = ref<Location | null>(null)
 function openCreate(event?: Event): void {
+  if (quotaFull.value || quotaUnavailable.value) return
   dialogTrigger.value = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null
   dialogTrigger.value?.focus()
   editing.value = null
@@ -180,15 +199,58 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
   editing.value = location
   dialogOpen.value = true
 }
+
+const currentTariff = tariff.data
+const organizationData = organization.data
+const organizationPending = organization.isPending
+const organizationError = organization.error
+const locationList = locations.data
+const locationsPending = locations.isPending
+const locationsError = locations.isError
+const locationsErrorCause = locations.error
+const tariffError = tariff.isError
+const priceCaption = computed(
+  () =>
+    `Сейчас бесплатно${tariffPlan.value ? ` · будущая цена ${(tariffPlan.value.monthlyPriceMinor / 100).toLocaleString('ru-RU')} ₽/мес` : ''}`,
+)
 </script>
 
 <template>
   <div class="flex min-w-0 flex-col pb-2 md:max-lg:-mx-2">
     <SettingsPageHead
+      class="lg:-mt-1 lg:gap-[14px]"
       title="Компания и график"
       subtitle="Параметры компании, точки и рабочее время для проверки рисков."
       scrolling-tabs
-    />
+    >
+      <template v-if="currentTariff?.assignment" #aside>
+        <RouterLink
+          :to="{ name: 'settings-tariff', query: { from: 'locations' } }"
+          aria-label="Сравнить тарифы"
+          class="flex min-h-[82px] w-[510px] max-w-full mr-[5px] flex-col gap-1 rounded-[10px] border border-[#c5d2cd] bg-[#e7f1ec] px-[13px] py-[9px] text-[#205c4b] focus-visible:outline-2 focus-visible:outline-link"
+        >
+          <span class="text-xl leading-7 font-semibold"
+            >{{ tariffLabel(currentTariff.assignment.tariffId) }} · Тарифы ↗</span
+          >
+          <span class="text-base leading-[22px] font-semibold">{{ priceCaption }}</span>
+        </RouterLink>
+      </template>
+    </SettingsPageHead>
+    <section
+      v-if="currentTariff?.assignment"
+      class="mt-4 flex flex-wrap items-center justify-between lg:hidden gap-3 rounded-control border border-line bg-success-pale p-4"
+      aria-label="Тариф компании"
+    >
+      <div>
+        <p class="font-semibold">{{ tariffLabel(currentTariff.assignment.tariffId) }}</p>
+        <p class="mt-1 text-sm">{{ priceCaption }}</p>
+      </div>
+      <RouterLink
+        :to="{ name: 'settings-tariff', query: { from: 'locations' } }"
+        class="inline-flex min-h-11 items-center text-link underline"
+        >Сравнить тарифы</RouterLink
+      >
+    </section>
     <div class="my-5 flex min-h-[66px] items-center md:my-6 md:min-h-[46px]">
       <div v-if="refreshFailed" class="flex flex-col gap-3 md:flex-row md:items-center md:gap-4">
         <UiButton variant="secondary" class="md:shrink-0" @click="retryRefresh"
@@ -210,7 +272,7 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
             : 'Обновляем данные. Предыдущие значения остаются на экране.'
         }}
       </p>
-      <UiAlert v-else tone="warning" class="w-full"
+      <UiAlert v-else tone="warning" class="company-save-guidance w-full"
         >Изменения сохраняются отдельно в каждом блоке.<template #icon
           ><UiGlyph name="circle-alert" class="size-5" /></template
       ></UiAlert>
@@ -226,7 +288,7 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
       </div>
       <div class="mt-4">
         <div
-          v-if="organization.isPending.value"
+          v-if="organizationPending"
           role="status"
           aria-label="Загрузка компании"
           class="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
@@ -234,8 +296,8 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
           <UiSkeleton v-for="field in 3" :key="field" class="h-[74px]" />
         </div>
         <UiErrorState
-          v-else-if="!organization.data.value"
-          :error="organization.error.value"
+          v-else-if="!organizationData"
+          :error="organizationError"
           title="Не удалось загрузить компанию"
           @retry="organization.refetch()"
         />
@@ -243,7 +305,7 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
           v-else
           :key="tenantId"
           :tenant-id="tenantId"
-          :organization="organization.data.value"
+          :organization="organizationData"
           @status="companyStatus = $event"
         />
       </div>
@@ -258,26 +320,60 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
         class="min-w-0 p-4 md:p-6 lg:rounded-[18px] lg:bg-paper lg:ring-1 lg:ring-inset lg:ring-line"
       >
         <div class="flex min-h-7 items-center justify-between gap-3">
-          <h2 id="locations-title" class="text-xl leading-7 font-semibold text-ink">
+          <h2 id="locations-title" class="text-xl leading-7 font-semibold text-ink lg:flex-1">
             <span class="lg:hidden">Точки и график</span
             ><span class="hidden lg:inline">{{
-              locations.data.value && !allLocations.length ? 'Точек пока нет' : 'Точки'
+              locationList && !allLocations.length ? 'Точек пока нет' : 'Точки'
             }}</span>
           </h2>
+          <UiTooltip
+            v-if="currentTariff"
+            v-slot="{ describedBy }"
+            class="mr-8 max-lg:hidden"
+            text="Достигнут лимит точек. Чтобы добавить точку, выберите другой тариф."
+            :disabled="!quotaFull"
+          >
+            <button
+              type="button"
+              class="text-base font-semibold text-[#205c4b]"
+              aria-label="Лимит точек"
+              :aria-describedby="describedBy"
+              :disabled="!quotaFull"
+            >
+              {{ currentTariff.locationUsed }} из {{ currentTariff.locationLimit ?? '—' }}
+            </button>
+          </UiTooltip>
           <button
             v-if="allLocations.length"
             type="button"
             class="hidden size-7 items-center justify-center rounded-field text-brand hover:bg-brand/10 disabled:opacity-50 lg:flex"
             aria-label="Добавить точку"
-            :disabled="hoursBusy"
+            :disabled="hoursBusy || quotaFull || quotaUnavailable"
             data-settings-add
             @click="openCreate"
           >
             <UiGlyph name="plus" class="size-5" />
           </button>
         </div>
+        <p v-if="currentTariff" class="mt-3 text-sm text-secondary lg:hidden">
+          {{ currentTariff.locationUsed }} из {{ currentTariff.locationLimit ?? '—' }} точек
+        </p>
+        <UiAlert v-if="quotaFull" tone="info" title="Достигнут лимит точек" class="mt-3 lg:hidden"
+          >Чтобы добавить точку, выберите другой тариф.<RouterLink
+            :to="{ name: 'settings-tariff', query: { from: 'locations' } }"
+            class="mt-2 flex min-h-11 w-fit items-center text-link underline"
+            >Сравнить тарифы</RouterLink
+          ></UiAlert
+        >
+        <UiAlert
+          v-else-if="tariffError"
+          tone="warning"
+          title="Не удалось проверить лимит точек"
+          class="mt-3"
+          ><UiButton variant="secondary" @click="tariff.refetch()">Повторить</UiButton></UiAlert
+        >
         <div
-          v-if="locations.isPending.value"
+          v-if="locationsPending"
           role="status"
           aria-label="Загрузка точек"
           class="mt-4 flex flex-col gap-4"
@@ -285,9 +381,9 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
           <UiSkeleton v-for="card in 3" :key="card" class="h-[54px]" />
         </div>
         <UiErrorState
-          v-else-if="!locations.data.value"
+          v-else-if="!locationList"
           class="mt-4"
-          :error="locations.error.value"
+          :error="locationsErrorCause"
           title="Не удалось загрузить точки"
           @retry="locations.refetch()"
         />
@@ -372,17 +468,17 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
       >
         <h2 id="schedule-title" class="text-xl leading-7 font-semibold text-ink">
           {{
-            locations.data.value
+            locationList
               ? 'График появится после добавления точки'
-              : locations.isError.value
+              : locationsError
                 ? 'График недоступен'
                 : 'График работы'
           }}
         </h2>
-        <p v-if="locations.data.value" class="mt-3 text-sm leading-5 text-secondary">
+        <p v-if="locationList" class="mt-3 text-sm leading-5 text-secondary">
           Для каждой точки задаётся своя неделя и местное время.
         </p>
-        <p v-else-if="locations.isError.value" class="mt-3 text-sm text-secondary">
+        <p v-else-if="locationsError" class="mt-3 text-sm text-secondary">
           Сначала повторите загрузку точек. Сохранённые графики не изменены.
         </p>
         <div v-else role="status" aria-label="Загрузка графика" class="mt-4 flex flex-col gap-4">
@@ -393,6 +489,7 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
 
     <UiSheetDialog
       v-model:open="leaveOpen"
+      vnext
       title="Сохранить изменения графика?"
       description="У вас есть несохранённые изменения недельного расписания."
       description-in-body
@@ -417,7 +514,20 @@ function openEdit(location: Location, trigger?: HTMLElement): void {
       :return-focus="returnDialogFocus"
       :tenant-id="tenantId"
       :location="editing"
-      :default-timezone="organization.data.value?.defaultTimezone ?? 'Europe/Moscow'"
+      :default-timezone="organizationData?.defaultTimezone ?? 'Europe/Moscow'"
     />
   </div>
 </template>
+
+<style scoped>
+@media (min-width: 1024px) {
+  .company-save-guidance {
+    min-height: 44px;
+    border: 1px solid #ffd0a7;
+    border-radius: 10px;
+    padding: 11px 15px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+</style>

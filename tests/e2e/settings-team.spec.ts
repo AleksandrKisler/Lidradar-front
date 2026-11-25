@@ -75,7 +75,27 @@ test('R54 editing a saved role clears success and uses ACK baseline when the lis
     const dialog = page.getByRole('dialog')
     await dialog.locator('input[value=OWNER]').check()
     fixture.failures.set('members', { status: 500, code: 'INTERNAL_ERROR' })
+    // The ACK baseline is checked after failed list reconciliation has actually
+    // finished (the query performs its two ordinary retries). Interception
+    // latency is not part of the subsequent unchanged UI assertion timeout.
+    const failedReconciliation = () => {
+      let failedReads = 0
+      return page
+        .waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            new URL(response.url()).pathname === '/api/v1/organization/members' &&
+            response.status() === 500 &&
+            ++failedReads === 3,
+        )
+        .then(async (response) => {
+          expect(await response.finished()).toBeNull()
+          expect(failedReads).toBe(3)
+        })
+    }
+    const firstReconciliation = failedReconciliation()
     await dialog.getByRole('button', { name: 'Сохранить роль', exact: true }).click()
+    await firstReconciliation
     await expect(dialog.getByRole('status')).toContainText('Роль изменена')
     expect(fixture.writes()).toHaveLength(1)
     await dialog.locator('input[value=MANAGER]').check()
@@ -83,7 +103,9 @@ test('R54 editing a saved role clears success and uses ACK baseline when the lis
     const save = dialog.getByRole('button', { name: 'Сохранить роль', exact: true })
     await expect(save).toBeEnabled()
     expect(fixture.writes()).toHaveLength(1)
+    const secondReconciliation = failedReconciliation()
     await save.click()
+    await secondReconciliation
     await expect(dialog.getByRole('status')).toContainText('Роль изменена')
     expect(fixture.writes().map((call) => call.body)).toEqual([
       { role: 'OWNER' },

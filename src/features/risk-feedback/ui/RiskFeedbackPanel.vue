@@ -146,15 +146,15 @@ function editAgain(): void {
     <UiButton variant="ghost" size="sm" @click="editAgain">Оценить ещё раз</UiButton>
   </div>
 
-  <form v-else class="grid gap-4 md:grid-cols-2 md:gap-x-6" novalidate @submit.prevent="onSubmit">
-    <fieldset class="flex flex-col gap-3 max-md:mb-1">
+  <form v-else class="grid gap-4 lg:grid-cols-2 lg:gap-x-6" novalidate @submit.prevent="onSubmit">
+    <fieldset class="flex flex-col gap-3 max-lg:mb-1">
       <legend class="sr-only">Что было на самом деле</legend>
       <label
         v-for="value in RISK_VERDICTS"
         :key="value"
         :class="[
-          'flex cursor-pointer items-start gap-3 rounded-control border p-3',
-          values.verdict === value ? 'border-brand ring-1 ring-brand' : 'border-line',
+          'flex cursor-pointer items-start gap-3 rounded-2xl border bg-canvas p-3',
+          values.verdict === value ? 'border-brand ring-1 ring-brand' : 'border-transparent',
         ]"
       >
         <input
@@ -165,8 +165,8 @@ function editAgain(): void {
           class="size-5 shrink-0 accent-brand"
           :disabled="feedback.isPending.value"
         />
-        <span class="flex flex-col gap-1 text-sm leading-5">
-          <span class="font-medium text-ink">{{ verdictLabel(value) }}</span>
+        <span class="flex flex-col gap-1 text-[15px] leading-[22px]">
+          <span class="font-semibold text-ink">{{ verdictLabel(value) }}</span>
           <span class="text-muted">{{ verdictHints[value] }}</span>
         </span>
       </label>
@@ -205,7 +205,7 @@ function editAgain(): void {
           :id="id"
           v-model="note"
           name="feedbackNote"
-          class="h-[88px]"
+          class="h-[112px]"
           placeholder="Что поможет точнее определить ситуацию"
           :maxlength="FEEDBACK_NOTE_MAX_LENGTH"
           :described-by="describedBy"
@@ -218,7 +218,7 @@ function editAgain(): void {
       </p>
     </div>
 
-    <div class="flex flex-col gap-4 md:col-span-2">
+    <div class="flex flex-col gap-4 lg:col-span-2">
       <UiAlert v-if="closesRisk" tone="warning" title="Риск закроется">
         Активный риск получит статус «ложное срабатывание» и уйдёт из ленты Radar. История
         сохранится.
@@ -234,12 +234,12 @@ function editAgain(): void {
         {{ errorView.description }}
       </UiAlert>
 
-      <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <p class="text-sm leading-5 text-muted">Подтверждение риска не закрывает его.</p>
         <!-- Без перехода цвета: смена варианта в движении мешает проверкам контраста. -->
         <UiButton
           type="submit"
-          class="transition-none md:w-[436px] lg:w-[228px]"
+          class="transition-none lg:w-auto"
           :variant="values.verdict ? 'primary' : 'secondary'"
           :disabled="!values.verdict"
           :loading="feedback.isPending.value"
@@ -251,6 +251,7 @@ function editAgain(): void {
 
     <UiDialog
       v-model:open="confirmOpen"
+      vnext
       title="Закрыть риск как ложное срабатывание?"
       :description="
         losesOpportunity

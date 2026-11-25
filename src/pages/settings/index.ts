@@ -4,3 +4,5 @@ export { default as SettingsNotificationsPage } from './ui/SettingsNotifications
 export { default as SettingsTeamPage } from './ui/SettingsTeamPage.vue'
 export { default as SettingsPrivacyPage } from './ui/SettingsPrivacyPage.vue'
 export { default as SettingsAccountPage } from './ui/SettingsAccountPage.vue'
+
+export { default as SettingsTariffPage } from './ui/SettingsTariffPage.vue'

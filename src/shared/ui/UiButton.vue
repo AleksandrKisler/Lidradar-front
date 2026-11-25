@@ -46,7 +46,7 @@ const sizes = {
     :disabled="disabled || loading"
     :aria-busy="loading || undefined"
     :class="[
-      'inline-flex items-center justify-center gap-2 rounded-button whitespace-nowrap transition-colors disabled:cursor-not-allowed',
+      'ui-button inline-flex items-center justify-center gap-2 rounded-button whitespace-nowrap transition-colors disabled:cursor-not-allowed',
       disabled && !loading ? 'opacity-45' : '',
       variants[variant],
       sizes[size],

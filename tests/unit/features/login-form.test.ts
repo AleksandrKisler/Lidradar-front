@@ -81,7 +81,7 @@ describe('LoginForm', () => {
     const wrapper = mount(LoginForm)
     await fill(wrapper, 'owner@example.test', 'very-secure-password')
     await submit(wrapper)
-    expect(wrapper.get('[role="alert"]').text()).toContain('Нет связи с сервером')
+    expect(wrapper.get('[role="alert"]').text()).toContain('Нет соединения')
     wrapper.unmount()
   })
 
@@ -102,14 +102,15 @@ describe('LoginForm', () => {
     wrapper.unmount()
   })
 
-  it('кнопка показа пароля переключает тип поля и своё состояние', async () => {
+  it('V2 сохраняет пароль скрытым и показывает статический замок без кнопки раскрытия', () => {
     const wrapper = mount(LoginForm)
-    const toggle = wrapper.get('button[aria-pressed]')
-    expect(toggle.attributes('aria-label')).toBe('Показать пароль')
-    await toggle.trigger('click')
-    expect(wrapper.get('input[name="password"]').attributes('type')).toBe('text')
-    expect(toggle.attributes('aria-pressed')).toBe('true')
-    expect(toggle.attributes('aria-label')).toBe('Скрыть пароль')
+    expect(wrapper.get('input[name="password"]').attributes('type')).toBe('password')
+    expect(wrapper.find('button[aria-pressed]').exists()).toBe(false)
+    expect(
+      wrapper
+        .get('input[name="password"]')
+        .element.parentElement?.querySelector('span[aria-hidden="true"] img'),
+    ).not.toBeNull()
     wrapper.unmount()
   })
 })

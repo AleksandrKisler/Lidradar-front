@@ -134,6 +134,7 @@ onBeforeUnmount(() => {
       </UiTooltip>
     </template>
     <UiSheetDialog
+      vnext
       :open="dialog !== null"
       :title="dialog === 'revoke' ? 'Отозвать доступ?' : 'Изменить доступ'"
       size="sm"

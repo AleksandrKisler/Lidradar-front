@@ -138,8 +138,20 @@ export function useDisconnectChannel(
         }),
       ])
       if (current()) publish()
+      await queryClient
+        .invalidateQueries({ queryKey: ['tenant', tenant, 'tariff'], exact: true })
+        .catch(() => undefined)
     } catch (cause) {
       if (current()) error.value = cause
+      // Потерянный ответ не освобождает слот локально: перечитываем серверное состояние.
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: integrationKeys.list(tenant), exact: true }),
+        queryClient.invalidateQueries({
+          queryKey: integrationKeys.health(tenant, connection),
+          exact: true,
+        }),
+        queryClient.invalidateQueries({ queryKey: ['tenant', tenant, 'tariff'], exact: true }),
+      ])
     } finally {
       if (current()) isPending.value = false
     }

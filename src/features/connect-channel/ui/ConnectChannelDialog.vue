@@ -182,6 +182,8 @@ onBeforeUnmount(() => {
 <template>
   <UiSheetDialog
     v-model:open="open"
+    vnext
+    outlined-close
     title="Подключить Telegram"
     description="Подключите переписку Telegram через своего бота."
     size="lg"

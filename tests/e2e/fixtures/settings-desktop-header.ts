@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test'
 import type { components } from '../../../src/shared/api/generated/schema'
 import { TENANT_ID } from './api'
 import { deferred } from './settings-company'
+import { cssAssetUrls } from './css-asset-urls'
 import {
   NOTIFICATIONS_NOW,
   NOTIFICATIONS_USER,
@@ -117,17 +118,19 @@ export async function settingsHeaderFixture(page: Page, kind: HeaderKind) {
       : settingsNotificationsFixture(page)
 }
 export async function readySettingsHeader(page: Page) {
-  return page.evaluate(async () => {
+  await page.evaluate(async () => {
     await document.fonts.ready
     await Promise.all([...document.images].map((image) => image.decode()))
-    const urls = new Set(
-      [...document.querySelectorAll<HTMLElement>('*')].flatMap((element) => {
-        const style = getComputedStyle(element)
-        return [style.maskImage, style.backgroundImage].flatMap((value) =>
-          [...value.matchAll(/url\(["']?([^"')]+)["']?\)/g)].map((match) => match[1]!),
-        )
-      }),
-    )
+  })
+  const css = await page.evaluate(() => ({
+    baseURI: document.baseURI,
+    values: [...document.querySelectorAll<HTMLElement>('*')].flatMap((element) => {
+      const style = getComputedStyle(element)
+      return [style.maskImage, style.backgroundImage]
+    }),
+  }))
+  const urls = cssAssetUrls(css.values, css.baseURI)
+  return page.evaluate(async (urls) => {
     const assets = await Promise.all(
       [...urls].map(async (url) => {
         const image = new Image()
@@ -159,7 +162,7 @@ export async function readySettingsHeader(page: Page) {
       fonts: [...document.fonts].map((font) => ({ family: font.family, status: font.status })),
       images,
     }
-  })
+  }, urls)
 }
 export const headerAccount = (page: Page, desktop: boolean) =>
   page

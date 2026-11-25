@@ -14,7 +14,12 @@ import { readFragmentToken } from '@/shared/lib'
 import { UiCard } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { UiButton, UiSpinner } from '@/shared/ui'
-import { AuthCardHeader, LogoutButton, ResetPasswordForm } from '@/features/auth-session'
+import {
+  AuthCardHeader,
+  AuthLegalLinks,
+  LogoutButton,
+  ResetPasswordForm,
+} from '@/features/auth-session'
 import ResetLinkInvalid from './ResetLinkInvalid.vue'
 
 const props = defineProps<{
@@ -106,7 +111,10 @@ function onInvalid(): void {
   <UiCard
     ref="card"
     :padded="false"
-    :class="['flex flex-col gap-6 p-[23px] md:p-[31px]', rejected ? 'border-danger/25!' : '']"
+    :class="[
+      'auth-card flex flex-col gap-6 p-[23px] md:p-[31px]',
+      rejected ? 'border-danger/25!' : '',
+    ]"
   >
     <!-- Сброс подтверждён, сессия этой вкладки жива: результат виден, автоматического выхода нет. -->
     <template v-if="signedIn">
@@ -148,11 +156,16 @@ function onInvalid(): void {
         />
         <ResetPasswordForm :token="token" :loading="loading" @done="onDone" @invalid="onInvalid" />
       </template>
-      <p class="flex h-[46px] items-center justify-center text-center text-sm">
-        <RouterLink :to="{ name: 'login' }" class="text-link hover:underline"
+      <p
+        class="flex h-[46px] items-center justify-center text-center text-[15px] leading-[22px] md:h-[63px] md:border-t md:border-line md:pt-4"
+      >
+        <RouterLink
+          :to="{ name: 'login' }"
+          class="inline-flex min-h-[46px] items-center font-semibold text-link hover:underline"
           >Вернуться ко входу</RouterLink
         >
       </p>
     </template>
+    <AuthLegalLinks />
   </UiCard>
 </template>

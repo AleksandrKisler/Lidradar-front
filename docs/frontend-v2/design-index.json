@@ -164,6 +164,66 @@
       }
     ]
   },
+  "onboardingV2Selection": {
+    "pageNodeId": "2700:81161",
+    "localUiKit": {
+      "sectionId": "2777:9750",
+      "catalogId": "2886:23645",
+      "globalCandidates": {
+        "status": "approved",
+        "approvedAt": "2026-11-22",
+        "transferredAt": "2026-11-22",
+        "globalPageId": "2149:39510",
+        "globalSectionId": "2894:10713",
+        "globalOverviewId": "2894:10717",
+        "globalMasterIds": {
+          "workdayRow": "2845:16441",
+          "locationOption": "2755:12916",
+          "errorWithRetry": "2796:14203"
+        },
+        "reviewFrameId": "2886:23702",
+        "workdayRow": "2886:23705",
+        "locationOption": "2886:23745",
+        "errorWithRetry": "2886:23759"
+      }
+    },
+    "desktop": {
+      "status": "approved",
+      "approvedAt": "2026-11-21",
+      "width": 1440,
+      "mainSectionId": "2704:4289",
+      "stepNodeIds": ["2704:4290", "2704:4331", "2704:4372", "2704:4413", "2704:4454"],
+      "statesSectionId": "2754:5118",
+      "prototypesSectionId": "2824:15053"
+    },
+    "tablet": {
+      "status": "approved",
+      "approvedAt": "2026-11-21",
+      "width": 834,
+      "mainSectionId": "2839:15298",
+      "stepNodeIds": ["2839:15299", "2839:15321", "2839:15343", "2839:15384", "2839:15417"],
+      "states": {
+        "status": "approved",
+        "approvedAt": "2026-11-22",
+        "sectionId": "2859:16286",
+        "stepSectionIds": ["2859:16287", "2859:16288", "2859:16289", "2859:16290", "2859:16291"]
+      }
+    },
+    "phone": {
+      "status": "approved",
+      "approvedAt": "2026-11-21",
+      "width": 390,
+      "height": 844,
+      "mainSectionId": "2844:15768",
+      "stepNodeIds": ["2844:15769", "2844:15772", "2844:15775", "2844:15778", "2844:15781"],
+      "states": {
+        "status": "approved",
+        "approvedAt": "2026-11-22",
+        "sectionId": "2859:16292",
+        "stepSectionIds": ["2859:16293", "2859:16294", "2859:16295", "2859:16296", "2859:16297"]
+      }
+    }
+  },
   "onboarding": {
     "status": "approved",
     "ledger": "onboarding-hig-review-2026-10-25/ledger.json",
@@ -773,6 +833,227 @@
         "resumeLimit": "POST and PUT are not one transaction. Recover an existing empty schedule when the step is opened; server resume is not forced to each unfinished initialization.",
         "figmaStatus": "No Figma writes in this update. Original state keys, node IDs, figmaName and measured bounds are retained. States 03/04 have outdated unset copy and require this behavior clarification; they are not evidence of an empty normal schedule."
       }
+    }
+  },
+  "radarV2Selection": {
+    "pageNodeId": "2880:25603",
+    "status": "approved",
+    "approvedAt": "2026-11-22",
+    "approvedScope": "All 99 main and state screens on desktop, tablet and phone",
+    "uiKitPageId": "2149:39510",
+    "riskDetail": {
+      "status": "Approved",
+      "approvedAt": "2026-11-23",
+      "reviewDate": "2026-11-23",
+      "source": "199:11280",
+      "section": "2960:40511",
+      "desktop": "2961:6600",
+      "tablet": "2961:40573",
+      "phone": "2961:6644",
+      "presentation": "Полная высота для приёмки",
+      "prototypeSection": "2964:40798",
+      "states": {
+        "status": "Approved",
+        "approvedAt": "2026-11-23",
+        "desktopSection": "2967:41669",
+        "tabletSection": "2967:41674",
+        "phoneSection": "2967:41679",
+        "scenariosPerSize": 70,
+        "totalScreens": 210,
+        "navigation": "2967:41930",
+        "manifest": "artifacts/frontend-v2/radar-v2/2026-11-23-risk-detail/states/states.json"
+      },
+      "prototypes": {
+        "desktop": "2964:40802",
+        "tablet": "2964:41065",
+        "phone": "2964:41313"
+      },
+      "manifest": "artifacts/frontend-v2/radar-v2/2026-11-23-risk-detail/review.json"
+    },
+    "localUiKit": {
+      "sectionId": "2927:88486",
+      "catalogId": "2929:4244",
+      "feedSectionId": "2927:88488",
+      "summaryAndFiltersSectionId": "2927:88489",
+      "feedbackSectionId": "2927:88490",
+      "illustrationSectionId": "2913:10923",
+      "summarySetId": "2929:39265",
+      "filtersSetId": "2929:39309",
+      "feedStateSetId": "2929:39770",
+      "globalCandidates": {
+        "status": "approved",
+        "approvedAt": "2026-11-22",
+        "transferredAt": "2026-11-22",
+        "globalPageId": "2149:39510",
+        "globalSectionId": "2655:28113",
+        "globalIllustrationCatalogId": "2673:7667",
+        "reviewSectionId": "2927:88487",
+        "reviewFrameId": "2929:40128",
+        "globalMasterIds": {
+          "emptySearch": "2913:10926",
+          "sourceDisconnected": "2913:10927"
+        },
+        "localInstanceIds": {
+          "emptySearch": "2935:4244",
+          "sourceDisconnected": "2935:4264"
+        }
+      }
+    },
+    "statesLayoutReferencePageId": "2509:49959",
+    "navigationId": "2904:9742",
+    "desktop": {
+      "sectionId": "2904:4244",
+      "approvedScreens": 38,
+      "cards": "1849:9874",
+      "list": "1880:9439",
+      "statesSectionId": "2904:4245",
+      "stateScreens": 36,
+      "stateScenarios": 22,
+      "stateExamples": {
+        "initialLoadList": "2904:13738",
+        "feedLoadError": "2904:15180",
+        "emptyFeed": "2904:15648",
+        "emptyAfterFiltering": "2904:15708",
+        "locationPicker": "2904:15948",
+        "paginationErrorList": "2904:16588"
+      }
+    },
+    "tablet": {
+      "sectionId": "2904:4246",
+      "approvedScreens": 38,
+      "width": 834,
+      "cards": "2904:8390",
+      "list": "2904:8534",
+      "statesSectionId": "2919:19965",
+      "stateScreens": 36,
+      "stateScenarios": 22
+    },
+    "phone": {
+      "sectionId": "2904:4247",
+      "approvedScreens": 23,
+      "width": 390,
+      "cards": "2904:8908",
+      "viewSwitcher": false,
+      "statesSectionId": "2919:19966",
+      "stateScreens": 22,
+      "stateScenarios": 22
+    }
+  },
+  "settingsV2Selection": {
+    "status": "На согласовании",
+    "reviewDate": "2026-11-23",
+    "page": "3023:4244",
+    "globalUiKit": "2149:39510",
+    "desktopSection": "3023:4245",
+    "navigation": "3028:4244",
+    "desktop": {
+      "company": "3023:4246",
+      "services": "3023:4247",
+      "notifications": "3023:4248",
+      "team": "3023:4249",
+      "privacy": "3023:4250",
+      "account": "3023:4251"
+    },
+    "manifest": "artifacts/frontend-v2/settings-v2/2026-11-23/screens.json"
+  },
+  "integrationsV2Selection": {
+    "reviewDate": "2026-11-23",
+    "status": "Approved",
+    "approvedAt": "2026-11-23",
+    "approvedScope": "Четыре основных экрана десктопа",
+    "guideStatus": "На согласовании",
+    "page": "2970:6381",
+    "globalUiKit": "2149:39510",
+    "navigation": "2971:5170",
+    "desktopSection": "2970:6382",
+    "guideSection": "2971:34011",
+    "adaptiveMain": {
+      "status": "На согласовании",
+      "tablet": {
+        "section": "3009:14750",
+        "width": 834,
+        "overview": "3009:14751",
+        "telegramConnection": "3009:14752",
+        "vkConnection": "3009:14753",
+        "personalTelegramNotifications": "3009:14754"
+      },
+      "phone": {
+        "section": "3009:14755",
+        "width": 390,
+        "overview": "3009:14756",
+        "telegramConnection": "3009:14757",
+        "vkConnection": "3009:14758",
+        "personalTelegramNotifications": "3009:14759"
+      },
+      "manifest": "artifacts/frontend-v2/integrations-v2/2026-11-23/adaptives/screens.json"
+    },
+    "desktopStates": {
+      "status": "На согласовании",
+      "section": "2976:4823",
+      "navigation": "2977:6028",
+      "stateCount": 111,
+      "guideIllustrationViews": 16,
+      "totalFrames": 127,
+      "manifest": "artifacts/frontend-v2/integrations-v2/2026-11-23/states/states.json"
+    },
+    "desktop": {
+      "overview": "2971:4244",
+      "telegramConnection": "2971:15260",
+      "vkConnection": "2971:15262",
+      "personalTelegramNotifications": "2971:15263",
+      "telegramGuide": "2971:15261"
+    },
+    "manifest": "artifacts/frontend-v2/integrations-v2/2026-11-23/review.json"
+  },
+  "dialogsV2Selection": {
+    "reviewDate": "2026-11-22",
+    "approvedAt": "2026-11-23",
+    "status": "Approved",
+    "page": "2936:188966",
+    "desktopSection": "2936:188967",
+    "globalUiKit": "2149:39510",
+    "approvedScreens": { "desktop": 30, "tablet": 30, "phone": 38 },
+    "approvedMenuOverlays": { "tablet": "2950:116353", "phone": "2950:116391" },
+    "localUiKit": {
+      "section": "2954:17389",
+      "directory": "2955:11824",
+      "listAndFilters": "2954:17391",
+      "messagesAndHistory": "2954:17392",
+      "attachments": "2954:17393",
+      "conversationPanel": "2954:17394",
+      "manifest": "artifacts/frontend-v2/dialogs-v2/2026-11-23/ui-kit/library.json"
+    },
+    "globalUiKitCandidates": {
+      "status": "Approved",
+      "approvedAt": "2026-11-23",
+      "transferredAt": "2026-11-23",
+      "section": "2954:17390",
+      "showcase": "2955:11861",
+      "globalPage": "2149:39510",
+      "globalRow": "2958:10855",
+      "globalSet": "2954:17395",
+      "globalMasters": { "image": "2954:17396", "voice": "2954:17402", "document": "2954:17405" },
+      "localInstances": { "image": "2958:10864", "voice": "2958:10870", "document": "2958:10873" }
+    },
+    "adaptive": {
+      "reviewDate": "2026-11-23",
+      "status": "Approved",
+      "tablet": { "main": "2949:7319", "states": "2949:7320", "mainCount": 2, "stateCount": 28 },
+      "phone": { "main": "2949:7321", "states": "2949:7322", "mainCount": 2, "stateCount": 36 },
+      "manifest": "artifacts/frontend-v2/dialogs-v2/2026-11-23/adaptive/screens.json"
+    },
+    "desktopStates": {
+      "reviewDate": "2026-11-23",
+      "status": "Approved",
+      "section": "2942:4493",
+      "navigation": "2943:11320",
+      "count": 28,
+      "existingNoSelection": "2936:188968",
+      "manifest": "artifacts/frontend-v2/dialogs-v2/2026-11-23/states.json"
+    },
+    "desktop": {
+      "list": { "frame": "2936:188968", "source": "352:10469" },
+      "openThread": { "frame": "2936:189036", "source": "342:8909" }
     }
   },
   "radar": {
@@ -8983,5 +9264,35 @@
       "report": "docs/frontend-v2/evidence/settings-desktop-header-2026-11-01.md",
       "runtimeAcceptance": "NOT_IMPLIED_BY_FIGMA_CORRECTION"
     }
+  },
+  "vkIntegrationDraftSelection": {
+    "preparedAt": "2026-11-17",
+    "status": "DRAFT / pending concrete-version Founder approval",
+    "revision": "R5/S2 token-only automatic Callback; independent design-only PASS",
+    "fileKey": "jN8Hhzn6ObIAEi7FoY9kPu",
+    "pageNodeId": "2140:21348",
+    "overviewNodeId": "2147:14303",
+    "scopeApproval": "../../../Lidradar/docs/product/approvals/VK-AUTO-CONNECT-APPROVAL-2026-11-16.md",
+    "map": "../../artifacts/frontend-v2/vk-integration-design/2026-11-16-r5/designer-s2/DESIGN-MAP.json",
+    "contract": "../../../Lidradar/artifacts/vk-integration-discovery/auto-connect-contract-r3/CONTRACT-PROPOSAL.md",
+    "frames": 189,
+    "modalFrames": 165,
+    "viewports": [1440, 834, 390],
+    "review": "../../artifacts/frontend-v2/vk-integration-design/2026-11-16-r5/review/REPORT.md",
+    "snapshot": "../../artifacts/frontend-v2/vk-integration-design/2026-11-16-r5/frozen-visual-s2.json",
+    "runtimeStatus": "Not implemented; TEST/FUNCTIONAL/browser UI/stage N/A",
+    "ownerApproval": "Pending specific auto-r3/R5-S2 approval",
+    "onboardingForms": {
+      "desktop": "2141:4244",
+      "tablet": "2141:4361",
+      "mobile": "2141:4479"
+    },
+    "integrationsForms": {
+      "desktop": "2141:4598",
+      "tablet": "2141:4760",
+      "mobile": "2141:4893"
+    },
+    "archivePageNodeId": "2092:52976",
+    "ownerFeedback": "Scrim and Telegram onboarding geometry preserved; manual Callback fields removed"
   }
 }

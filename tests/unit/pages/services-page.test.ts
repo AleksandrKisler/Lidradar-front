@@ -116,11 +116,34 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
     expect(row.text()).toContain('Полировка кузова')
     expect(row.text()).toContain('Все точки')
     expect(row.text().replace(/\s/g, ' ')).toContain('31 000 ₽')
-    expect(wrapper.text()).toContain('Название — до 200 символов')
-    expect(wrapper.text()).toContain('Диапазон не подменяет точную сумму')
-    expect(wrapper.text()).toContain('Пустое поле — цена неизвестна.')
+    expect(wrapper.text()).toContain('Услуга')
+    expect(wrapper.text()).toContain('Точка')
+    expect(wrapper.text()).toContain('Цена')
+    expect(wrapper.text()).toContain(
+      'Для точной цены введите одну сумму в обоих полях. Если цена пока неизвестна, оставьте поля пустыми.',
+    )
     expect(wrapper.text()).toContain('Далее: Источник сообщений')
     expect(wrapper.get('input[name="priceFrom"]').attributes('placeholder')).toBe('Не указана')
+    wrapper.unmount()
+  })
+
+  it('мастер принимает 200 Unicode-символов имени и отклоняет 201 без второго POST', async () => {
+    const { wrapper } = await mountPage()
+    const input = () => wrapper.get('input[name="serviceName"]')
+    const accepted = '🧽'.repeat(200)
+    // Native maxlength counts UTF-16 units; the API and schema count code points.
+    expect(input().attributes('maxlength')).toBeUndefined()
+    await input().setValue(accepted)
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(posts).toHaveLength(1)
+    expect(posts[0]).toMatchObject({ name: accepted })
+    await input().setValue(accepted + '🧽')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(posts).toHaveLength(1)
+    expect(input().attributes('aria-invalid')).toBe('true')
+    expect(wrapper.text()).toContain('Не более 200 символов')
     wrapper.unmount()
   })
 
@@ -136,7 +159,9 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
     expect(note.text()).toBe('Цена «до» не может быть меньше цены «от».')
     // Постоянная живая область: текст меняется с подсказки на ошибку, и читалка её озвучивает.
     expect(note.attributes('aria-live')).toBe('polite')
-    expect(wrapper.text()).not.toContain('Пустое поле — цена неизвестна.')
+    expect(wrapper.text()).not.toContain(
+      'Для точной цены введите одну сумму в обоих полях. Если цена пока неизвестна, оставьте поля пустыми.',
+    )
     for (const name of ['priceFrom', 'priceTo']) {
       expect(wrapper.get(`input[name="${name}"]`).attributes('aria-invalid')).toBe('true')
       expect(wrapper.get(`input[name="${name}"]`).attributes('aria-describedby')).toBe(
@@ -207,19 +232,26 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
     wrapper.unmount()
   })
 
-  it('«Отмена» очищает введённое и остаётся на шаге; фокус на названии', async () => {
+  it('очистка полей V2 сохраняет другие значения, фокус и маршрут, не отправляет запрос', async () => {
     const { wrapper, router } = await mountPage()
     await wrapper.get('input[name="serviceName"]').setValue('Черновик')
     await wrapper.get('input[name="priceFrom"]').setValue('100')
-    await wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Отмена')!
-      .trigger('click')
+    await wrapper.get('input[name="priceTo"]').setValue('200')
+    await wrapper.get('button[aria-label="Очистить цену от"]').trigger('click')
+    await settle()
+    expect((wrapper.get('input[name="priceFrom"]').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.get('input[name="serviceName"]').element as HTMLInputElement).value).toBe(
+      'Черновик',
+    )
+    expect((wrapper.get('input[name="priceTo"]').element as HTMLInputElement).value).toBe('200')
+    expect(document.activeElement).toBe(wrapper.get('input[name="priceFrom"]').element)
+    await wrapper.get('button[aria-label="Очистить название услуги"]').trigger('click')
     await settle()
     expect((wrapper.get('input[name="serviceName"]').element as HTMLInputElement).value).toBe('')
-    expect((wrapper.get('input[name="priceFrom"]').element as HTMLInputElement).value).toBe('')
+    expect((wrapper.get('input[name="priceTo"]').element as HTMLInputElement).value).toBe('200')
     expect(router.currentRoute.value.name).toBe('onboarding-services')
     expect(document.activeElement).toBe(wrapper.get('input[name="serviceName"]').element)
+    expect(posts).toHaveLength(0)
     wrapper.unmount()
   })
 

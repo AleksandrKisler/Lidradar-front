@@ -112,7 +112,7 @@ describe('страница «Компания» (шаг 1)', () => {
       expect(writes[0]!.method).toBe('PATCH')
       expect(writes[0]!.headers.get('X-Tenant-ID')).toBe(company.id)
       expect(await writes[0]!.json()).toEqual({ name: 'Новая вывеска' })
-      expect(router.currentRoute.value.name).toBe('onboarding-location')
+      expect(router.currentRoute.value.name).toBe('onboarding-plan')
       expect(useSessionStore().tenantId).toBe(company.id)
       wrapper.unmount()
     },
@@ -125,7 +125,7 @@ describe('страница «Компания» (шаг 1)', () => {
     await wrapper.get('form').trigger('submit')
     await settle()
     expect(fetchMock.mock.calls.every(([request]) => request.method === 'GET')).toBe(true)
-    expect(router.currentRoute.value.name).toBe('onboarding-location')
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
     wrapper.unmount()
   })
 
@@ -183,7 +183,7 @@ describe('страница «Компания» (шаг 1)', () => {
       expect(writes.map((request) => request.method)).toEqual(['PATCH'])
       expect(writes[0]!.headers.get('X-Tenant-ID')).toBe(company.id)
       expect(await writes[0]!.json()).toEqual({ name: 'Новая вывеска' })
-      expect(router.currentRoute.value.name).toBe('onboarding-location')
+      expect(router.currentRoute.value.name).toBe('onboarding-plan')
     } finally {
       wrapper.unmount()
     }
@@ -212,7 +212,7 @@ describe('страница «Компания» (шаг 1)', () => {
     await settle()
     expect(fetchMock.mock.calls.filter(([request]) => request.method === 'PATCH')).toHaveLength(2)
     expect(fetchMock.mock.calls.some(([request]) => request.method === 'POST')).toBe(false)
-    expect(router.currentRoute.value.name).toBe('onboarding-location')
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
     wrapper.unmount()
   })
 
@@ -234,7 +234,7 @@ describe('страница «Компания» (шаг 1)', () => {
     await existingOwner(true)
     const { wrapper } = await mountPage({}, '/onboarding/company?new=1')
     expect(wrapper.get('input[name="organization"]').element).toHaveProperty('value', '')
-    expect(wrapper.get('button[type="submit"]').text()).toBe('Создать компанию')
+    expect(wrapper.get('button[type="submit"]').text()).toBe('Создать компанию и выбрать тариф')
     expect(fetchMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -250,13 +250,34 @@ describe('страница «Компания» (шаг 1)', () => {
     wrapper.unmount()
   })
 
+  it('показывает контекстные справки у часового пояса и валюты без изменения данных формы', async () => {
+    const { wrapper } = await mountPage()
+    await vi.dynamicImportSettled()
+    await settle()
+    const before = (wrapper.get('input[name="organization"]').element as HTMLInputElement).value
+    const timeHelp = wrapper.get('button[aria-label="О поле «Часовой пояс»"]')
+    ;(timeHelp.element as HTMLButtonElement).focus()
+    await flushPromises()
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain(
+      'Время в отчётах и событиях.',
+    )
+    expect((wrapper.get('input[name="organization"]').element as HTMLInputElement).value).toBe(
+      before,
+    )
+    expect(wrapper.get('button[aria-label="О поле «Основная валюта»"]').attributes('type')).toBe(
+      'button',
+    )
+    expect(fetchMock.mock.calls.filter(([request]) => request.method !== 'GET')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it('показывает три строки формы, подсказки и кнопку «Создать компанию»', async () => {
     const { wrapper } = await mountPage()
     expect(wrapper.get('h1').text()).toBe('Расскажите о компании')
     expect(wrapper.text()).toContain('Время в отчётах и событиях.')
     expect(wrapper.text()).toContain('Для расчёта потенциала сделок и выручки.')
-    expect(wrapper.text()).toContain('Далее: Точка и график')
-    expect(wrapper.get('button[type="submit"]').text()).toBe('Создать компанию')
+    expect(wrapper.text()).toContain('Далее: Тариф')
+    expect(wrapper.get('button[type="submit"]').text()).toBe('Создать компанию и выбрать тариф')
     expect(wrapper.text()).toContain('Вы управляете действиями.')
     wrapper.unmount()
   })
@@ -302,7 +323,7 @@ describe('страница «Компания» (шаг 1)', () => {
     const button = wrapper.get('button[type="submit"]')
     expect(button.attributes('aria-busy')).toBe('true')
     expect(button.get('span[aria-hidden="true"]').text()).toBe('Создаём компанию…')
-    expect(button.get('.sr-only').text()).toBe('Создать компанию')
+    expect(button.get('.sr-only').text()).toBe('Создать компанию и выбрать тариф')
     expect(wrapper.get('input[name="organization"]').attributes('disabled')).toBeDefined()
     for (const select of wrapper.findAll('select')) {
       expect(select.attributes('disabled')).toBeDefined()
@@ -343,7 +364,7 @@ describe('страница «Компания» (шаг 1)', () => {
       defaultCurrency: 'RUB',
     })
     expect(useSessionStore().tenantId).toBe('t-1')
-    expect(router.currentRoute.value.name).toBe('onboarding-location')
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
     wrapper.unmount()
   })
 
@@ -372,7 +393,7 @@ describe('страница «Компания» (шаг 1)', () => {
     await wrapper.get('form').trigger('submit')
     await settle()
     expect(wrapper.get('[role="alert"]').text()).toContain('t-9')
-    expect(router.currentRoute.value.name).not.toBe('onboarding-location')
+    expect(router.currentRoute.value.name).not.toBe('onboarding-plan')
     vi.mocked(fetchMe).mockResolvedValueOnce({
       user,
       memberships: [{ tenantId: 't-1', organizationName: 'Detail Lab', role: 'OWNER' }],
@@ -388,7 +409,7 @@ describe('страница «Компания» (шаг 1)', () => {
       defaultTimezone: 'Europe/Moscow',
       defaultCurrency: 'RUB',
     })
-    expect(router.currentRoute.value.name).toBe('onboarding-location')
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
     wrapper.unmount()
   })
 
@@ -427,7 +448,7 @@ describe('страница «Компания» (шаг 1)', () => {
     expect(writes.map((request) => request.method)).toEqual(['POST', 'PATCH'])
     expect(writes[1]!.headers.get('X-Tenant-ID')).toBe(company.id)
     expect(await writes[1]!.json()).toEqual({ name: 'Исправленное имя' })
-    expect(router.currentRoute.value.name).toBe('onboarding-location')
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
     wrapper.unmount()
   })
 
@@ -455,7 +476,7 @@ describe('страница «Компания» (шаг 1)', () => {
     expect(wrapper.find('input').exists()).toBe(false)
     expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('Загрузка')
     expect(wrapper.find('button').exists()).toBe(false)
-    expect(wrapper.text()).toContain('Создать компанию')
+    expect(wrapper.text()).toContain('Создать компанию и выбрать тариф')
     wrapper.unmount()
   })
 })

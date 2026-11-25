@@ -38,7 +38,7 @@ async function requestNewLink(): Promise<void> {
     />
     <!-- Каркас кнопки: недоступна и скринридеру не объявляется (статус — «Загрузка» ниже). -->
     <div
-      class="flex h-[46px] items-center justify-center rounded-button bg-line text-field leading-5 font-medium text-muted"
+      class="flex h-[46px] items-center justify-center rounded-button bg-panel text-field leading-[22px] font-semibold text-ink"
       aria-hidden="true"
     >
       Запросить новую ссылку

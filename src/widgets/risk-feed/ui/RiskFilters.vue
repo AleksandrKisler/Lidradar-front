@@ -4,6 +4,7 @@
  * значения передаются обоим запросам, чтобы числа и список совпадали.
  */
 import { computed, ref } from 'vue'
+import { useMediaQuery } from '@/shared/lib'
 import { UiButton, UiDialog, UiField, UiSelect, type UiSelectOption } from '@/shared/ui'
 import type { Location } from '@/entities/location'
 import RiskStatusTabs from './RiskStatusTabs.vue'
@@ -30,6 +31,7 @@ const props = withDefaults(
   { variant: 'bar', status: null },
 )
 const panelOpen = ref(false)
+const mobile = useMediaQuery('(max-width: 767px)')
 const emit = defineEmits<{
   'update:modelValue': [filters: RiskFilters]
   'update:status': [status: RiskFeedStatus | null]
@@ -63,7 +65,7 @@ function update(patch: Partial<RiskFilters>): void {
 <template>
   <div
     v-if="variant === 'bar'"
-    class="hidden min-h-[72px] flex-wrap items-center gap-3 rounded-xl border border-hairline bg-paper p-4 lg:flex lg:justify-between"
+    class="risk-filters-bar flex min-h-[56px] flex-wrap items-center gap-3 rounded-[28px] bg-paper/70 p-3 lg:justify-between"
     role="group"
     aria-label="Фильтры"
   >
@@ -71,11 +73,11 @@ function update(patch: Partial<RiskFilters>): void {
       :model-value="status"
       @update:model-value="(value) => emit('update:status', value)"
     />
-    <div class="ml-auto flex flex-wrap items-center gap-3">
+    <div class="risk-filter-selects flex min-w-0 flex-1 flex-wrap items-center gap-2">
       <UiSelect
         v-if="locations.length > 1"
         size="filter"
-        class="w-[156px]"
+        class="risk-location-filter min-w-[100px] flex-1 lg:w-[156px]"
         aria-label="Точка"
         :model-value="modelValue.locationId ?? ''"
         :options="locationOptions"
@@ -84,18 +86,18 @@ function update(patch: Partial<RiskFilters>): void {
       />
       <UiSelect
         size="filter"
-        class="w-[156px]"
+        class="risk-severity-filter min-w-[100px] flex-1 lg:w-[156px]"
         aria-label="Важность"
         :model-value="modelValue.severity ?? ''"
         :options="severityOptions"
-        placeholder="Любая важность"
+        :placeholder="mobile ? 'Важность' : 'Любая важность'"
         @update:model-value="
           (value) => update({ severity: (value || undefined) as RiskSeverity | undefined })
         "
       />
       <UiSelect
         size="filter"
-        class="w-[156px]"
+        class="min-w-[100px] flex-1 lg:w-[156px]"
         aria-label="Тип риска"
         :model-value="modelValue.riskType ?? ''"
         :options="typeOptions"
@@ -119,7 +121,7 @@ function update(patch: Partial<RiskFilters>): void {
     >
       Фильтры
     </button>
-    <UiDialog v-model:open="panelOpen" title="Фильтры" size="md">
+    <UiDialog v-model:open="panelOpen" vnext title="Фильтры" size="md">
       <div class="flex flex-col gap-4">
         <UiField v-if="locations.length > 1" v-slot="{ id }" label="Точка">
           <UiSelect
@@ -160,3 +162,54 @@ function update(patch: Partial<RiskFilters>): void {
     </UiDialog>
   </div>
 </template>
+
+<style scoped>
+@media (min-width: 768px) and (max-width: 1023px) {
+  .risk-filters-bar {
+    padding: 0;
+    background: transparent;
+  }
+  .risk-filter-selects {
+    gap: 12px;
+  }
+  .risk-filter-selects :deep(select.ui-select-chevron) {
+    padding-right: 40px;
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .risk-location-filter {
+    flex: 0 0 140px;
+  }
+  .risk-severity-filter {
+    flex: 0 0 190px;
+  }
+}
+@media (max-width: 767px) {
+  .risk-filters-bar {
+    padding: 0;
+    gap: 8px;
+    background: transparent;
+  }
+  .risk-filter-selects :deep(select.ui-select-chevron) {
+    padding-left: 8px;
+    padding-right: 26px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--color-ink);
+    background-position: right 10px center;
+  }
+}
+@media (max-width: 1023px) {
+  .risk-filter-selects :deep(select) {
+    height: 44px;
+  }
+}
+@media (min-width: 1024px) {
+  .risk-filters-bar {
+    padding: 0;
+    min-height: 0;
+    background: transparent;
+  }
+}
+</style>

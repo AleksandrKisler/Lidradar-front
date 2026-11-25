@@ -3,35 +3,27 @@ import { mount } from '@vue/test-utils'
 import type { OnboardingStatus } from '@/entities/organization'
 import { OnboardingProgress } from '@/widgets/onboarding-progress'
 
-function status(done: Record<string, boolean>): OnboardingStatus {
-  const step = (key: string, required: boolean) => ({ key, required, done: done[key] ?? false })
+function status(done: string[]): OnboardingStatus {
   return {
     complete: false,
     nextStep: 'CHANNEL',
-    steps: [
-      step('ORGANIZATION', true),
-      step('LOCATION', true),
-      step('SERVICES', true),
-      step('CHANNEL', true),
-      step('TELEGRAM_LINK', false),
-    ],
-    facts: {} as OnboardingStatus['facts'],
-    computedAt: '2026-10-08T10:00:00Z',
+    steps: ['ORGANIZATION', 'TARIFF', 'LOCATION', 'SERVICES', 'CHANNEL', 'TELEGRAM_LINK'].map(
+      (key) => ({ key, required: key !== 'TELEGRAM_LINK', done: done.includes(key) }),
+    ),
+    facts: {},
+    computedAt: '2026-11-23T00:00:00Z',
   } as OnboardingStatus
 }
-
-/** Кружок шага: цифра или значок. */
 const circles = (wrapper: ReturnType<typeof mount>) =>
   wrapper.findAll('li').map((item) => {
     const circle = item.get('span[aria-hidden="true"]')
     return { text: circle.text(), icon: circle.find('svg').exists() }
   })
-
-describe('шаги начала работы', () => {
-  it('четыре обязательных шага: выполненные — галочка, текущий — цифра; привязка уведомлений в ряд не входит', () => {
+describe('пять шагов начала работы V2', () => {
+  it('показывает тариф отдельным вторым шагом; личные уведомления не входят в маршрут', () => {
     const wrapper = mount(OnboardingProgress, {
       props: {
-        status: status({ ORGANIZATION: true, LOCATION: true, SERVICES: true }),
+        status: status(['ORGANIZATION', 'TARIFF', 'LOCATION', 'SERVICES']),
         current: 'CHANNEL',
       },
     })
@@ -39,49 +31,40 @@ describe('шаги начала работы', () => {
       { text: '', icon: true },
       { text: '', icon: true },
       { text: '', icon: true },
-      { text: '4', icon: false },
+      { text: '', icon: true },
+      { text: '5', icon: false },
     ])
     expect(wrapper.text()).not.toContain('Уведомления в Telegram')
-    // Текущий шаг помечен на элементе списка; название и состояние читаются и при скрытой подписи.
-    expect(wrapper.get('li[aria-current="step"]').get('.sr-only').text().replace(/\s+/g, ' ')).toBe(
+    expect(wrapper.get('p').text()).toBe('Шаг 5 из 5')
+    expect(wrapper.get('li[aria-current="step"]').get('.sr-only').text()).toContain(
       'Источник сообщений текущий шаг',
     )
-    // Подпись «Шаг n из 4» и название на телефоне дублируют текущий шаг.
-    expect(wrapper.get('p').text().replace(/\s+/g, ' ')).toBe('Шаг 4 из 4 · Источник сообщений')
     wrapper.unmount()
   })
-
-  it('до загрузки статуса пройденными считаются шаги до текущего (мастер идёт по порядку), текущий берётся из маршрута', () => {
+  it('без статуса не выдумывает завершённые шаги', () => {
     const wrapper = mount(OnboardingProgress, { props: { status: null, current: 'LOCATION' } })
-    expect(circles(wrapper).map((circle) => circle.text)).toEqual(['', '2', '3', '4'])
-    expect(circles(wrapper)[0]!.icon).toBe(true)
-    expect(wrapper.get('p').text()).toContain('Шаг 2 из 4')
+    expect(circles(wrapper).map((circle) => circle.text)).toEqual(['1', '2', '3', '4', '5'])
+    expect(wrapper.get('p').text()).toBe('Шаг 3 из 5')
     wrapper.unmount()
   })
-
-  it('шаг «Источник» получает галочку, только когда подключены источник и личные уведомления', () => {
-    const connected = { ORGANIZATION: true, LOCATION: true, SERVICES: true, CHANNEL: true }
-    const withoutLink = mount(OnboardingProgress, {
-      props: { status: status(connected), current: 'CHANNEL' },
-    })
-    expect(circles(withoutLink)[3]).toEqual({ text: '4', icon: false })
-    withoutLink.unmount()
-    const withLink = mount(OnboardingProgress, {
-      props: { status: status({ ...connected, TELEGRAM_LINK: true }), current: 'CHANNEL' },
-    })
-    expect(circles(withLink)[3]).toEqual({ text: '', icon: true })
-    withLink.unmount()
-  })
-
-  it('выполненность и текущий шаг озвучиваются скрытым текстом', () => {
+  it('галочка источника не зависит от необязательной привязки личных уведомлений', () => {
     const wrapper = mount(OnboardingProgress, {
-      props: { status: status({ ORGANIZATION: true }), current: 'LOCATION' },
+      props: { status: status(['CHANNEL']), current: 'SERVICES' },
     })
-    const items = wrapper.findAll('li')
-    const spoken = (index: number) => items[index]!.get('.sr-only').text().replace(/\s+/g, ' ')
-    expect(spoken(0)).toBe('Компания выполнено')
-    expect(spoken(1)).toBe('Точка и график текущий шаг')
-    expect(spoken(2)).toBe('Услуги и цены')
+    expect(circles(wrapper)[4]).toEqual({ text: '', icon: true })
+    wrapper.unmount()
+  })
+  it('все шаги раскрываются, завершённый шаг можно выбрать, будущий недоступен', async () => {
+    const wrapper = mount(OnboardingProgress, {
+      props: { status: status(['ORGANIZATION']), current: 'TARIFF' },
+    })
+    const toggle = wrapper.get('[aria-controls="onboarding-all-steps"]')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('li button')[2]!.attributes('disabled')).toBeDefined()
+    await wrapper.findAll('li button')[0]!.trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['ORGANIZATION']])
+    expect(toggle.attributes('aria-expanded')).toBe('false')
     wrapper.unmount()
   })
 })

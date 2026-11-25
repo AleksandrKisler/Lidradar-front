@@ -97,8 +97,11 @@ type Feedback =
 
 const feedback = computed<Feedback | null>(() => {
   if (props.status === 'rejected') {
-    const described = describeError(props.error)
-    return { kind: 'rejected', title: described.title, text: described.description }
+    return {
+      kind: 'rejected',
+      title: 'Не удалось создать аккаунт',
+      text: 'Проверьте данные или попробуйте позже.',
+    }
   }
   if (props.status === 'failed') {
     const described = describeError(props.error)
@@ -152,30 +155,30 @@ onMounted(() => {
 })
 
 /** Отключённое поле закрытой формы (UI Kit `State=Disabled`, 665:3946). */
-const closedField = 'disabled:bg-canvas! disabled:opacity-50! placeholder:text-secondary'
+const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-ink'
 </script>
 
 <template>
   <form v-if="loading" class="flex flex-col gap-4" role="status" aria-label="Загрузка">
     <div class="flex flex-col gap-2">
       <p class="text-base leading-5 font-medium text-ink">Имя</p>
-      <div class="h-input rounded bg-line motion-safe:animate-pulse" />
+      <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
     </div>
     <div class="flex flex-col gap-2">
       <p class="text-base leading-5 font-medium text-ink">Электронная почта</p>
-      <div class="h-input rounded bg-line motion-safe:animate-pulse" />
+      <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
     </div>
     <div class="flex flex-col gap-2">
       <p class="text-base leading-5 font-medium text-ink">Пароль</p>
-      <div class="h-input rounded bg-line motion-safe:animate-pulse" />
-      <p class="text-xs text-secondary">Не меньше {{ PASSWORD_MIN_LENGTH }} символов.</p>
+      <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
+      <p class="text-note text-secondary">Не меньше {{ PASSWORD_MIN_LENGTH }} символов.</p>
     </div>
     <div
-      class="flex h-input items-center justify-center rounded-button bg-line text-field leading-5 font-medium text-muted"
+      class="flex h-input items-center justify-center rounded-button bg-panel text-field leading-[22px] font-semibold text-ink"
     >
       Создать аккаунт
     </div>
-    <p class="text-xs leading-[18px] text-secondary">
+    <p class="text-note leading-[22px] text-secondary">
       Создавая аккаунт, вы принимаете
       <a
         href="/legal/terms.html"
@@ -276,10 +279,11 @@ const closedField = 'disabled:bg-canvas! disabled:opacity-50! placeholder:text-s
         :description="`Не меньше ${PASSWORD_MIN_LENGTH} символов.`"
         :error="errors.password"
       >
-        <div :class="closed ? '[&_button]:opacity-50' : ''">
+        <div :class="closed ? '[&_button]:opacity-100' : ''">
           <UiPasswordInput
             :id="id"
             v-model="password"
+            indicator-only
             name="new-password"
             autocomplete="new-password"
             placeholder="Придумайте пароль"
@@ -300,7 +304,7 @@ const closedField = 'disabled:bg-canvas! disabled:opacity-50! placeholder:text-s
         block
         :loading="busy"
         :disabled="closed || locked || waiting"
-        :class="closed ? 'disabled:bg-line disabled:text-muted disabled:opacity-100' : ''"
+        :class="closed ? 'disabled:bg-panel disabled:text-ink disabled:opacity-100' : ''"
       >
         <!-- Figma «Отправка»: «Создаём аккаунт…», доступное имя остаётся «Создать аккаунт». -->
         <template v-if="busy">
@@ -309,7 +313,7 @@ const closedField = 'disabled:bg-canvas! disabled:opacity-50! placeholder:text-s
         </template>
         <template v-else>{{ submitLabel }}</template>
       </UiButton>
-      <p class="text-xs leading-[18px] text-secondary" data-testid="register-legal">
+      <p class="text-note leading-[22px] text-secondary" data-testid="register-legal">
         Создавая аккаунт, вы принимаете
         <a
           href="/legal/terms.html"

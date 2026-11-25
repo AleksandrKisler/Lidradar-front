@@ -67,6 +67,7 @@ describe('начало работы', () => {
   it('порядок, подписи и выполненность шагов из серверного статуса', () => {
     expect(ONBOARDING_STEP_ORDER).toEqual([
       'ORGANIZATION',
+      'TARIFF',
       'LOCATION',
       'SERVICES',
       'CHANNEL',

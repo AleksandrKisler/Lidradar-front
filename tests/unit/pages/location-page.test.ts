@@ -120,6 +120,17 @@ describe('страница «Точки и графики» (шаг 2)', () => {
           const response = await item!.handler(request, body)
           if (response) return response
         }
+        if (key === 'GET /api/v1/organization/tariff')
+          return json({
+            required: true,
+            assignment: { tariffId: 'GROWTH', termsVersion: 'test', revision: 1 },
+            locationUsed: server.length,
+            locationLimit: 2,
+            sourceUsed: 0,
+            sourceLimit: 4,
+            seatUsed: 1,
+            seatLimit: 5,
+          })
         if (key === 'GET /api/v1/locations')
           return listDown ? failure(500, 'INTERNAL') : json({ items: server })
         if (key === 'POST /api/v1/locations') {
@@ -240,16 +251,19 @@ describe('страница «Точки и графики» (шаг 2)', () => {
   it('AC-01/22: единый экран — заголовки, точки слева с карандашом, график выбранной справа', async () => {
     const { wrapper } = await mountPage()
     const title = wrapper.get('h1')
-    expect(title.get('.max-md\\:hidden').text()).toBe('Точки и графики работы')
-    expect(title.get('.md\\:hidden').text()).toBe('Точки и графики')
+    expect(title.get('.max-md\\:hidden').text()).toBe('Точка и график')
+    expect(title.get('.md\\:hidden').text()).toBe('Точка и график')
+    expect(wrapper.get('[data-testid="location-card"][aria-pressed="true"]').text()).toContain(
+      'Студия на Тверской',
+    )
     expect(wrapper.get('#hours-title').text()).toBe('График · Студия на Тверской')
-    expect(wrapper.text()).toContain('Москва · UTC+3')
+    expect(wrapper.text()).toContain('Москва (UTC+3)')
     expect(card(wrapper, 'Студия на Тверской').text()).toContain('График заполнен')
     expect(wrapper.find('[aria-label="Изменить точку «Студия на Тверской»"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="add-location"]').attributes('aria-label')).toBe(
       'Добавить точку',
     )
-    expect(hint(wrapper)).toBe('Далее: Услуги и цены')
+    expect(hint(wrapper)).toBe('Далее: Услуги')
     expect(continueButton(wrapper).attributes('disabled')).toBeUndefined()
     expect(wrapper.findAll('li input[type="checkbox"]')).toHaveLength(7)
     wrapper.unmount()
@@ -319,7 +333,9 @@ describe('страница «Точки и графики» (шаг 2)', () => {
       { weekday: 7, closed: true },
     ])
     expect(cards(wrapper)).toHaveLength(1)
-    expect(wrapper.get('#hours-title').text()).toBe('График · Студия на Арбате')
+    expect(wrapper.get('[data-testid="location-card"][aria-pressed="true"]').text()).toContain(
+      'Студия на Арбате',
+    )
     expect(card(wrapper, 'Студия на Арбате').text()).toContain('График заполнен')
     expect(continueButton(wrapper).attributes('disabled')).toBeUndefined()
 
@@ -633,13 +649,17 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     await setDay(wrapper, 1, '20:00', '09:00')
     // Телефон: статус выбранной точки под селектором и связан с ним (Figma phone-08).
     expect(wrapper.get('#location-select-status').text()).toBe('График заполнен неверно')
-    expect(wrapper.get('select[name="location"]').attributes('aria-describedby')).toBe(
-      'location-select-status',
-    )
+    expect(
+      wrapper
+        .get('[data-testid="location-card"][aria-pressed="true"]')
+        .attributes('aria-describedby'),
+    ).toBe(`location-status-${server[0]!.id}`)
 
     await card(wrapper, 'Арбате').trigger('click')
     await settle()
-    expect(wrapper.get('#hours-title').text()).toBe('График · Студия на Арбате')
+    expect(wrapper.get('[data-testid="location-card"][aria-pressed="true"]').text()).toContain(
+      'Студия на Арбате',
+    )
     expect((wrapper.get('input[name="opens-1"]').element as HTMLInputElement).value).toBe('09:00')
     expect(wrapper.find('#location-select-status').exists()).toBe(false)
     expect(card(wrapper, 'Тверской').text()).toContain('График заполнен неверно')
@@ -696,7 +716,7 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     expect(puts.map((item) => item.id)).toEqual(['a'])
     expect(calls.filter((call) => call.startsWith('PUT ')).length).toBe(2)
     expect(router.currentRoute.value.name).toBe('onboarding-location')
-    expect(wrapper.get('#hours-title').text()).toBe('График · B')
+    expect(wrapper.get('[data-testid="location-card"][aria-pressed="true"]').text()).toContain('B')
     expect(wrapper.text()).toContain('Не удалось сохранить графики')
     expect((wrapper.get('input[name="opens-2"]').element as HTMLInputElement).value).toBe('08:00')
     expect(continueButton(wrapper).text()).toBe('Повторить сохранение')
@@ -785,16 +805,21 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     const dialog = document.body.querySelector('[role="dialog"]')!
     expect(dialog.textContent).toContain('Изменить точку')
     expect(dialog.textContent).toContain('Состояние точки')
-    expect(dialog.textContent).toContain('настраивается справа на шаге «Точка и график»')
+    expect(dialog.textContent).toContain(
+      'Проверьте название, часовой пояс и рабочие настройки точки.',
+    )
+    expect(dialog.textContent).toContain('Вне графика точки время не считается')
     const input = dialogInput('locationName')!
     input.value = 'Студия на Пресне'
     input.dispatchEvent(new Event('input'))
     await flushPromises()
-    dialogButton('Сохранить точку')!.click()
+    dialogButton('Сохранить изменения')!.click()
     await settle()
     await settle()
     expect(calls).toContain('PATCH /api/v1/locations/loc-1')
-    expect(wrapper.get('#hours-title').text()).toBe('График · Студия на Пресне')
+    expect(wrapper.get('[data-testid="location-card"][aria-pressed="true"]').text()).toContain(
+      'Студия на Пресне',
+    )
     expect((wrapper.get('input[name="opens-1"]').element as HTMLInputElement).value).toBe('20:00')
     expect(card(wrapper, 'Пресне').text()).toContain('График заполнен неверно')
     expect(putsCount()).toBe(0)
@@ -861,7 +886,106 @@ describe('страница «Точки и графики» (шаг 2)', () => {
       .find((b) => b.text() === 'Назад')!
       .trigger('click')
     await settle()
-    expect(router.currentRoute.value.name).toBe('onboarding-company')
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
+    wrapper.unmount()
+  })
+  it('V2 Growth: вторая точка создаётся; при 2 из 2 добавление выключено и остаются оба графика после reload', async () => {
+    const { wrapper } = await mountPage()
+    expect(wrapper.get('[data-testid="location-quota"]').text()).toBe('1 из 2 точек')
+    await createPoint(wrapper, 'Вторая точка')
+    expect(postsCount()).toBe(1)
+    expect(wrapper.get('[data-testid="location-quota"]').text()).toBe('2 из 2 точек')
+    expect(wrapper.get('[data-testid="add-location"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Достигнут лимит точек')
+    expect(cards(wrapper)).toHaveLength(2)
+    expect(server[1]!.businessHours).toHaveLength(7)
+    await wrapper.get('[data-testid="add-location"]').trigger('click')
+    expect(postsCount()).toBe(1)
+    wrapper.unmount()
+    const reloaded = await mountPage()
+    expect(cards(reloaded.wrapper)).toHaveLength(2)
+    expect(reloaded.wrapper.get('[data-testid="location-quota"]').text()).toBe('2 из 2 точек')
+    expect(
+      reloaded.wrapper.get('[data-testid="add-location"]').attributes('disabled'),
+    ).toBeDefined()
+    reloaded.wrapper.unmount()
+  })
+  it.each([
+    { limit: 1, used: 1, blocked: true },
+    { limit: 3, used: 2, blocked: false },
+    { limit: null, used: 3, blocked: false },
+  ])(
+    'V2: серверный лимит $limit при $used точках, блокировка=$blocked',
+    async ({ limit, used, blocked }) => {
+      server = Array.from({ length: used }, (_, index) => point(`quota-${index}`, `Точка ${index}`))
+      override('GET /api/v1/organization/tariff', () =>
+        json({
+          required: limit !== null,
+          assignment:
+            limit === null ? null : { tariffId: limit === 1 ? 'START' : 'PRO', revision: 1 },
+          locationUsed: used,
+          locationLimit: limit,
+          sourceUsed: 0,
+          sourceLimit: null,
+          seatUsed: 1,
+          seatLimit: null,
+        }),
+      )
+      const { wrapper } = await mountPage()
+      expect(wrapper.get('[data-testid="add-location"]').attributes('disabled') !== undefined).toBe(
+        blocked,
+      )
+      expect(cards(wrapper)).toHaveLength(used)
+      wrapper.unmount()
+    },
+  )
+  it('гонка лимита: сервер отклоняет третью точку, обе существующие и графики сохранены', async () => {
+    server = [point('first', 'Центр'), point('second', 'Север')]
+    override('GET /api/v1/organization/tariff', () =>
+      json({
+        required: true,
+        assignment: { tariffId: 'GROWTH', termsVersion: 'test', revision: 1 },
+        locationUsed: 1,
+        locationLimit: 2,
+        sourceUsed: 0,
+        sourceLimit: 4,
+        seatUsed: 1,
+        seatLimit: 5,
+      }),
+    )
+    const { wrapper } = await mountPage()
+    const original = JSON.stringify(server)
+    override('POST /api/v1/locations', () => failure(409, 'TARIFF_STRUCTURE_LIMIT'))
+    await createPoint(wrapper, 'Третья точка')
+    expect(postsCount()).toBe(1)
+    expect(JSON.stringify(server)).toBe(original)
+    expect(cards(wrapper)).toHaveLength(2)
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(dialogInput('locationName')!.value).toBe('Третья точка')
+    wrapper.unmount()
+  })
+  it('D2 r14: две точки выбираются strip-кнопками, редактирование отдельно, Pro вне списка', async () => {
+    server = [point('center', 'Центр'), point('north', 'Север')]
+    const { wrapper } = await mountPage()
+    const group = wrapper.get('[role="group"][aria-label="Выбор графика"]')
+    expect(group.findAll('[data-testid="location-card"]')).toHaveLength(2)
+    expect(wrapper.find('select[name="location"]').exists()).toBe(false)
+    expect(wrapper.get('section[aria-labelledby="points-title"]').text()).toContain(
+      'Изменить «Центр»',
+    )
+    expect(wrapper.get('section[aria-labelledby="points-title"]').text()).toContain(
+      'Изменить «Север»',
+    )
+    expect(wrapper.get('section[aria-labelledby="points-title"]').text()).not.toContain(
+      'Сравнить тарифы',
+    )
+    expect(wrapper.text()).toContain('Для третьей точки нужен Pro')
+    await card(wrapper, 'Север').trigger('click')
+    expect(wrapper.get('#hours-title').text()).toBe('График · Север')
+    expect(card(wrapper, 'Север').attributes('aria-pressed')).toBe('true')
+    expect(card(wrapper, 'Центр').attributes('aria-pressed')).toBe('false')
+    expect(postsCount()).toBe(0)
+    expect(putsCount()).toBe(0)
     wrapper.unmount()
   })
 })

@@ -29,6 +29,7 @@ const props = defineProps<{
   loading?: boolean | undefined
   organization?: Organization | undefined
   draft?: CreateOrganizationValues | undefined
+  fieldHelp?: Partial<Record<'defaultTimezone' | 'defaultCurrency', string>> | undefined
   acknowledge?: ((organization: Organization) => Promise<unknown>) | undefined
 }>()
 const emit = defineEmits<{
@@ -222,6 +223,8 @@ async function submit(event?: Event): Promise<void> {
         :class="field.key !== 'defaultCurrency' ? 'border-b border-hairline' : ''"
         row
         :label="field.label"
+        :help="field.key === 'name' ? undefined : fieldHelp?.[field.key]"
+        :touch-help="field.key !== 'name' && Boolean(fieldHelp?.[field.key])"
         :description="field.description"
         :error="errors[field.key]"
       >

@@ -11,6 +11,7 @@ import {
   UiField,
   UiGlyph,
   UiInput,
+  UiIcon,
   UiSelect,
   type UiSelectOption,
 } from '@/shared/ui'
@@ -165,18 +166,14 @@ async function restoreFocus() {
     formEl.value?.querySelector<HTMLElement>('input[name="serviceName"]')
   target?.focus()
 }
-async function onCancel() {
-  if (!props.wizard) return emit('cancel')
-  resetForm({
-    values: {
-      name: '',
-      locationId: '',
-      priceFrom: '',
-      priceTo: '',
-      currency: props.defaultCurrency,
-    },
-  })
-  await restoreFocus()
+function onCancel(): void {
+  emit('cancel')
+}
+async function clearField(field: (typeof fields)[number]): Promise<void> {
+  if (isSubmitting.value) return
+  field.value = ''
+  await nextTick()
+  formEl.value?.querySelector<HTMLInputElement>(`input[name="${field.name}"]`)?.focus()
 }
 </script>
 
@@ -195,7 +192,7 @@ async function onCancel() {
         dialog
           ? 'grid-cols-2 gap-4'
           : wizard
-            ? 'gap-4 md:grid-cols-[172px_172px_44px_minmax(0,1fr)]'
+            ? 'grid-cols-2 gap-4 md:grid-cols-[minmax(0,240fr)_minmax(0,240fr)_minmax(0,280fr)] md:gap-y-3'
             : 'gap-5 sm:grid-cols-3'
       "
     >
@@ -211,15 +208,18 @@ async function onCancel() {
               : 'col-span-2'
             : wizard
               ? field.key === 'name'
-                ? 'md:col-span-3'
+                ? 'col-span-2'
                 : field.key === 'currency'
-                  ? 'md:col-span-2'
-                  : ''
+                  ? 'col-span-2 md:col-span-1'
+                  : field.key === 'locationId'
+                    ? 'col-span-2 md:col-span-1'
+                    : ''
               : field.key === 'name' || field.key === 'locationId'
                 ? 'sm:col-span-3'
                 : ''
         "
         :label="field.label"
+        :required="wizard && field.key === 'name'"
         :label-style="dialog ? 'compact' : 'default'"
         :description="
           !wizard && !dialog
@@ -244,32 +244,54 @@ async function onCancel() {
           :disabled="isSubmitting"
           :class="dialog ? 'disabled:bg-canvas! disabled:opacity-50!' : ''"
         />
-        <UiInput
-          v-else
-          :id="id"
-          v-model="field.value"
-          :name="field.name"
-          :inputmode="field.key === 'name' ? undefined : 'decimal'"
-          :placeholder="
-            field.key === 'name'
-              ? dialog
-                ? 'Например, Полировка кузова'
-                : 'Полировка кузова'
-              : wizard || dialog
-                ? UNKNOWN_PRICE
-                : '0,00'
-          "
-          :described-by="
-            wizard && field.key.startsWith('price') ? 'service-price-note' : describedBy
-          "
-          :invalid="
-            invalid ||
-            (wizard && field.key.startsWith('price') && Boolean(errors.priceFrom || errors.priceTo))
-          "
-          :disabled="isSubmitting"
-          :class="dialog ? 'disabled:bg-canvas! disabled:opacity-50!' : ''"
-          :style="dialog ? { '--color-secondary': 'var(--color-muted)' } : undefined"
-        />
+        <div v-else :class="wizard ? 'relative' : undefined">
+          <UiInput
+            :id="id"
+            v-model="field.value"
+            :name="field.name"
+            :inputmode="field.key === 'name' ? undefined : 'decimal'"
+            :placeholder="
+              field.key === 'name'
+                ? dialog
+                  ? 'Например, Полировка кузова'
+                  : 'Полировка кузова'
+                : wizard || dialog
+                  ? UNKNOWN_PRICE
+                  : '0,00'
+            "
+            :described-by="
+              wizard && field.key.startsWith('price') ? 'service-price-note' : describedBy
+            "
+            :invalid="
+              invalid ||
+              (wizard &&
+                field.key.startsWith('price') &&
+                Boolean(errors.priceFrom || errors.priceTo))
+            "
+            :disabled="isSubmitting"
+            :class="[
+              dialog ? 'disabled:bg-canvas! disabled:opacity-50!' : '',
+              wizard ? 'pr-11!' : '',
+            ]"
+            :style="dialog ? { '--color-secondary': 'var(--color-muted)' } : undefined"
+          />
+          <button
+            v-if="wizard && field.value"
+            type="button"
+            class="absolute top-0 right-0 flex size-[46px] items-center justify-center rounded-field text-secondary hover:text-ink disabled:opacity-50"
+            :aria-label="
+              field.key === 'name'
+                ? 'Очистить название услуги'
+                : field.key === 'priceFrom'
+                  ? 'Очистить цену от'
+                  : 'Очистить цену до'
+            "
+            :disabled="isSubmitting"
+            @click="clearField(field)"
+          >
+            <UiIcon name="close" class="size-5" />
+          </button>
+        </div>
       </UiField>
       <p v-if="dialog" class="col-span-2 text-xs leading-[18px] text-muted">
         Цена «от» не может быть выше цены «до». Неуказанная цена не считается нулевой.
@@ -279,12 +301,16 @@ async function onCancel() {
       v-if="wizard"
       id="service-price-note"
       :class="[
-        '-mt-1.5 text-meta leading-[18px]',
+        '-mt-1 text-[15px] leading-[22px]',
         errors.priceFrom || errors.priceTo ? 'text-danger' : 'text-secondary',
       ]"
       aria-live="polite"
     >
-      {{ errors.priceFrom || errors.priceTo || 'Пустое поле — цена неизвестна.' }}
+      {{
+        errors.priceFrom ||
+        errors.priceTo ||
+        'Для точной цены введите одну сумму в обоих полях. Если цена пока неизвестна, оставьте поля пустыми.'
+      }}
     </p>
     <UiAlert
       v-if="errorView"
@@ -306,13 +332,13 @@ async function onCancel() {
       v-if="!dialog"
       :class="wizard ? 'flex items-center justify-end gap-4' : 'flex flex-wrap justify-end gap-3'"
     >
-      <UiButton :variant="wizard ? 'plain' : 'secondary'" :disabled="isSubmitting" @click="onCancel"
+      <UiButton v-if="!wizard" variant="secondary" :disabled="isSubmitting" @click="onCancel"
         >Отмена</UiButton
       >
       <UiButton
         type="submit"
         :variant="wizard ? 'outline' : 'primary'"
-        :class="wizard ? 'min-w-48' : ''"
+        :class="wizard ? 'min-w-[175px] px-3!' : ''"
         :loading="isSubmitting"
       >
         <template v-if="wizard && isSubmitting"

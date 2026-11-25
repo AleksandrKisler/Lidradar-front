@@ -70,7 +70,7 @@ const describedBy = computed(() => {
 <template>
   <div
     :class="[
-      'flex flex-col',
+      'ui-field flex flex-col',
       roomy ? 'gap-2.5' : 'gap-2',
       row ? 'md:grid md:grid-cols-[200px_minmax(0,1fr)] md:gap-0' : '',
     ]"

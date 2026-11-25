@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import readOnlyIcon from './assets/read-only.svg?no-inline'
 /**
  * Рабочее пространство риска: причина, контекст переписки и сделки,
  * рекомендация, история и команды на одном маршруте.
@@ -7,10 +8,10 @@
  * решение принимает сервер: после каждой команды карточка перечитывается и
  * кнопки пересчитываются. Ошибка одной команды не скрывает контекст.
  */
-import { computed, nextTick, onBeforeUnmount, shallowRef, toRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, shallowRef, toRef, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { hasPendingCommand, useRealtimeState } from '@/shared/api'
-import { formatDateTime, formatDayTime } from '@/shared/lib'
+import { formatDateTime, formatDayTime, useMediaQuery } from '@/shared/lib'
 import {
   UiAlert,
   UiButton,
@@ -51,6 +52,7 @@ const props = defineProps<{
   /** Куда ведёт «← Radar»; ссылка и «Обновить» стоят в одной строке над карточкой. */
   backTo?: RouteLocationRaw | undefined
   backLabel?: string | undefined
+  returnPath?: string | undefined
 }>()
 
 const session = useSessionStore()
@@ -107,14 +109,21 @@ onBeforeUnmount(() => {
 })
 
 type SectionName =
-  | 'conversation'
-  | 'recommendation'
-  | 'work'
-  | 'money'
-  | 'stage'
-  | 'history'
-  | 'assessment'
-  | 'close'
+  'conversation' | 'recommendation' | 'work' | 'money' | 'stage' | 'history' | 'assessment'
+// Same-adaptive approved order: tablet retains Work/History before the money block.
+const tablet = useMediaQuery('(min-width: 768px)')
+const narrowOrder = computed<SectionName[]>(() =>
+  tablet.value
+    ? ['conversation', 'work', 'history', 'money', 'recommendation', 'stage', 'assessment']
+    : ['conversation', 'money', 'recommendation', 'work', 'history', 'stage', 'assessment'],
+)
+watch(tablet, () => {
+  void nextTick(() => {
+    if (lastFocused?.isConnected && document.activeElement === document.body) {
+      lastFocused.focus({ preventScroll: true })
+    }
+  })
+})
 const flatEl = shallowRef<HTMLElement | null>(null)
 const leftEl = shallowRef<HTMLElement | null>(null)
 const asideTopEl = shallowRef<HTMLElement | null>(null)
@@ -131,7 +140,7 @@ const layoutReady = computed(() =>
 )
 /** Куда секция попадает сейчас; порядок в шаблоне задаёт порядок внутри контейнера. */
 function targetFor(name: SectionName): HTMLElement {
-  if (!wide.value) return flatEl.value!
+  if (!wide.value) return flatEl.value!.querySelector<HTMLElement>(`[data-section-slot="${name}"]`)!
   switch (name) {
     case 'conversation':
     case 'work':
@@ -256,13 +265,13 @@ const unavailableText = computed(() =>
 </script>
 
 <template>
-  <!-- Ритм: телефон 16 px (Figma 220:2970), планшет и desktop 24 px. -->
-  <div class="flex flex-col gap-4 md:gap-6">
+  <!-- D4: карточки24 и интервалы16/20; API-время сохраняет контрактный смысл. -->
+  <div class="risk-workspace flex flex-col gap-4">
     <div class="flex items-center justify-between gap-3">
       <RouterLink
         v-if="backTo"
         :to="backTo"
-        class="inline-flex items-center gap-1 rounded-field border border-line bg-paper font-medium text-ink hover:bg-canvas max-md:h-[46px] max-md:gap-2 max-md:rounded-button max-md:px-4 max-md:text-field max-md:leading-5 md:h-9 md:px-2.5 md:text-[13px] md:leading-5"
+        class="inline-flex min-h-11 items-center gap-2 rounded-button text-[15px] leading-[22px] font-semibold text-link hover:underline"
       >
         <UiIcon name="arrow-back" class="size-4" />{{ backLabel ?? 'К рискам' }}
       </RouterLink>
@@ -289,11 +298,11 @@ const unavailableText = computed(() =>
       v-if="query.isPending.value"
       role="status"
       aria-label="Загрузка риска"
-      class="flex flex-col gap-6"
+      class="flex flex-col gap-5"
     >
       <UiSkeleton class="h-5 w-48" />
       <UiSkeleton class="h-9 w-72" />
-      <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_392px]">
+      <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_408px]">
         <UiCard><UiSkeleton class="h-40 w-full" /></UiCard>
         <UiCard><UiSkeleton class="h-40 w-full" /></UiCard>
       </div>
@@ -307,83 +316,91 @@ const unavailableText = computed(() =>
       @retry="query.refetch()"
     />
 
-    <article v-else aria-labelledby="risk-title" class="flex flex-col gap-6">
+    <article v-else aria-labelledby="risk-title" class="flex flex-col gap-5">
       <UiAlert v-if="query.isError.value" tone="warning" title="Не удалось обновить данные">
         Показан последний успешный снимок.
       </UiAlert>
 
       <!-- Ситуация (Figma «Ситуация · Тип, клиент и ожидание») -->
       <section
-        class="flex flex-col gap-4 rounded-card border border-line bg-paper p-5 md:p-6"
+        class="risk-situation flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
         aria-labelledby="risk-reason-title"
       >
-        <div
-          class="flex flex-col gap-4 md:flex-row-reverse md:items-start md:justify-between md:gap-6"
-        >
-          <div class="flex shrink-0 items-center gap-2">
-            <RiskSeverityBadge :severity="vm.severity" />
-            <span
-              class="inline-flex h-7 items-center rounded-full bg-canvas px-4 text-meta font-medium whitespace-nowrap text-muted"
-              >{{ vm.statusLabel }}</span
-            >
+        <div class="risk-heading flex flex-col gap-4">
+          <div
+            class="risk-heading-row flex flex-col gap-4 md:flex-row-reverse md:items-start md:justify-between md:gap-6"
+          >
+            <div class="flex shrink-0 items-center gap-2">
+              <RiskSeverityBadge :severity="vm.severity" />
+              <span class="text-[15px] leading-[22px] font-semibold whitespace-nowrap text-ink">{{
+                vm.statusLabel
+              }}</span>
+            </div>
+            <div class="flex min-w-0 flex-col gap-2">
+              <h1
+                id="risk-title"
+                class="min-w-0 text-[32px] leading-10 font-semibold break-words text-ink lg:text-[44px] lg:leading-[54px]"
+              >
+                {{ vm.typeLabel }}
+              </h1>
+              <p class="risk-client text-[20px] leading-[26px] font-semibold text-ink">
+                {{ vm.contactName
+                }}<template v-if="vm.serviceName"> · {{ vm.serviceName }}</template
+                ><template v-else> · Услуга не уточнена</template
+                ><template v-if="locationName"> · {{ locationName }}</template>
+              </p>
+            </div>
           </div>
-          <div class="flex min-w-0 flex-col gap-2">
-            <h1
-              id="risk-title"
-              class="min-w-0 text-[28px] leading-[34px] font-semibold break-words text-ink md:text-[32px] md:leading-10"
-            >
-              {{ vm.typeLabel }}
-            </h1>
-            <p class="text-lg leading-[25px] text-muted">
-              {{ vm.contactName }}<template v-if="vm.serviceName"> · {{ vm.serviceName }}</template
-              ><template v-else> · Услуга не уточнена</template
-              ><template v-if="locationName"> · {{ locationName }}</template>
-            </p>
-          </div>
+          <h2 id="risk-reason-title" class="sr-only">Почему это риск</h2>
+          <p class="text-base leading-[22px] text-muted">{{ vm.reason }}</p>
         </div>
-        <h2 id="risk-reason-title" class="sr-only">Почему это риск</h2>
-        <p class="text-lg leading-[25px] text-ink">{{ vm.reason }}</p>
-        <div class="h-px bg-line" aria-hidden="true" />
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
-          <dl class="grid grid-cols-2 gap-x-4 gap-y-3 md:gap-x-6 lg:flex lg:flex-wrap lg:gap-x-8">
+        <div class="risk-situation-divider h-px bg-line" aria-hidden="true" />
+        <div
+          class="risk-metrics flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-6"
+        >
+          <dl class="grid flex-1 grid-cols-2 gap-x-4 gap-y-3 md:gap-x-8">
             <!-- dueAt — срок по правилу, а не начало ожидания: длительность не вычисляется. -->
-            <div class="flex min-w-0 flex-col gap-1 lg:min-w-[200px]">
-              <dt class="flex items-start gap-2 text-sm leading-5 text-muted">
-                <UiGlyph name="clock" class="mt-0.5 size-4 shrink-0" />Срок по правилу
-              </dt>
-              <dd class="text-[17px] leading-6 font-medium text-ink md:text-lg">
+            <div class="flex min-w-0 flex-col gap-1">
+              <dt class="flex items-start gap-2 text-sm leading-5 text-muted">Срок по правилу</dt>
+              <dd
+                class="text-[22px] leading-7 font-semibold text-ink lg:text-[28px] lg:leading-[34px]"
+              >
                 <time v-if="dayTime(vm.dueAt)" :datetime="vm.dueAt">{{ dayTime(vm.dueAt) }}</time>
                 <span v-else class="text-muted">Не указан</span>
               </dd>
               <dd class="text-xs leading-[18px] text-muted">Часовой пояс: {{ timeZone }}</dd>
             </div>
-            <div class="flex min-w-0 flex-col gap-1 lg:min-w-[200px]">
-              <dt class="flex items-start gap-2 text-sm leading-5 text-muted">
-                <UiGlyph name="clock" class="mt-0.5 size-4 shrink-0" />Риск обнаружен
-              </dt>
-              <dd class="text-[17px] leading-6 font-medium text-ink md:text-lg">
+            <div class="flex min-w-0 flex-col gap-1">
+              <dt class="flex items-start gap-2 text-sm leading-5 text-muted">Риск обнаружен</dt>
+              <dd
+                class="text-[22px] leading-7 font-semibold text-ink lg:text-[28px] lg:leading-[34px]"
+              >
                 <time v-if="dayTime(vm.detectedAt)" :datetime="vm.detectedAt">{{
                   dayTime(vm.detectedAt)
                 }}</time>
                 <span v-else class="text-muted">Не указан</span>
               </dd>
             </div>
-            <div v-if="vm.acknowledgedAt" class="flex min-w-0 flex-col gap-1 lg:min-w-[200px]">
+            <div v-if="vm.acknowledgedAt" class="flex min-w-0 flex-col gap-1">
               <dt class="text-sm leading-5 text-muted">В работе с</dt>
               <dd class="text-lg leading-6 font-medium text-ink">
                 {{ absolute(vm.acknowledgedAt) }}
               </dd>
             </div>
-            <div v-if="vm.actedAt" class="flex min-w-0 flex-col gap-1 lg:min-w-[200px]">
+            <div v-if="vm.actedAt" class="flex min-w-0 flex-col gap-1">
               <dt class="text-sm leading-5 text-muted">Действие</dt>
               <dd class="text-lg leading-6 font-medium text-ink">{{ absolute(vm.actedAt) }}</dd>
             </div>
-            <div v-if="vm.resolvedAt" class="flex min-w-0 flex-col gap-1 lg:min-w-[200px]">
+            <div v-if="vm.resolvedAt" class="flex min-w-0 flex-col gap-1">
               <dt class="text-sm leading-5 text-muted">Закрыт</dt>
               <dd class="text-lg leading-6 font-medium text-ink">{{ absolute(vm.resolvedAt) }}</dd>
             </div>
           </dl>
-          <div v-if="vm.isActive && canManage && vm.status === 'OPEN'" class="lg:w-[228px]">
+          <div class="risk-metrics-divider hidden h-px bg-line" aria-hidden="true" />
+          <div
+            v-if="vm.isActive && canManage && vm.status === 'OPEN'"
+            class="risk-ack shrink-0 lg:w-[172px]"
+          >
             <AcknowledgeRiskButton :risk-id="vm.id" />
           </div>
         </div>
@@ -397,10 +414,19 @@ const unavailableText = computed(() =>
         контейнерами (Teleport сохраняет экземпляры, черновики форм не теряются):
         узко — один столбец в порядке экрана, от lg — две колонки и оценка под ними.
       -->
-      <div class="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_392px] lg:items-start">
-        <div :ref="setFlat" data-slot="flat" class="contents lg:hidden" />
-        <div :ref="setLeft" data-slot="left" class="hidden min-w-0 flex-col gap-6 lg:flex" />
-        <aside class="hidden flex-col gap-6 lg:flex" aria-label="Действия по риску">
+      <div
+        class="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_408px] lg:gap-5 lg:items-start"
+      >
+        <div :ref="setFlat" data-slot="flat" class="contents lg:hidden">
+          <div
+            v-for="section in narrowOrder"
+            :key="section"
+            :data-section-slot="section"
+            class="contents"
+          />
+        </div>
+        <div :ref="setLeft" data-slot="left" class="hidden min-w-0 flex-col gap-4 lg:flex" />
+        <aside class="hidden flex-col gap-4 lg:flex" aria-label="Действия по риску">
           <div :ref="setAsideTop" class="contents" />
           <div :ref="setAsideRest" class="contents" />
         </aside>
@@ -409,35 +435,30 @@ const unavailableText = computed(() =>
 
       <Teleport v-if="layoutReady" :to="targetFor('conversation')">
         <section
-          class="flex flex-col gap-4 rounded-card border border-line bg-paper p-5 md:p-6"
+          class="flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="risk-context-title"
         >
-          <h2 id="risk-context-title" class="text-[17px] leading-6 font-semibold text-ink">
-            Переписка
-          </h2>
-          <div
-            class="flex flex-col gap-2 text-sm leading-5 text-muted md:flex-row md:items-center md:justify-between md:gap-4"
-          >
-            <p>
-              {{ vm.channelName ?? 'Канал не определён'
-              }}<template v-if="locationName"> · {{ locationName }}</template>
+          <div class="flex items-center justify-between gap-3">
+            <h2 id="risk-context-title" class="text-[22px] leading-7 font-semibold text-ink">
+              Переписка
+            </h2>
+            <p class="flex items-center gap-2 text-sm text-muted">
+              <span class="flex size-4 items-center justify-center"
+                ><img :src="readOnlyIcon" alt="" class="max-w-none" /></span
+              >Только чтение
             </p>
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <RouterLink
-                v-if="vm.conversationId && canReadConversation"
-                :to="{ name: 'conversation', params: { conversationId: vm.conversationId } }"
-                class="text-sm font-medium text-link hover:underline"
-              >
-                Открыть переписку
-              </RouterLink>
-              <p class="text-meta">Только чтение</p>
-            </div>
           </div>
+          <p class="-mt-3 text-[15px] leading-[22px] text-muted">
+            {{
+              [vm.providerLabel, vm.channelName].filter(Boolean).join(' · ') ||
+              'Канал не определён'
+            }}<template v-if="locationName"> · {{ locationName }}</template>
+          </p>
           <blockquote
             v-if="vm.lastMessage"
             class="flex flex-col gap-2 rounded-control bg-canvas p-4 text-ink"
           >
-            <p class="text-sm leading-5 text-muted">
+            <p class="text-[15px] leading-[22px] font-semibold text-ink">
               {{ messageAuthor }} ·
               <time :datetime="vm.lastMessage.sentAt">{{ dayTime(vm.lastMessage.sentAt) }}</time>
             </p>
@@ -449,13 +470,29 @@ const unavailableText = computed(() =>
           <p v-else class="text-sm text-muted">Последнее сообщение недоступно.</p>
 
           <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <RouterLink
+              v-if="vm.conversationId && canReadConversation"
+              :to="{
+                name: 'conversation',
+                params: { conversationId: vm.conversationId },
+                query: { riskReturn: props.returnPath },
+              }"
+              class="inline-flex min-h-10 items-center rounded-button border border-line px-4 text-[15px] leading-[22px] font-semibold text-ink hover:bg-panel"
+              >Открыть переписку</RouterLink
+            >
+            <p v-if="!vm.conversationId" class="text-sm text-muted">
+              Связанная переписка недоступна
+            </p>
+            <p v-if="vm.providerLabel === 'VK'" class="text-[15px] leading-[22px] text-muted">
+              Ответ клиенту — от имени сообщества в VK.
+            </p>
             <OpenConversationButton
-              v-if="vm.externalUrl"
+              v-if="vm.externalUrl && vm.providerLabel !== 'VK'"
               :url="vm.externalUrl"
               :risk-id="vm.id"
               :can-record="canAct && vm.isActive"
             />
-            <template v-else>
+            <template v-else-if="vm.providerLabel !== 'VK'">
               <UiButton
                 variant="secondary"
                 class="md:w-[252px]"
@@ -477,10 +514,10 @@ const unavailableText = computed(() =>
       </Teleport>
       <Teleport v-if="layoutReady" :to="targetFor('recommendation')">
         <section
-          class="flex flex-col gap-4 rounded-card border border-line bg-paper p-5 md:p-6"
+          class="flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="risk-recommendation-title"
         >
-          <h2 id="risk-recommendation-title" class="text-[17px] leading-6 font-semibold text-ink">
+          <h2 id="risk-recommendation-title" class="text-[22px] leading-7 font-semibold text-ink">
             Рекомендация
           </h2>
           <p v-if="vm.recommendation" class="text-base leading-6 text-ink">
@@ -490,11 +527,13 @@ const unavailableText = computed(() =>
             <p class="text-sm leading-5 text-muted">
               {{
                 canManage && vm.isActive
-                  ? 'Получите следующий шаг на основе переписки и причины риска.'
+                  ? 'Получите рекомендацию по типу риска.'
                   : 'Рекомендации по этому риску пока нет.'
               }}
             </p>
-            <EnsureRecommendationButton v-if="canManage && vm.isActive" :risk-id="vm.id" />
+            <div class="risk-card-action">
+              <EnsureRecommendationButton v-if="canManage && vm.isActive" :risk-id="vm.id" />
+            </div>
           </template>
         </section>
       </Teleport>
@@ -506,10 +545,10 @@ const unavailableText = computed(() =>
               vm.opportunityId &&
               (vm.isActive || pendingCommand('outcome', vm.opportunityId)))
           "
-          class="flex flex-col gap-4 rounded-card border border-line bg-paper p-5 md:p-6"
+          class="flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="risk-work-title"
         >
-          <h2 id="risk-work-title" class="text-[17px] leading-6 font-semibold text-ink">
+          <h2 id="risk-work-title" class="text-[22px] leading-7 font-semibold text-ink">
             Работа по риску
           </h2>
           <p class="text-sm leading-5 text-muted">
@@ -545,29 +584,31 @@ const unavailableText = computed(() =>
       </Teleport>
       <Teleport v-if="layoutReady" :to="targetFor('money')">
         <section
-          class="flex flex-col gap-4 rounded-card border border-line bg-paper p-5 md:p-6"
+          class="flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="risk-money-title"
         >
           <h2
             id="risk-money-title"
-            class="flex items-center gap-2 text-[17px] leading-6 font-semibold text-ink"
+            class="flex items-center gap-2 text-[22px] leading-7 font-semibold text-ink"
           >
-            <UiGlyph name="banknote" class="size-[18px]" />Потенциал сделки
+            Потенциал сделки
           </h2>
           <div class="flex flex-col gap-4">
-            <p class="text-[28px] leading-[34px] font-semibold text-ink tabular-nums">
+            <p class="text-[32px] leading-10 font-semibold text-ink tabular-nums">
               {{ vm.money?.potential ?? 'Сумма не определена' }}
             </p>
             <p class="text-sm leading-5 text-muted">Оценка сделки под риском</p>
           </div>
           <div class="h-px bg-line" aria-hidden="true" />
           <dl class="flex flex-col gap-1">
-            <dt class="text-sm leading-5 text-muted">Подтверждённо возвращено</dt>
+            <dt class="text-[15px] leading-[22px] font-semibold text-ink">
+              Подтверждённо возвращено
+            </dt>
             <dd class="text-base leading-6 font-medium text-ink tabular-nums">
               {{ vm.money?.confirmedRecovered ?? 'Нет подтверждений' }}
             </dd>
           </dl>
-          <div v-if="canConfirmRevenue && revenueEvidence">
+          <div v-if="canConfirmRevenue && revenueEvidence" class="risk-card-action">
             <ConfirmRevenueButton :evidence="revenueEvidence" />
           </div>
           <p class="text-sm leading-5 text-muted">
@@ -577,41 +618,46 @@ const unavailableText = computed(() =>
       </Teleport>
       <Teleport v-if="layoutReady" :to="targetFor('stage')">
         <section
-          v-if="vm.opportunityId && canManageOpportunity"
-          class="flex flex-col gap-4 rounded-card border border-line bg-paper p-5 md:p-6"
+          v-if="(vm.opportunityId && canManageOpportunity) || (vm.isActive && canManage)"
+          class="flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="stages-title"
         >
-          <h2 id="stages-title" class="text-[17px] leading-6 font-semibold text-ink">
+          <h2 id="stages-title" class="text-[22px] leading-7 font-semibold text-ink">
             Этап сделки
           </h2>
-          <div v-if="opportunity.isPending.value" role="status" aria-label="Загрузка этапов">
-            <UiSkeleton class="h-10 w-full" />
-          </div>
-          <UiErrorState
-            v-else-if="opportunity.isError.value"
-            :error="opportunity.error.value"
-            title="Не удалось загрузить историю этапов"
-            @retry="opportunity.refetch()"
-          />
-          <template v-else-if="opportunity.data.value">
-            <p class="flex items-baseline justify-between gap-3 text-sm leading-5">
-              <span class="text-muted">Сейчас</span>
-              <span class="text-base font-semibold text-ink" data-testid="opportunity-stage">{{
-                currentStage ? opportunityStageLabel(currentStage) : 'сделка не создана'
-              }}</span>
-            </p>
-            <StageChangeControl
-              :risk-id="vm.id"
-              :opportunity-id="vm.opportunityId"
-              :current-stage="opportunity.data.value.opportunity.stage"
+          <template v-if="vm.opportunityId && canManageOpportunity">
+            <div v-if="opportunity.isPending.value" role="status" aria-label="Загрузка этапов">
+              <UiSkeleton class="h-10 w-full" />
+            </div>
+            <UiErrorState
+              v-else-if="opportunity.isError.value"
+              :error="opportunity.error.value"
+              title="Не удалось загрузить историю этапов"
+              @retry="opportunity.refetch()"
             />
-            <p v-if="stageNote" class="text-sm leading-5 text-muted">{{ stageNote }}</p>
+            <template v-else-if="opportunity.data.value">
+              <p class="flex items-baseline justify-between gap-3 text-sm leading-5">
+                <span class="text-muted">Сейчас</span>
+                <span class="text-base font-semibold text-ink" data-testid="opportunity-stage">{{
+                  currentStage ? opportunityStageLabel(currentStage) : 'сделка не создана'
+                }}</span>
+              </p>
+              <StageChangeControl
+                :risk-id="vm.id"
+                :opportunity-id="vm.opportunityId"
+                :current-stage="opportunity.data.value.opportunity.stage"
+              />
+              <p v-if="stageNote" class="text-sm leading-5 text-muted">{{ stageNote }}</p>
+            </template>
           </template>
+          <div v-if="vm.isActive && canManage" class="border-t border-line pt-4">
+            <ResolveRiskButton :risk-id="vm.id" />
+          </div>
         </section>
       </Teleport>
       <Teleport v-if="layoutReady" :to="targetFor('history')">
         <section
-          class="rounded-card border border-line bg-paper p-5 md:p-6"
+          class="rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="risk-history-title"
         >
           <RiskHistory :entries="timeline" :time-zone="timeZone" />
@@ -620,10 +666,10 @@ const unavailableText = computed(() =>
       <Teleport v-if="layoutReady" :to="targetFor('assessment')">
         <section
           v-if="canManage"
-          class="flex flex-col gap-4 rounded-card border border-line bg-paper p-5 md:p-6"
+          class="flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="risk-feedback-title"
         >
-          <h2 id="risk-feedback-title" class="text-[17px] leading-6 font-semibold text-ink">
+          <h2 id="risk-feedback-title" class="text-[22px] leading-7 font-semibold text-ink">
             Оценка сигнала
           </h2>
           <p class="text-sm leading-5 text-muted">
@@ -632,11 +678,78 @@ const unavailableText = computed(() =>
           <RiskFeedbackPanel :risk-id="vm.id" :is-active="vm.isActive" />
         </section>
       </Teleport>
-      <Teleport v-if="layoutReady" :to="targetFor('close')">
-        <div v-if="vm.isActive && canManage" class="max-lg:order-8">
-          <ResolveRiskButton :risk-id="vm.id" />
-        </div>
-      </Teleport>
     </article>
   </div>
 </template>
+
+<style scoped>
+@media (min-width: 768px) and (max-width: 1023px) {
+  .risk-workspace {
+    gap: 20px;
+  }
+  .risk-situation {
+    gap: 20px;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .risk-heading,
+  .risk-heading-row {
+    gap: 7px;
+  }
+  .risk-heading-row {
+    flex-direction: column;
+  }
+  .risk-heading-row > div:first-child {
+    min-height: 26px;
+  }
+  .risk-heading-row > div:last-child {
+    gap: 7px;
+  }
+  .risk-heading h1 {
+    font-size: 36px;
+    line-height: 43px;
+  }
+  .risk-client {
+    font-size: 17px;
+    line-height: 24px;
+  }
+  .risk-heading > p {
+    line-height: 24px;
+  }
+  .risk-situation-divider {
+    display: none;
+  }
+  .risk-metrics {
+    gap: 12px;
+    padding: 20px;
+    border-radius: 20px;
+    background: var(--color-paper);
+  }
+  .risk-metrics dl {
+    column-gap: 16px;
+  }
+  .risk-metrics dl > div:first-child dd:nth-child(2) {
+    line-height: 34px;
+  }
+  .risk-metrics dl > div:first-child dd:last-child {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .risk-metrics dl > div:nth-child(2) dd {
+    line-height: 30px;
+  }
+  .risk-metrics-divider {
+    display: block;
+  }
+  .risk-ack {
+    width: 175px;
+  }
+}
+
+@media (min-width: 768px) {
+  .risk-card-action :deep(button) {
+    width: auto;
+  }
+}
+</style>

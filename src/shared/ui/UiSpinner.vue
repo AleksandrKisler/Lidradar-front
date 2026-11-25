@@ -9,6 +9,8 @@ withDefaults(defineProps<{ label?: string }>(), { label: '' })
 <template>
   <svg
     class="animate-spin"
+    width="24"
+    height="24"
     viewBox="0 0 24 24"
     fill="none"
     :aria-hidden="label ? undefined : 'true'"

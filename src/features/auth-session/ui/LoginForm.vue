@@ -47,6 +47,14 @@ const errorView = computed(() => {
   const error = submitError.value
   if (error === null) return null
   if (isApiError(error)) {
+    if (error.httpStatus === 0) {
+      return {
+        tone: 'danger' as const,
+        title: 'Нет соединения',
+        text: 'Проверьте подключение и попробуйте ещё раз.',
+        traceId: '',
+      }
+    }
     if (error.isRateLimited) {
       return {
         tone: 'warning' as const,
@@ -103,37 +111,47 @@ async function onSubmit(event?: Event): Promise<void> {
 
 <template>
   <form ref="formEl" class="flex flex-col gap-4" novalidate @submit.prevent="onSubmit">
-    <UiField v-slot="{ id, describedBy, invalid }" label="Электронная почта" :error="errors.email">
-      <UiInput
-        :id="id"
-        v-model="email"
-        type="email"
-        name="email"
-        autocomplete="username"
-        inputmode="email"
-        placeholder="owner@example.test"
-        :described-by="describedBy"
-        :invalid="invalid"
-        :maxlength="254"
-        :disabled="isSubmitting"
-      />
-    </UiField>
-    <UiField v-slot="{ id, describedBy, invalid }" label="Пароль" :error="errors.password">
-      <UiPasswordInput
-        :id="id"
-        v-model="password"
-        name="password"
-        autocomplete="current-password"
-        :described-by="describedBy"
-        :invalid="invalid"
-        :disabled="isSubmitting"
-      />
-      <p class="flex h-[46px] items-center justify-end text-sm">
-        <RouterLink :to="{ name: 'forgot-password' }" class="text-link hover:underline"
-          >Забыли пароль?</RouterLink
-        >
-      </p>
-    </UiField>
+    <div class="flex flex-col gap-5">
+      <UiField
+        v-slot="{ id, describedBy, invalid }"
+        label="Электронная почта"
+        :error="errors.email"
+      >
+        <UiInput
+          :id="id"
+          v-model="email"
+          type="email"
+          name="email"
+          autocomplete="username"
+          inputmode="email"
+          placeholder="name@example.com"
+          :described-by="describedBy"
+          :invalid="invalid"
+          :maxlength="254"
+          :disabled="isSubmitting"
+        />
+      </UiField>
+      <div>
+        <UiField v-slot="{ id, describedBy, invalid }" label="Пароль" :error="errors.password">
+          <UiPasswordInput
+            :id="id"
+            v-model="password"
+            indicator-only
+            name="password"
+            placeholder="Введите пароль"
+            autocomplete="current-password"
+            :described-by="describedBy"
+            :invalid="invalid"
+            :disabled="isSubmitting"
+          />
+        </UiField>
+        <p class="flex h-[46px] items-center justify-end text-[15px] leading-[22px] font-semibold">
+          <RouterLink :to="{ name: 'forgot-password' }" class="text-link hover:underline"
+            >Забыли пароль?</RouterLink
+          >
+        </p>
+      </div>
+    </div>
 
     <UiAlert
       v-if="errorView"

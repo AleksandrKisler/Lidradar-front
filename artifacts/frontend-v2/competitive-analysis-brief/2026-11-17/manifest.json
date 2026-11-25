@@ -1,0 +1,180 @@
+{
+  "date": "2026-11-17",
+  "scope": "competitive analysis brief and analyst Astra/xhigh config",
+  "research_performed": false,
+  "analyst_model_call_performed": false,
+  "files": [
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/AGENTS.md",
+      "sha256": "db3fd0c5b2d53da70dfdf930edba161ce623ba7a623cca4ca849e379765238ff"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/engineering/AGENT-WORKFLOW.md",
+      "sha256": "a9ff1c5f59dc8cb4c56623081d4c36df4bf0f45a1c05c882381eae8828693999"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/engineering/validate_agent_setup.py",
+      "sha256": "dc490233be56890d93ffcb740363b8248839689162ab388cb47168320624901b"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/product/briefs/2026-11-17-competitive-analysis.md",
+      "sha256": "8273bbac2b7f947f30e1fb8795f95f7affe959e30266ad1d123214c1c933ab54"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/user-stories/01-start-here.md",
+      "sha256": "d59f30b13f27b62e06a630beaa308ce364f8ad4f579e016082d9fc81bd7664c5"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/user-stories/04-modules-map.md",
+      "sha256": "30ef31b27a21371950d92aacf1480c09a48c8a6b3e9ea579973ecebd5bc6211e"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/product/approvals/VK-AUTO-CONNECT-APPROVAL-2026-11-16.md",
+      "sha256": "8aad63e937cc45b86d9d6ef72b36e9b72b9b392bab651bc65bd3cbdb4ad3468d"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/product/VK-CONTRACT-DESIGN-2026-11-16.md",
+      "sha256": "1225d612d20656a47d3f041c78100d476b4d835b6ca694e21c143925465cd227"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/marketing/PRODUCT-FACTS.md",
+      "sha256": "aeaa20a20d4f159a69f1ef0d07ca40a015f389190d9262d9091a6b9db1f16a14"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/marketing/POSITIONING.md",
+      "sha256": "7d7aa7aa498773a23b8ff04026272c459938578a52406d6151ba31f2cf0ee213"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/docs/marketing/MESSAGING.md",
+      "sha256": "2053444e660d82f9b215d3fe4c8234ef343c202a6b7acfeab2e49fa851940045"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/AGENTS.md",
+      "sha256": "7b7cf6a30b3958a3464e9435d67a727c4abcc4a2fad648d7f3b0fe04372e642c"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/STATUS.md",
+      "sha256": "0cb94a246e2d576a82802da39604fc2ea0ea6305290149bd1a89f339b6ea071a"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/RELEASE-SCOPE.md",
+      "sha256": "a0ae4da14be7b115a3db6cae1c790c6a8bc114f055203854ff9231623fbbde69"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CODEX-OPERATING-RULES.md",
+      "sha256": "cce5c721e01bd693a33d0f02f2bbcf4598e05acf6821a01554dc6917d3475645"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/artifacts/frontend-v2/competitive-analysis-brief/2026-11-17/source-audit-brief.md",
+      "sha256": "810638171b73a205e271a1727777acba39bbbdd768682759b588c68f39e574df"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/artifacts/frontend-v2/competitive-analysis-brief/2026-11-17/HANDOFF.md",
+      "sha256": "7c4dae331ace944d31bff37e22bfc60edff3be4047adaf9289626e72523b0941"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-backend.toml",
+      "sha256": "94e98d37db2500f3a0d6116f9a3a30b6e7f3261509d3b6a7e4fe1d61a7329f3b"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-devops.toml",
+      "sha256": "fc3c9303051cda37ef4dff96b968644301aea9e929fee93e4e14d22d339a0b19"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-expert.toml",
+      "sha256": "5b6f54913699d5d509059e6428a038ae3221fd63bc46d3b6f244cd9a4e9b9672"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-explorer.toml",
+      "sha256": "87f47620cae7fe277d40d241b7a62bcea120f25901d71fb728ad13bd2a6bc2d2"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-frontend.toml",
+      "sha256": "6566d9502ff80b4505c26a992c70b6c6b7ed14f7069fc2d88e95e0f4e862d48b"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-lead.toml",
+      "sha256": "80aef7123cfd085062402ae56fec34af4108512422ea240adfe90acc330be0d3"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-product-analyst.toml",
+      "sha256": "96ffad57e246f8a52aeff4bdf1ec902c7d69143dce7a93a747f4212c4678420e"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-product-designer.toml",
+      "sha256": "5b9674f96d6d082205af292f9bbaefb72ca6b59c2213610b372b625bb39d9546"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-product-marketer.toml",
+      "sha256": "87bae283cad30dca771ea50def2e702330463d03076947e976ff2d26e401dc10"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-qa.toml",
+      "sha256": "fb9980f2576c5dff9704353c72e153dff0012a3e6a67c030e8d88a7baddea851"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-release-manager.toml",
+      "sha256": "d59372dcb81f3398fafb3a1cd5a260340bf0f7fb54cc9f25714f852b03d392c2"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/agents/lidradar-visual-review.toml",
+      "sha256": "d17dc161c4bacff6248a2c6e5d0d0691024bd7fc53e652deca5f237a8db31907"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar/.codex/config.toml",
+      "sha256": "b142104dd6e0a5198fff10d7429594e6eb21a4f864622365eed8afbe53b54440"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-backend.toml",
+      "sha256": "94e98d37db2500f3a0d6116f9a3a30b6e7f3261509d3b6a7e4fe1d61a7329f3b"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-devops.toml",
+      "sha256": "fc3c9303051cda37ef4dff96b968644301aea9e929fee93e4e14d22d339a0b19"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-expert.toml",
+      "sha256": "5b6f54913699d5d509059e6428a038ae3221fd63bc46d3b6f244cd9a4e9b9672"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-explorer.toml",
+      "sha256": "87f47620cae7fe277d40d241b7a62bcea120f25901d71fb728ad13bd2a6bc2d2"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-frontend.toml",
+      "sha256": "6566d9502ff80b4505c26a992c70b6c6b7ed14f7069fc2d88e95e0f4e862d48b"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-lead.toml",
+      "sha256": "80aef7123cfd085062402ae56fec34af4108512422ea240adfe90acc330be0d3"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-product-analyst.toml",
+      "sha256": "96ffad57e246f8a52aeff4bdf1ec902c7d69143dce7a93a747f4212c4678420e"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-product-designer.toml",
+      "sha256": "5b9674f96d6d082205af292f9bbaefb72ca6b59c2213610b372b625bb39d9546"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-product-marketer.toml",
+      "sha256": "87bae283cad30dca771ea50def2e702330463d03076947e976ff2d26e401dc10"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-qa.toml",
+      "sha256": "fb9980f2576c5dff9704353c72e153dff0012a3e6a67c030e8d88a7baddea851"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-release-manager.toml",
+      "sha256": "d59372dcb81f3398fafb3a1cd5a260340bf0f7fb54cc9f25714f852b03d392c2"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/agents/lidradar-visual-review.toml",
+      "sha256": "d17dc161c4bacff6248a2c6e5d0d0691024bd7fc53e652deca5f237a8db31907"
+    },
+    {
+      "path": "/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.codex/config.toml",
+      "sha256": "b142104dd6e0a5198fff10d7429594e6eb21a4f864622365eed8afbe53b54440"
+    }
+  ]
+}

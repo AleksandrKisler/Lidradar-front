@@ -65,9 +65,9 @@ const loadedAt = computed(() =>
 const VIEW_KEY = 'lidradar.radar.view'
 function readView(): 'tiles' | 'list' {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'tiles'
+    return localStorage.getItem(VIEW_KEY) === 'tiles' ? 'tiles' : 'list'
   } catch {
-    return 'tiles'
+    return 'list'
   }
 }
 const view = ref<'tiles' | 'list'>(readView())
@@ -119,17 +119,18 @@ onScopeDispose(() => clearInterval(timer))
 
 <template>
   <section aria-labelledby="risk-feed-title" class="@container flex flex-col gap-4 md:gap-5">
-    <div class="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2 md:gap-y-4">
-      <h2 id="risk-feed-title" class="text-xl leading-7 font-semibold text-ink">
-        Требуют внимания<template v-if="total !== undefined"
-          ><span class="max-lg:hidden"> · {{ total }}</span></template
+    <div class="feed-toolbar">
+      <slot name="filters" />
+      <div class="feed-view flex items-center justify-between gap-4">
+        <h2
+          id="risk-feed-title"
+          class="text-xl leading-7 font-semibold text-ink max-md:sr-only lg:sr-only"
         >
-      </h2>
-      <slot name="filters-button" />
-      <div class="flex w-full items-center justify-between gap-4 max-md:min-h-11 lg:w-auto">
-        <p class="text-sm leading-5 text-muted">Сначала важные ↓</p>
+          Активные риски
+        </h2>
+        <p class="sr-only">Сначала важные ↓</p>
         <div
-          class="flex gap-1 rounded-field bg-segment max-md:hidden max-lg:h-11 lg:mr-7 lg:h-8"
+          class="flex gap-1 rounded-full bg-panel p-1 max-md:hidden"
           role="group"
           aria-label="Представление"
         >
@@ -139,10 +140,8 @@ onScopeDispose(() => clearInterval(timer))
             type="button"
             :aria-pressed="view === item.value"
             :class="[
-              'rounded-field text-sm leading-5 font-medium max-lg:h-11 max-lg:w-[85px] max-lg:text-base lg:h-8 lg:w-[94px]',
-              view === item.value
-                ? 'border border-line bg-paper text-brand'
-                : 'text-secondary hover:text-ink',
+              'min-h-9 min-w-[85px] rounded-full px-3 text-sm leading-5 font-medium',
+              view === item.value ? 'bg-paper text-ink shadow-sm' : 'text-ink hover:bg-paper/50',
             ]"
             @click="selectView(item.value)"
           >
@@ -151,8 +150,6 @@ onScopeDispose(() => clearInterval(timer))
         </div>
       </div>
     </div>
-
-    <slot name="filters" />
 
     <UiAlert
       v-if="query.isError.value && cards.length"
@@ -168,7 +165,7 @@ onScopeDispose(() => clearInterval(timer))
       :class="
         view === 'tiles'
           ? 'grid gap-x-4 gap-y-5 @[560px]:grid-cols-2 @[900px]:grid-cols-3'
-          : 'flex flex-col gap-5'
+          : 'flex flex-col gap-3'
       "
       role="status"
       aria-label="Загрузка рисков"
@@ -242,7 +239,7 @@ onScopeDispose(() => clearInterval(timer))
         :class="
           cardView === 'tiles'
             ? 'grid gap-x-4 gap-y-5 @[560px]:grid-cols-2 @[900px]:grid-cols-3'
-            : 'flex flex-col gap-5'
+            : 'flex flex-col gap-3'
         "
         aria-label="Список активных рисков"
       >
@@ -279,3 +276,29 @@ onScopeDispose(() => clearInterval(timer))
     </template>
   </section>
 </template>
+
+<style scoped>
+.feed-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+@media (min-width: 1024px) {
+  .feed-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid white;
+    border-radius: 28px;
+    background: #ffffff7a;
+    box-shadow: 0 4px 16px #3c587d0e;
+  }
+}
+@media (max-width: 767px) {
+  .feed-view {
+    display: none;
+  }
+}
+</style>

@@ -37,6 +37,7 @@ export interface RiskCardViewModel {
   reason: string
   contactName: string
   serviceName: string | null
+  providerLabel: string | null
   channelName: string | null
   /** Точка риска: имя берёт витрина из списка точек организации. */
   locationId: string | null
@@ -106,6 +107,13 @@ export function toRiskCard(detail: RiskDetail): RiskCardViewModel {
     reason: risk.reason,
     contactName: contact?.displayName?.trim() || UNNAMED_CONTACT,
     serviceName: service?.name ?? null,
+    providerLabel: channel
+      ? channel.provider === 'VK_COMMUNITY'
+        ? 'VK'
+        : channel.provider === 'CONNECTED_BUSINESS_BOT'
+          ? 'Telegram'
+          : null
+      : null,
     channelName: channel?.name ?? null,
     locationId: risk.locationId ?? null,
     potential: currency ? formatMoney(opportunity?.potentialRevenue ?? null, currency) : null,

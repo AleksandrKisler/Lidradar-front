@@ -47,14 +47,14 @@ const tiles = computed(() => {
     },
     {
       key: 'potential',
-      label: 'Потенциальная выручка',
+      label: 'Потенциал сделок под риском',
       value: unknown > 0 ? knownPotential(summary) : (money(summary.potentialRevenue) ?? '—'),
       unknownSum: unknown > 0,
       note: unknown > 0 ? `сделок без суммы: ${unknown}` : 'оценка открытых сделок под риском',
     },
     {
       key: 'recovered',
-      label: 'Подтверждённо возвращённая выручка',
+      label: 'Возвращённая выручка',
       value: money(summary.confirmedRecoveredRevenue) ?? '—',
       unknownSum: false,
       // Подпись периода — RELEASE-SCOPE RC-04: значение `confirmedRecoveredRevenue` — за всё время.
@@ -94,57 +94,105 @@ const tiles = computed(() => {
       <p v-if="error" class="mb-2 text-xs leading-[18px] text-warning" role="status">
         Не удалось обновить сводку: показаны прежние значения.
       </p>
-      <div class="@container overflow-hidden rounded-[14px] border border-hairline bg-paper">
-        <!-- Телефон: «Активных рисков» отдельной строкой, деньги в две колонки, поля 12 px (Figma 630:7232);
-           планшет: три колонки;
-           десктоп: колонки с разделителями (Figma 21:2019, 630:6182, 630:7204).
-           Подпись, значение и примечание — общие строки сетки (subgrid): разная длина подписей
-           и «+ ?» не сдвигают значения соседних колонок. На десктопе строки фиксированы:
-           плитка 136 px, как в Figma 21:2019. -->
-        <ul
-          class="grid grid-cols-2 @[560px]:grid-cols-3 @[860px]:grid-cols-[248px_1fr_1fr] @[860px]:grid-rows-[44px_44px_48px] @[860px]:divide-x @[860px]:divide-hairline"
-        >
-          <li
-            v-for="tile in tiles"
-            :key="tile.key"
-            :class="[
-              'min-w-0 gap-1 p-3 @[560px]:p-4 @[860px]:gap-0 @[860px]:px-[23px] @[860px]:py-[18px]',
-              tile.key === 'open'
-                ? 'col-span-2 flex items-center justify-between gap-3 border-b border-hairline @[560px]:col-span-1 @[560px]:row-span-3 @[560px]:grid @[560px]:grid-rows-subgrid @[560px]:items-start @[560px]:border-b-0'
-                : 'row-span-3 grid grid-rows-subgrid content-start',
-            ]"
-          >
-            <p
-              class="text-sm leading-5 font-medium text-muted @[560px]:text-meta @[560px]:leading-[18px] @[860px]:mb-[7px]"
+      <ul class="quiet-metrics">
+        <li v-for="tile in tiles" :key="tile.key" :class="tile.key === 'open' ? 'quiet-open' : ''">
+          <p class="text-[15px] leading-[22px] text-ink">{{ tile.label }}</p>
+          <p class="text-[28px] leading-[34px] font-semibold text-ink tabular-nums">
+            {{ tile.value
+            }}<template v-if="tile.unknownSum"
+              ><span aria-hidden="true"> + ?</span
+              ><span class="sr-only"> плюс сделки без суммы</span></template
             >
-              {{ tile.label }}
-            </p>
-            <p
-              :class="[
-                'self-start font-semibold tabular-nums @[560px]:text-4xl @[560px]:leading-10 @[860px]:text-[36px] @[860px]:leading-[44px] @[860px]:tracking-[-0.8px]',
-                // На 320 px финансовая колонка уже длинного числа; 20/28 — шкала UI kit.
-                // С 340 px ширины сводки возвращается прежний metric (375/390 и шире).
-                tile.key === 'open' ? 'text-metric' : 'text-xl @[340px]:text-metric',
-                tile.key === 'recovered' ? 'text-money' : 'text-ink',
-              ]"
-            >
-              {{ tile.value }}
-              <template v-if="tile.unknownSum">
-                <span class="text-muted" aria-hidden="true">+&nbsp;?</span>
-                <span class="sr-only">плюс сделки без суммы</span>
-              </template>
-            </p>
-            <p
-              :class="[
-                'text-xs leading-[18px] text-muted @[860px]:mt-3',
-                tile.key === 'open' ? 'text-right @[560px]:text-left' : '',
-              ]"
-            >
-              {{ tile.note }}
-            </p>
-          </li>
-        </ul>
-      </div>
+          </p>
+          <p class="text-[14px] leading-[20px] text-ink">{{ tile.note }}</p>
+        </li>
+      </ul>
     </template>
   </section>
 </template>
+
+<style scoped>
+.quiet-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  padding: 16px 24px;
+}
+.quiet-metrics li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1023px) {
+  .quiet-metrics {
+    padding: 16px;
+    gap: 16px;
+    border-radius: 24px;
+    background: #ffffffb8;
+  }
+}
+@media (max-width: 767px) {
+  .quiet-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+    row-gap: 0;
+  }
+  .quiet-metrics > li:not(.quiet-open) {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .quiet-open {
+    grid-column: span 2;
+    margin-bottom: 12px;
+    display: grid;
+    grid-template-columns: 1fr 1.5fr;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .quiet-open > p:last-child {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+    text-align: right;
+  }
+}
+</style>
+
+<style scoped>
+/* D4 3066:65419–65422: 112px quiet metrics; 16/22 + 28/34 + 16/22, gap4, py12. */
+@media (min-width: 1024px) {
+  .quiet-metrics {
+    grid-template-columns: 242px repeat(2, minmax(0, 1fr));
+    gap: 0;
+    padding: 0;
+    min-height: 112px;
+  }
+  .quiet-metrics > li {
+    display: flex;
+    min-height: 112px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 24px;
+  }
+  .quiet-metrics > li > p:first-child,
+  .quiet-metrics > li > p:last-child {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .quiet-metrics > li > p:first-child {
+    font-weight: 500;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .quiet-metrics {
+    row-gap: 0;
+  }
+  .quiet-metrics > li {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+}
+</style>

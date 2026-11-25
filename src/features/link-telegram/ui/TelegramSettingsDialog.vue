@@ -55,6 +55,8 @@ async function confirmDisconnect() {
 </script>
 <template>
   <UiSheetDialog
+    vnext
+    outlined-close
     :open="true"
     :title="disconnect ? 'Отключить Telegram?' : 'Личные уведомления в Telegram'"
     settings-redesign

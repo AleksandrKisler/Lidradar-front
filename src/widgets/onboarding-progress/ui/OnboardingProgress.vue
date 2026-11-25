@@ -1,12 +1,7 @@
 <script setup lang="ts">
-/**
- * Шаги начала работы горизонтальным рядом (Figma «Начало работы»): выполненные — галочка, текущий —
- * синий кружок и подпись, дальше серые. Выполненность берётся из серверного статуса, текущий шаг —
- * из маршрута. Показаны четыре обязательных шага; необязательная привязка уведомлений в ряд не входит.
- * На телефоне подписи свёрнуты в строку «Шаг n из 4 · название».
- */
+/** Пять экранов V2; личные уведомления не влияют на готовность источника. */
+import { computed, ref } from 'vue'
 import { UiIcon } from '@/shared/ui'
-import { computed } from 'vue'
 import {
   ONBOARDING_STEP_ORDER,
   isOnboardingStepDone,
@@ -15,75 +10,98 @@ import {
   type OnboardingStepKey,
 } from '@/entities/organization'
 
-const props = defineProps<{ status: OnboardingStatus | null; current: OnboardingStepKey | null }>()
-
-/** Шаг «Источник» отмечается галочкой, когда подключены и источник, и личные уведомления (Figma «Всё подключено»). */
-const channelLinked = computed(
-  () => props.status?.steps.find((step) => step.key === 'TELEGRAM_LINK')?.done ?? true,
-)
-/** Пока статус не получен (первая загрузка), шаги до текущего считаются пройденными: мастер идёт по порядку. */
-const assumedDone = (index: number) =>
-  props.status === null &&
-  props.current !== null &&
-  index < ONBOARDING_STEP_ORDER.indexOf(props.current)
+const props = defineProps<{
+  status: OnboardingStatus | null
+  current: OnboardingStepKey | null
+  disabled?: boolean
+}>()
+const emit = defineEmits<{ select: [step: OnboardingStepKey] }>()
+const expanded = ref(false)
 const steps = computed(() =>
   ONBOARDING_STEP_ORDER.filter((key) => key !== 'TELEGRAM_LINK').map((key, index) => ({
     key,
     number: index + 1,
     label: onboardingStepLabel(key),
-    done:
-      assumedDone(index) ||
-      (key === 'ORGANIZATION'
-        ? props.status !== null
-        : key === 'CHANNEL'
-          ? isOnboardingStepDone(props.status, key) && channelLinked.value
-          : isOnboardingStepDone(props.status, key)),
+    done: isOnboardingStepDone(props.status, key),
     current: key === props.current,
   })),
 )
 const currentStep = computed(() => steps.value.find((step) => step.current) ?? null)
+function select(key: OnboardingStepKey): void {
+  expanded.value = false
+  emit('select', key)
+}
 </script>
 
 <template>
-  <nav aria-label="Шаги начала работы" class="flex flex-col items-center gap-2 md:gap-3.5">
-    <p v-if="currentStep" class="text-meta leading-4 font-medium text-secondary">
-      Шаг {{ currentStep.number }} из {{ steps.length }}
-      <span class="md:hidden">· {{ currentStep.label }}</span>
-    </p>
-    <div class="relative w-full">
-      <div class="absolute top-[15px] right-[12.5%] left-[12.5%] h-px bg-line" aria-hidden="true" />
-      <ol class="grid grid-cols-4 md:h-[60px]">
-        <!-- Линия между центрами крайних кружков; кружки лежат поверх неё. -->
-        <li
-          v-for="step in steps"
-          :key="step.key"
-          class="flex flex-col items-center gap-2.5"
-          :aria-current="step.current ? 'step' : undefined"
-        >
-          <span
-            :class="[
-              'relative z-10 flex size-[30px] items-center justify-center rounded-full text-meta leading-[18px]',
-              step.done || step.current ? 'bg-brand text-white' : 'bg-segment text-secondary',
-            ]"
-            aria-hidden="true"
+  <nav aria-label="Шаги начала работы" class="relative flex flex-col gap-3 md:items-center">
+    <div class="flex items-center justify-between gap-3">
+      <p v-if="currentStep" class="text-sm leading-[22px] font-semibold text-secondary">
+        Шаг {{ currentStep.number }} из {{ steps.length }}
+      </p>
+      <button
+        type="button"
+        class="flex min-h-11 items-center gap-2 text-sm text-link md:hidden"
+        :disabled="disabled"
+        :aria-expanded="expanded"
+        aria-controls="onboarding-all-steps"
+        @click="expanded = !expanded"
+      >
+        Все шаги <UiIcon name="expand-more" class="size-5" />
+      </button>
+    </div>
+    <div class="flex gap-1.5 md:hidden" aria-hidden="true">
+      <span
+        v-for="step in steps"
+        :key="step.key"
+        :class="['h-1 flex-1 rounded-full', step.done || step.current ? 'bg-brand' : 'bg-line']"
+      />
+    </div>
+    <div
+      :class="[
+        'w-full',
+        expanded
+          ? 'max-md:absolute max-md:top-full max-md:z-20 max-md:mt-2 max-md:rounded-card max-md:border max-md:border-line max-md:bg-paper max-md:p-2 max-md:shadow-lg'
+          : 'max-md:hidden',
+      ]"
+    >
+      <div
+        class="absolute top-[52px] right-[10%] left-[10%] h-px bg-line max-md:hidden"
+        aria-hidden="true"
+      />
+      <ol id="onboarding-all-steps" class="grid md:grid-cols-5 md:gap-3">
+        <li v-for="step in steps" :key="step.key" :aria-current="step.current ? 'step' : undefined">
+          <button
+            type="button"
+            class="relative flex min-h-11 w-full items-center gap-3 rounded-control p-2 text-left disabled:cursor-default md:flex-col md:gap-2 md:p-0 md:text-center"
+            :disabled="disabled || (!step.done && !step.current)"
+            @click="select(step.key)"
           >
-            <UiIcon v-if="step.done" name="check" class="size-5" />
-            <template v-else>{{ step.number }}</template>
-          </span>
-          <span
-            :class="[
-              'hidden text-sm leading-[17px] md:block',
-              step.current ? 'font-semibold text-link' : 'text-secondary',
-            ]"
-            aria-hidden="true"
-          >
-            {{ step.label }}
-          </span>
-          <!-- Название и состояние шага читаются на любой ширине, в том числе когда видимая подпись скрыта. -->
-          <span class="sr-only"
-            >{{ step.label }}
-            {{ step.done ? 'выполнено' : step.current ? 'текущий шаг' : '' }}</span
-          >
+            <span
+              :class="[
+                'relative z-10 flex size-9 shrink-0 items-center justify-center rounded-full border border-white text-base shadow-sm',
+                step.done || step.current
+                  ? 'bg-brand font-semibold text-white'
+                  : 'bg-paper/50 text-ink',
+              ]"
+              aria-hidden="true"
+            >
+              <UiIcon v-if="step.done && !step.current" name="check" class="size-5" />
+              <template v-else>{{ step.number }}</template>
+            </span>
+            <span
+              :class="[
+                'text-sm leading-[22px] md:whitespace-nowrap',
+                step.current ? 'font-semibold text-link' : 'text-ink',
+              ]"
+              aria-hidden="true"
+              >{{ step.label }}</span
+            >
+            <span class="sr-only"
+              >{{ step.label }}
+              {{ step.current ? 'текущий шаг' : step.done ? 'выполнено' : '' }}</span
+            >
+          </button>
         </li>
       </ol>
     </div>

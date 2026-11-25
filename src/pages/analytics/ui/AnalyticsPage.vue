@@ -214,7 +214,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-6">
+  <div class="vnext analytics-page flex min-w-0 flex-col gap-6">
     <header class="flex items-start justify-between gap-3">
       <div class="min-w-0">
         <h1
@@ -226,16 +226,6 @@ onMounted(() => {
           {{ pageDescription }}
         </p>
       </div>
-      <button
-        type="button"
-        class="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-paper hover:bg-canvas disabled:opacity-50"
-        aria-label="Обновить аналитику"
-        :aria-busy="refreshing"
-        :disabled="refreshing || !activeRange"
-        @click="refresh"
-      >
-        <UiGlyph name="refresh" class="size-5" />
-      </button>
     </header>
     <UiErrorState
       v-if="organization.isError.value"
@@ -244,26 +234,15 @@ onMounted(() => {
       @retry="organization.refetch()"
     />
     <template v-else>
-      <PeriodPicker
-        :key="tenantId ?? ''"
-        :range="range"
-        :time-zone="timeZone"
-        :error="rangeError"
-        @update:range="setRange"
-      />
-      <div
-        class="grid w-full max-w-[516px] grid-cols-[minmax(0,140fr)_minmax(0,220fr)_minmax(0,140fr)] gap-1 rounded-control bg-line p-1"
-        role="tablist"
-        aria-label="Разделы аналитики"
-      >
+      <div class="analytics-tabs" role="tablist" aria-label="Разделы аналитики">
         <button
           v-for="(tab, index) in tabs"
           :id="`analytics-tab-${tab.id}`"
           :key="tab.id"
           role="tab"
           type="button"
-          class="min-h-[46px] min-w-0 rounded-control px-2 text-sm font-medium"
-          :class="activeTab === tab.id ? 'bg-paper text-brand' : 'text-secondary hover:bg-paper/50'"
+          class="analytics-tab"
+          :class="activeTab === tab.id ? 'is-current' : ''"
           :aria-selected="activeTab === tab.id"
           :aria-controls="`analytics-panel-${tab.id}`"
           :tabindex="activeTab === tab.id ? 0 : -1"
@@ -271,6 +250,25 @@ onMounted(() => {
           @keydown="tabKey($event, index)"
         >
           {{ tab.label }}
+        </button>
+      </div>
+      <div class="analytics-period-row">
+        <PeriodPicker
+          :key="tenantId ?? ''"
+          :range="range"
+          :time-zone="timeZone"
+          :error="rangeError"
+          @update:range="setRange"
+        />
+        <button
+          type="button"
+          class="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-paper hover:bg-canvas disabled:opacity-50"
+          aria-label="Обновить аналитику"
+          :aria-busy="refreshing"
+          :disabled="refreshing || !activeRange"
+          @click="refresh"
+        >
+          <UiGlyph name="refresh" class="size-5" />
         </button>
       </div>
       <p v-if="rangeError" class="text-sm text-secondary">
@@ -285,13 +283,16 @@ onMounted(() => {
         tabindex="0"
       >
         <template v-if="activeTab === 'overview'">
-          <AnalyticsError
-            v-if="summary.isError.value"
-            :error="summary.error.value"
-            title="Не удалось загрузить сводку"
-            :description="overviewErrorDescription"
-            @retry="summary.refetch()"
-          />
+          <OverviewPanel v-if="summary.isError.value" :currency="currency">
+            <template #state
+              ><AnalyticsError
+                :error="summary.error.value"
+                title="Не удалось загрузить сводку"
+                :description="overviewErrorDescription"
+                embedded
+                @retry="summary.refetch()"
+            /></template>
+          </OverviewPanel>
           <OverviewPanel v-else-if="summaryData" :summary="summaryData" />
           <div v-else role="status" aria-label="Загрузка сводки">
             <AnalyticsLoading variant="overview" :currency="currency" :time-zone="timeZone" />
@@ -301,6 +302,8 @@ onMounted(() => {
           v-else-if="activeTab === 'quality'"
           :summary="summaryData"
           :report="precisionData"
+          :summary-error="summary.isError.value"
+          :precision-error="precision.isError.value"
           :time-zone="timeZone"
         >
           <template v-if="!summaryData" #summary-state>
@@ -331,6 +334,9 @@ onMounted(() => {
         <PaymentsPanel
           v-else
           :summary="summaryData"
+          :currency="currency"
+          :summary-error="summary.isError.value"
+          :journal-error="initialPaymentsError"
           :items="paymentRows"
           :has-more="payments.hasNextPage.value"
           :loading-more="payments.isFetchingNextPage.value"
@@ -369,3 +375,54 @@ onMounted(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+.analytics-page {
+  gap: 20px;
+}
+.analytics-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--color-line);
+  padding-bottom: 12px;
+}
+.analytics-tab {
+  min-height: 44px;
+  padding: 10px 24px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 15px;
+  line-height: 22px;
+}
+.analytics-tab.is-current {
+  border-color: var(--color-brand);
+  background: var(--color-paper);
+}
+.analytics-tab:hover {
+  background: var(--color-paper);
+}
+.analytics-period-row {
+  display: flex;
+  gap: 16px;
+  align-items: start;
+  justify-content: space-between;
+  margin-top: -8px;
+}
+.analytics-period-row :deep(form) {
+  flex: 1;
+}
+.analytics-period-row > button {
+  background: rgba(255, 255, 255, 0.38);
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 8px 24px #3c587d1a;
+}
+@media (min-width: 768px) {
+  header p {
+    font-size: 17px;
+    line-height: 24px;
+  }
+  header h1 {
+    font-size: 44px;
+    line-height: 55px;
+  }
+}
+</style>

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 import TelegramInstructionDialog from '@/features/connect-channel/ui/TelegramInstructionDialog.vue'
@@ -41,6 +42,7 @@ describe('инструкция интеграций: opt-in approved adaptives',
     document.body.innerHTML = ''
     resize(originalWidth)
     vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it.each([undefined, false])(
@@ -127,8 +129,9 @@ describe('инструкция интеграций: opt-in approved adaptives',
     await flushPromises()
     const zoom = body().findAll('[role="dialog"]').at(-1)!
     expect(zoom.text()).toContain('Шаг 3. Нажмите Open')
-    expect(zoom.get('img').attributes('src')).toContain('/guide-mobile/step-03.png')
-    expect(zoom.get('img').attributes('loading')).toBe('eager')
+    const illustration = zoom.get('[data-guide-illustration="iPhone"] > img')
+    expect(illustration.attributes('src')).toContain('/guide-mobile/step-03.png')
+    expect(illustration.attributes('loading')).toBe('eager')
     await buttonByText('Закрыть').trigger('click')
     await flushPromises()
     await vi.waitFor(() => expect(document.activeElement).toBe(source.element))
@@ -158,4 +161,270 @@ describe('инструкция интеграций: opt-in approved adaptives',
     expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
     expect(wrapper.emitted()).not.toHaveProperty('submit')
   })
+})
+
+describe('local deferred TG focus recovery', () => {
+  afterEach(() => {
+    mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+    document.body.innerHTML = ''
+    resize(originalWidth)
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+  async function closeZoomPending() {
+    const wrapper = await open(390, true)
+    const source = list().get('#guide-step-3 button')
+    ;(source.element as HTMLElement).focus()
+    await source.trigger('click')
+    await flushPromises()
+    const focus = vi.spyOn(source.element as HTMLElement, 'focus')
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
+    await buttonByText('Закрыть').trigger('click')
+    await flushPromises()
+    return { wrapper, source, focus }
+  }
+  it('restores the actual step in the cleanup macrotask, not in the unmount microtask', async () => {
+    const { source, focus } = await closeZoomPending()
+    expect(focus).not.toHaveBeenCalled()
+    await vi.runAllTimersAsync()
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(source.element)
+  })
+  it('waits for child visibility created only after ancestor completion', async () => {
+    const { source, focus } = await closeZoomPending()
+    const ancestor = source.element.parentElement!
+    let finishParent!: () => void,
+      finishChild!: () => void,
+      childStarted = false
+    const parentDone = new Promise<void>((resolve) => {
+      finishParent = () => {
+        childStarted = true
+        resolve()
+      }
+    })
+    const childDone = new Promise<void>((resolve) => {
+      finishChild = resolve
+    })
+    const transition = (finished: Promise<void>) => ({
+      transitionProperty: 'visibility',
+      effect: { getComputedTiming: () => ({ endTime: 0.01 }) },
+      finished,
+    })
+    Object.defineProperty(ancestor, 'getAnimations', {
+      configurable: true,
+      value: () => [transition(parentDone)],
+    })
+    Object.defineProperty(source.element, 'getAnimations', {
+      configurable: true,
+      value: () => (childStarted ? [transition(childDone)] : []),
+    })
+    await vi.runAllTimersAsync()
+    expect(focus).not.toHaveBeenCalled()
+    finishParent()
+    await flushPromises()
+    expect(childStarted).toBe(true)
+    expect(focus).not.toHaveBeenCalled()
+    finishChild()
+    await flushPromises()
+    expect(document.activeElement).toBe(source.element)
+  })
+  it('does not cancel recovery for a resize without a width/layout change', async () => {
+    const { source } = await closeZoomPending()
+    resize(390)
+    await flushPromises()
+    await vi.runAllTimersAsync()
+    expect(document.activeElement).toBe(source.element)
+  })
+  it.each([false, true])(
+    'waits for finite visibility completion and preserves late user focus=%s',
+    async (newFocus) => {
+      const { source, focus } = await closeZoomPending()
+      let finish!: () => void
+      const finished = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      Object.defineProperty(source.element, 'getAnimations', {
+        configurable: true,
+        value: () => [
+          {
+            transitionProperty: 'visibility',
+            effect: { getComputedTiming: () => ({ endTime: 0.01 }) },
+            finished,
+          },
+          // Neither unrelated keyframes nor an infinite visibility effect may block recovery.
+          {
+            effect: { getComputedTiming: () => ({ endTime: Infinity }) },
+            finished: new Promise(() => {}),
+          },
+          {
+            transitionProperty: 'visibility',
+            effect: { getComputedTiming: () => ({ endTime: Infinity }) },
+            finished: new Promise(() => {}),
+          },
+        ],
+      })
+      await vi.runAllTimersAsync()
+      expect(focus).not.toHaveBeenCalled()
+      const other = body().get('nav button').element as HTMLButtonElement
+      if (newFocus) other.focus()
+      finish()
+      await flushPromises()
+      if (newFocus) {
+        expect(focus).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(other)
+      } else expect(document.activeElement).toBe(source.element)
+    },
+  )
+  it('does not refocus after unmount while a visibility transition is completing', async () => {
+    const { wrapper, source, focus } = await closeZoomPending()
+    let cancel!: (reason: unknown) => void
+    const finished = new Promise<void>((_, reject) => {
+      cancel = reject
+    })
+    Object.defineProperty(source.element, 'getAnimations', {
+      configurable: true,
+      value: () => [
+        {
+          transitionProperty: 'visibility',
+          effect: { getComputedTiming: () => ({ endTime: 0.01 }) },
+          finished,
+        },
+      ],
+    })
+    await vi.runAllTimersAsync()
+    wrapper.unmount()
+    cancel(new Error('transition canceled'))
+    await flushPromises()
+    expect(focus).not.toHaveBeenCalled()
+  })
+  it.each(['rotation', 'parent-close', 'reopen', 'replace-zoom', 'unmount'] as const)(
+    'cancels a queued zoom return on %s',
+    async (cause) => {
+      const { wrapper, focus } = await closeZoomPending()
+      if (cause === 'rotation') resize(834)
+      if (cause === 'parent-close') await wrapper.setProps({ open: false })
+      if (cause === 'reopen') {
+        await wrapper.setProps({ open: false })
+        await wrapper.setProps({ open: true })
+      }
+      if (cause === 'replace-zoom') await list().get('#guide-step-4 button').trigger('click')
+      if (cause === 'unmount') wrapper.unmount()
+      await flushPromises()
+      await vi.runAllTimersAsync()
+      expect(focus).not.toHaveBeenCalled()
+    },
+  )
+  it('does not steal new user focus while the return is queued', async () => {
+    const { focus } = await closeZoomPending()
+    const other = document.createElement('button')
+    document.body.append(other)
+    other.focus()
+    await vi.runAllTimersAsync()
+    expect(focus).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(other)
+  })
+  it.each(['disabled', 'hidden', 'aria-hidden'] as const)(
+    'does not refocus a now %s invoker',
+    async (state) => {
+      const { source, focus } = await closeZoomPending()
+      if (state === 'disabled') (source.element as HTMLButtonElement).disabled = true
+      else if (state === 'hidden') (source.element as HTMLElement).style.visibility = 'hidden'
+      else source.element.setAttribute('aria-hidden', 'true')
+      await vi.runAllTimersAsync()
+      expect(focus).not.toHaveBeenCalled()
+    },
+  )
+  it.each(['normal', 'new-focus', 'rotation', 'reopen'] as const)(
+    'handles intentional v-if dismissal without stealing focus after %s',
+    async (cause) => {
+      const show = ref(true),
+        caller = document.createElement('button')
+      document.body.append(caller)
+      caller.focus()
+      const wrapper = mount(
+        defineComponent(
+          () => () =>
+            show.value
+              ? h(TelegramInstructionDialog, {
+                  open: true,
+                  'onUpdate:open': (value: boolean) => {
+                    show.value = value
+                  },
+                  returnFocus: () => caller,
+                })
+              : null,
+        ),
+        { attachTo: document.body },
+      )
+      mounted.push(wrapper)
+      await flushPromises()
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout'],
+      })
+      await buttonByText('Вернуться к подключению').trigger('click')
+      await flushPromises()
+      expect(wrapper.findComponent(TelegramInstructionDialog).exists()).toBe(false)
+      const focus = vi.spyOn(caller, 'focus')
+      if (cause === 'new-focus') {
+        const other = document.createElement('button')
+        document.body.append(other)
+        other.focus()
+      }
+      if (cause === 'rotation') resize(834)
+      if (cause === 'reopen') {
+        show.value = true
+        await flushPromises()
+      }
+      await vi.runAllTimersAsync()
+      if (cause === 'normal') expect(document.activeElement).toBe(caller)
+      else expect(focus).not.toHaveBeenCalled()
+    },
+  )
+  it('external/context unmount never queues a return to the old caller', async () => {
+    const caller = document.createElement('button')
+    document.body.append(caller)
+    caller.focus()
+    const wrapper = mount(TelegramInstructionDialog, {
+      props: { open: true, returnFocus: () => caller },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    await flushPromises()
+    const focus = vi.spyOn(caller, 'focus')
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+    })
+    wrapper.unmount()
+    await flushPromises()
+    await vi.runAllTimersAsync()
+    expect(focus).not.toHaveBeenCalled()
+  })
+  it.each(['same', 'different'] as const)(
+    'resolves a replaced callback to the %s actual DOM target',
+    async (kind) => {
+      const caller = document.createElement('button'),
+        other = document.createElement('button')
+      document.body.append(caller, other)
+      const wrapper = mount(TelegramInstructionDialog, {
+        props: { open: true, returnFocus: () => caller },
+        attachTo: document.body,
+      })
+      mounted.push(wrapper)
+      await vi.dynamicImportSettled()
+      await flushPromises()
+      await vi.waitFor(() => expect(buttonByText('Вернуться к подключению')).toBeDefined())
+      const focus = vi.spyOn(caller, 'focus')
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout'],
+      })
+      await buttonByText('Вернуться к подключению').trigger('click')
+      await wrapper.setProps({ returnFocus: () => (kind === 'same' ? caller : other) })
+      await flushPromises()
+      await vi.runAllTimersAsync()
+      if (kind === 'same') expect(document.activeElement).toBe(caller)
+      else expect(focus).not.toHaveBeenCalled()
+    },
+  )
 })

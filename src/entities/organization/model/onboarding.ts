@@ -7,6 +7,7 @@ import type { OnboardingStatus, OnboardingStepKey } from './types'
 
 export const ONBOARDING_STEP_ORDER: readonly OnboardingStepKey[] = [
   'ORGANIZATION',
+  'TARIFF',
   'LOCATION',
   'SERVICES',
   'CHANNEL',
@@ -15,8 +16,9 @@ export const ONBOARDING_STEP_ORDER: readonly OnboardingStepKey[] = [
 
 const labels: Record<OnboardingStepKey, string> = {
   ORGANIZATION: 'Компания',
+  TARIFF: 'Тариф',
   LOCATION: 'Точка и график',
-  SERVICES: 'Услуги и цены',
+  SERVICES: 'Услуги',
   CHANNEL: 'Источник сообщений',
   TELEGRAM_LINK: 'Уведомления в Telegram',
 }

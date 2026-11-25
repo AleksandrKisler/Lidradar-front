@@ -30,3 +30,5 @@ export {
   useConnectionsQuery,
   useConnectionHealthQuery,
 } from './api/integration-api'
+
+export { repairVKConnection } from './api/integration-api'

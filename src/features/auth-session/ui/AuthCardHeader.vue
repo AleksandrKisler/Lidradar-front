@@ -13,19 +13,19 @@ defineProps<{
 </script>
 
 <template>
-  <div class="flex flex-col gap-2">
-    <p :class="['text-meta font-medium', danger ? 'text-danger' : 'text-secondary']">
+  <div class="flex flex-col gap-1.5">
+    <p
+      data-testid="auth-eyebrow"
+      :class="['text-[15px] leading-[22px] font-semibold', danger ? 'text-danger' : 'text-ink']"
+    >
       {{ eyebrow }}
     </p>
-    <h1
-      tabindex="-1"
-      class="text-metric font-semibold text-ink focus:outline-none md:text-4xl md:leading-10"
-    >
+    <h1 tabindex="-1" class="text-[28px] leading-[34px] font-semibold text-ink focus:outline-none">
       {{ title }}
     </h1>
     <p
       v-if="description"
-      class="text-note break-words text-secondary"
+      class="text-base leading-[22px] break-words text-ink"
       data-testid="auth-card-description"
     >
       {{ description }}

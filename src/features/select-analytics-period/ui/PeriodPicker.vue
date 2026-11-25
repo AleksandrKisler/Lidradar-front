@@ -2,7 +2,7 @@
 /** Applied dates belong to the URL; the modal owns an isolated draft. */
 import { computed, ref, useId, watch } from 'vue'
 import { formatCalendarDate, useMediaQuery } from '@/shared/lib'
-import { UiButton, UiDialog, UiInput } from '@/shared/ui'
+import { UiButton, UiDialog, UiInput, UiGlyph } from '@/shared/ui'
 import { presetRange, rangeDays, sameRange, validateRange, type DateRange } from '@/entities/report'
 
 const props = defineProps<{ range: DateRange; timeZone: string; error: string | null }>()
@@ -23,6 +23,14 @@ const caption = computed(() => {
     return `${Number(from.slice(8))} — ${date(to)} ${to.slice(0, 4)}`
   if (from.slice(0, 4) === to.slice(0, 4)) return `${date(from)} — ${date(to)} ${to.slice(0, 4)}`
   return `${date(from)} ${from.slice(0, 4)} — ${date(to)} ${to.slice(0, 4)}`
+})
+const spansYears = computed(() => props.range.from.slice(0, 4) !== props.range.to.slice(0, 4))
+const compactCaption = computed(() => {
+  const { from, to } = props.range
+  if (props.error || from.slice(0, 7) === to.slice(0, 7)) return null
+  const numericDate = (value: string) => value.split('-').reverse().join('.')
+  const start = numericDate(from)
+  return `${spansYears.value ? start : start.slice(0, 5)} — ${numericDate(to)}`
 })
 const activePreset = computed(() =>
   presets.find((days) => sameRange(presetRange(days, props.timeZone), props.range)),
@@ -53,16 +61,23 @@ function openPicker(event: MouseEvent): void {
 </script>
 
 <template>
-  <form class="flex min-w-0 flex-col gap-6" aria-label="Период аналитики" @submit.prevent>
-    <div class="flex min-w-0 flex-wrap items-center gap-3">
+  <form
+    class="analytics-period flex min-w-0 flex-col gap-3"
+    aria-label="Период аналитики"
+    @submit.prevent
+  >
+    <div class="@container flex min-w-0 flex-wrap items-center gap-3">
       <UiButton
         variant="secondary"
-        class="h-auto! min-h-input w-full px-3! py-3 whitespace-normal! sm:w-[280px]"
+        class="period-trigger w-full max-w-full px-3!"
+        :class="{ 'period-trigger--spans-years': spansYears }"
         aria-haspopup="dialog"
         :aria-expanded="open"
         @click="openPicker"
       >
-        {{ caption }}
+        <span :class="{ 'period-caption-full': compactCaption }">{{ caption }}</span>
+        <span v-if="compactCaption" class="period-caption-compact">{{ compactCaption }}</span>
+        <UiGlyph name="calendar" class="size-5 shrink-0" />
       </UiButton>
       <div class="flex w-full gap-1 sm:w-auto" role="group" aria-label="За последние">
         <button
@@ -81,7 +96,7 @@ function openPicker(event: MouseEvent): void {
           {{ days }} дней
         </button>
       </div>
-      <p class="hidden text-xs text-secondary sm:block">
+      <p class="sr-only">
         {{ timeZone }}<template v-if="!error"> · {{ rangeDays(range) }} дней</template>
       </p>
     </div>
@@ -159,3 +174,63 @@ function openPicker(event: MouseEvent): void {
     </form>
   </UiDialog>
 </template>
+
+<style scoped>
+.period-caption-compact {
+  display: none;
+}
+@container (max-width: 309px) {
+  .period-caption-full {
+    display: none;
+  }
+  .period-caption-compact {
+    display: inline;
+    font-size: 14px;
+  }
+}
+@container (max-width: 399px) {
+  .period-trigger--spans-years .period-caption-full {
+    display: none;
+  }
+  .period-trigger--spans-years .period-caption-compact {
+    display: inline;
+    font-size: 14px;
+  }
+}
+@media (min-width: 640px) {
+  .period-trigger {
+    width: max-content;
+    min-width: min(236px, 100%);
+    height: 40px;
+    padding: 8px 12px !important;
+    font-size: 15px;
+    line-height: 22px;
+    border-radius: 20px;
+  }
+  .analytics-period [role='group'] {
+    border-radius: 20px;
+    padding: 4px;
+    background: var(--color-paper);
+    gap: 0;
+  }
+  .analytics-period [aria-pressed] {
+    height: 32px;
+    width: 98px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 18px;
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .analytics-period [aria-pressed='true'] {
+    background: var(--color-brand);
+    color: white;
+  }
+}
+@media (min-width: 640px) and (max-width: 1199px) {
+  .analytics-period > div {
+    max-width: 310px;
+    gap: 12px;
+  }
+}
+</style>

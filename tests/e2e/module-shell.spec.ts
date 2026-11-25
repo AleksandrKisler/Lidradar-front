@@ -3,8 +3,8 @@ import { CONVERSATION_ID, mockOwner } from './fixtures/api'
 
 const modules = [
   { path: '/conversations', label: 'Диалоги', suffix: 'Все точки', date: true },
-  { path: '/analytics', label: 'Аналитика', suffix: null, date: true },
-  { path: '/integrations', label: 'Интеграции', suffix: null, date: true },
+  { path: '/analytics', label: 'Аналитика', suffix: 'Все точки', date: true },
+  { path: '/integrations', label: 'Интеграции', suffix: 'Все точки', date: true },
   { path: '/settings/company', label: 'Настройки', suffix: 'Настройки', date: false },
 ] as const
 
@@ -13,6 +13,27 @@ test.describe('общая оболочка C четырёх разделов', (
     await page.clock.setFixedTime(new Date('2026-10-25T11:30:00Z'))
     await mockOwner(page)
   })
+
+  for (const path of ['/analytics', '/integrations', '/settings/team', '/radar']) {
+    test(`desktop: сайдбар целиком в окне при прокрутке ${path}`, async ({ page }) => {
+      await page.setViewportSize({ width: 1366, height: 768 })
+      await page.goto(path)
+      const sidebar = page.locator('aside').filter({
+        has: page.getByRole('navigation', { name: 'Разделы', exact: true }),
+      })
+      const workspace = sidebar.getByText('Рабочее пространство', { exact: true })
+      await expect(workspace).toBeVisible()
+      await page.getByRole('main').evaluate((main) => {
+        main.style.minHeight = '220vh'
+      })
+      for (const scrollTop of [0, 500]) {
+        await page.evaluate((top) => window.scrollTo({ top, behavior: 'instant' }), scrollTop)
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollTop)
+        await expect(sidebar).toBeInViewport({ ratio: 1 })
+        await expect(workspace).toBeInViewport({ ratio: 1 })
+      }
+    })
+  }
 
   for (const width of [1440, 834, 390, 320]) {
     for (const module of modules) {
@@ -29,7 +50,10 @@ test.describe('общая оболочка C четырёх разделов', (
           module.suffix ? `Студия «Блик» / ${module.suffix}` : 'Студия «Блик»',
         )
         const date = context.getByText(/2026 · .*МСК/)
-        if (['/analytics', '/integrations'].includes(module.path) && width < 768)
+        if (
+          (module.path === '/analytics' && width < 1024) ||
+          (module.path === '/integrations' && width < 768)
+        )
           await expect(date).toBeHidden()
         else if (module.date) await expect(date).toBeVisible()
         else await expect(date).toHaveCount(0)
@@ -37,14 +61,17 @@ test.describe('общая оболочка C четырёх разделов', (
         await expect(gear).toBeVisible()
         if (module.label === 'Настройки') await expect(gear).toHaveAttribute('aria-current', 'page')
         else await expect(gear).not.toHaveAttribute('aria-current')
-        if (width >= 1024) {
+        // Company 1189:10892/1246:10274 retains its approved legacy shell.
+        // Analytics keeps its tablet sidebar; Dialogs/D3/Company use an appbar.
+        const companyShell = module.path === '/settings/company'
+        if (width >= 1024 || (module.path === '/analytics' && width >= 768)) {
           const aside =
             module.path === '/integrations'
               ? page
                   .locator('aside')
                   .filter({ has: page.getByRole('navigation', { name: 'Разделы', exact: true }) })
               : page.locator('aside')
-          expect((await aside.boundingBox())!.width).toBe(240)
+          expect((await aside.boundingBox())!.width).toBe(companyShell ? 240 : 224)
           const nav = aside.getByRole('navigation', { name: 'Разделы', exact: true })
           await expect(nav.getByRole('link')).toHaveCount(4)
           await expect(nav.getByRole('link', { name: 'Настройки', exact: true })).toHaveCount(0)
@@ -59,16 +86,37 @@ test.describe('общая оболочка C четырёх разделов', (
               (element) =>
                 innerHeight - element.closest('aside > div')!.getBoundingClientRect().bottom,
             )
-          if (module.path === '/analytics') {
+          {
             const workspace = await aside
               .getByText('Рабочее пространство', { exact: true })
               .boundingBox()
-            expect(workspace!.y).toBeLessThan(400)
-          } else expect(bottom).toBe(24)
+            const navBounds = (await nav.boundingBox())!
+            const sideBounds = (await aside.boundingBox())!
+            expect(workspace!.y).toBeGreaterThan(navBounds.y + navBounds.height)
+            expect(workspace!.y).toBeGreaterThan(sideBounds.y + sideBounds.height / 2)
+            const footerGap = await aside
+              .getByText('Рабочее пространство', { exact: true })
+              .evaluate((element) => {
+                const aside = element.closest('aside')!
+                return (
+                  aside.getBoundingClientRect().bottom -
+                  element.closest('aside > div')!.getBoundingClientRect().bottom
+                )
+              })
+            expect(Math.round(footerGap)).toBe(companyShell ? 24 : 25)
+          }
+          expect(bottom).toBeGreaterThanOrEqual(24)
         } else {
+          await expect(
+            page
+              .locator('aside')
+              .filter({ has: page.getByRole('navigation', { name: 'Разделы', exact: true }) }),
+          ).not.toBeVisible()
           const trigger = page.getByRole('button', { name: 'Меню', exact: true })
           const bar = page.locator('header').filter({ has: trigger })
-          expect((await bar.boundingBox())!.height).toBe(width >= 768 ? 72 : 64)
+          expect((await bar.boundingBox())!.height).toBe(
+            (module.path === '/analytics' || companyShell) && width >= 768 ? 72 : 64,
+          )
           await trigger.press('Enter')
           const menu = page.getByRole('dialog', { name: 'Меню', exact: true })
           await expect(menu).toBeVisible()
@@ -110,7 +158,7 @@ test.describe('общая оболочка C четырёх разделов', (
     await nav.getByRole('link', { name: 'Аналитика', exact: true }).click()
     await expect(page).toHaveURL(/\/analytics$/)
     const context = page.getByRole('main').locator(':scope > div').first()
-    await expect(context.locator('p').first()).toHaveText('Студия «Блик»')
+    await expect(context.locator('p').first()).toHaveText('Студия «Блик» / Все точки')
     await page.getByRole('link', { name: 'Настройки', exact: true }).click()
     await expect(page).toHaveURL(/\/settings\/company$/)
     await expect(context.locator('p').first()).toHaveText('Студия «Блик» / Настройки')

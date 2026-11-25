@@ -483,6 +483,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organization/tariffs": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the published tariff catalog */
+        get: operations["listTariffPlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/tariff": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the current assignment and resource occupancy */
+        get: operations["getOrganizationTariff"];
+        put?: never;
+        /**
+         * Confirm tariff terms as the current owner
+         * @description A successful command records an assignment revision and audit. Repeating the same intent is safe. Selecting a plan never grants payment consent.
+         */
+        post: operations["selectOrganizationTariff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/tariff/history": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** Read tariff assignment history as owner */
+        get: operations["getTariffHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organization/tariff/usage": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** Read monthly control volumes for the selected organization as owner */
+        get: operations["getOrganizationTariffUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/tariff-usage": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** Read tariff monitoring for one tenant as an active platform administrator */
+        get: operations["getAdminTariffUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organization/onboarding": {
         parameters: {
             query?: never;
@@ -780,7 +884,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create a channel connection
+         * Connect a channel in the selected tenant
          * @description OWNER-only (integration.manage). The webhook secret may be omitted: the server then issues a 256-bit base64url secret, returns it once in this response for providers without remote registration and persists only its SHA-256 verifier. CONNECTED_BUSINESS_BOT also requires botToken submitted once over TLS; the token is encrypted at rest with the connection as associated data, never logged and never returned (ADR 0045). Before anything is stored the token is confirmed with Telegram getMe and the bot id from getMe is reserved for this connection (ADR 0062): a token Telegram rejects is answered 400 CHANNEL_CREDENTIALS_REJECTED, an unreachable Telegram 503 CONNECTOR_UNAVAILABLE, and in both cases no connection is created. Older connections of the same bot that predate the bot id (migration 000031) are checked with getMe first: a working old token makes this request 409 CHANNEL_ALREADY_CONNECTED.
          */
         post: operations["connectChannel"];
@@ -810,6 +914,28 @@ export interface paths {
          * @description OWNER-only, idempotent soft disconnect. Raw-event history is preserved.
          */
         delete: operations["disconnectChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/{connectionId}/repair": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path: {
+                connectionId: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry verification or replace the key of the same VK community */
+        post: operations["repairVKConnection"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2399,9 +2525,83 @@ export interface components {
         AcceptedInvitation: {
             membership: components["schemas"]["MembershipSummary"];
         };
+        /** @enum {string} */
+        TariffId: "START" | "GROWTH" | "PRO";
+        TariffPlan: {
+            id: components["schemas"]["TariffId"];
+            status: string;
+            termsVersion: string;
+            /**
+             * Format: int64
+             * @description Monthly subscription price in kopecks.
+             */
+            monthlyPriceMinor: number;
+            /** @constant */
+            currency: "RUB";
+            sourceLimit: number;
+            locationLimit: number;
+            seatLimit: number;
+            conversationThreshold: number;
+            messageThreshold: number;
+        };
+        TariffCatalog: {
+            items: components["schemas"]["TariffPlan"][];
+        };
+        SelectTariff: {
+            tariffId: components["schemas"]["TariffId"];
+            termsVersion: string;
+            /**
+             * Format: int64
+             * @description Zero for initial selection.
+             */
+            expectedRevision: number;
+        };
+        TariffAssignment: {
+            /** Format: uuid */
+            tenantId: string;
+            tariffId: components["schemas"]["TariffId"];
+            termsVersion: string;
+            /** Format: int64 */
+            revision: number;
+            /** Format: uuid */
+            selectedBy: string;
+            /** Format: date-time */
+            selectedAt: string;
+        };
+        TariffMetric: {
+            /** Format: int64 */
+            used: number | null;
+            threshold: number | null;
+        };
+        TariffUsage: {
+            /** Format: uuid */
+            tenantId: string;
+            tariffId: components["schemas"]["TariffId"] | null;
+            termsVersion: string | null;
+            /** @description Current organization timezone. */
+            defaultTimezone: string;
+            /** @constant */
+            coverage: "UNKNOWN";
+            conversations: components["schemas"]["TariffMetric"];
+            messages: components["schemas"]["TariffMetric"];
+        };
+        OrganizationTariff: {
+            /** @description This organization must complete the tariff step. */
+            required: boolean;
+            assignment: components["schemas"]["TariffAssignment"] | null;
+            locationUsed: number;
+            locationLimit: number | null;
+            seatUsed: number;
+            seatLimit: number | null;
+            sourceUsed: number;
+            sourceLimit: number | null;
+        };
+        TariffHistory: {
+            items: components["schemas"]["TariffAssignment"][];
+        };
         OnboardingStep: {
             /** @enum {string} */
-            key: "ORGANIZATION" | "LOCATION" | "SERVICES" | "CHANNEL" | "TELEGRAM_LINK";
+            key: "ORGANIZATION" | "TARIFF" | "LOCATION" | "SERVICES" | "CHANNEL" | "TELEGRAM_LINK";
             required: boolean;
             done: boolean;
         };
@@ -2420,7 +2620,7 @@ export interface components {
             /** @description Все обязательные шаги выполнены. */
             complete: boolean;
             /** @enum {string|null} */
-            nextStep: "ORGANIZATION" | "LOCATION" | "SERVICES" | "CHANNEL" | "TELEGRAM_LINK" | null;
+            nextStep: "ORGANIZATION" | "TARIFF" | "LOCATION" | "SERVICES" | "CHANNEL" | "TELEGRAM_LINK" | null;
             steps: components["schemas"]["OnboardingStep"][];
             facts: components["schemas"]["OnboardingFacts"];
             /** Format: date-time */
@@ -2536,12 +2736,13 @@ export interface components {
             active?: boolean;
         };
         /** @enum {string} */
-        ConnectorProvider: "TEST" | "IMPORT" | "GENERIC_WEBHOOK" | "CONNECTED_BUSINESS_BOT";
+        ConnectorProvider: "TEST" | "IMPORT" | "GENERIC_WEBHOOK" | "CONNECTED_BUSINESS_BOT" | "VK_COMMUNITY";
         /** @enum {string} */
         ConnectionStatus: "ACTIVE" | "DEGRADED" | "ERROR" | "DISCONNECTED";
         /** @enum {string} */
         ConnectorCapability: "CAN_RECEIVE_MESSAGES" | "CAN_SEND_MESSAGES" | "CAN_IMPORT_HISTORY" | "CAN_RECEIVE_EDITS" | "CAN_RECEIVE_DELETES" | "CAN_RECEIVE_ATTACHMENTS" | "CAN_IDENTIFY_CONTACT";
         ChannelConnection: {
+            vk?: components["schemas"]["VKPollState"];
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2566,6 +2767,7 @@ export interface components {
             items: components["schemas"]["ChannelConnection"][];
         };
         ConnectionHealth: {
+            vk?: components["schemas"]["VKPollState"];
             status: components["schemas"]["ConnectionStatus"];
             /** Format: date-time */
             lastEventAt: string | null;
@@ -2590,6 +2792,7 @@ export interface components {
              */
             verification: "REMOTE" | "LOCAL";
         };
+        /** @description For VK_COMMUNITY provide the selected location, vk.accessToken and a command key. The key can be sent in clientRequestId or the Idempotency-Key header. */
         ConnectChannelRequest: {
             name: string;
             /** Format: uuid */
@@ -2598,6 +2801,42 @@ export interface components {
             webhookSecret?: string;
             /** @description Required only for CONNECTED_BUSINESS_BOT and rejected for other providers. */
             botToken?: string;
+            clientRequestId?: string;
+            vk?: components["schemas"]["VKCredentials"];
+        };
+        VKCredentials: {
+            accessToken: string;
+        };
+        RepairVK: {
+            /** Format: int64 */
+            expectedGeneration: number;
+            clientRequestId?: string;
+            vk?: components["schemas"]["VKCredentials"];
+        };
+        VKPollState: {
+            /** Format: int64 */
+            generation: number;
+            communityId: string;
+            communityName: string;
+            /** @enum {string} */
+            phase: "CHECKING" | "READY" | "RECOVERING" | "ACTION_REQUIRED" | "DISCONNECTED";
+            /** @enum {string} */
+            nextAction: "WAIT" | "CHECK_VK_SETTINGS" | "REPLACE_ACCESS_TOKEN" | "SEND_TEST_MESSAGES" | "NONE" | "REVIEW_COVERAGE_GAP" | "CONNECT";
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            settingsCheckedAt: string | null;
+            /** Format: date-time */
+            incomingAt: string | null;
+            /** Format: date-time */
+            outgoingAt: string | null;
+            coverageGaps: {
+                /** Format: date-time */
+                from: string;
+                /** Format: date-time */
+                until: string | null;
+                reason: string;
+            }[];
         };
         WebhookReceipt: {
             /** Format: uuid */
@@ -4634,6 +4873,178 @@ export interface operations {
             };
         };
     };
+    listTariffPlans: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published terms for comparison. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TariffCatalog"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getOrganizationTariff: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An unassigned organization has a null assignment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationTariff"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    selectOrganizationTariff: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectTariff"];
+            };
+        };
+        responses: {
+            /** @description Committed assignment revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TariffAssignment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Stale terms or assignment revision, conflicting replay, expired key, or incompatible resource occupancy. TARIFF_STRUCTURE_LIMIT and TARIFF_SOURCE_LIMIT include the measured use, allowed limit and list of blockers in error.details. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getTariffHistory: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Committed assignment revisions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TariffHistory"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getOrganizationTariffUsage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published thresholds for the assigned terms. Unavailable counts are null and coverage is UNKNOWN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TariffUsage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAdminTariffUsage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published thresholds for the assigned terms. Unavailable counts are null and coverage is UNKNOWN. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TariffUsage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getOnboardingStatus: {
         parameters: {
             query?: never;
@@ -5165,6 +5576,8 @@ export interface operations {
             header: {
                 /** @description Explicit Organization tenant selected from /auth/me memberships. */
                 "X-Tenant-ID": components["parameters"]["TenantId"];
+                /** @description Optional for Telegram connection recovery. For VK pass this header or clientRequestId. When both are present their values must match. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 provider: components["parameters"]["ConnectorProvider"];
@@ -5186,11 +5599,20 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectedChannel"];
                 };
             };
+            /** @description VK connection saved for verification. Receiving starts after a successful Bots Long Poll packet, which may be empty. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectedChannel"];
+                };
+            };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description CHANNEL_ALREADY_CONNECTED: the same bot already has a live connection, possibly in another organization; disconnect it first (ADR 0062). */
+            /** @description SOURCE_SLOT_LIMIT_REACHED for VK or TARIFF_SOURCE_LIMIT for Telegram when the shared source limit is reached. CHANNEL_ALREADY_CONNECTED if the community or bot already has a live binding. No other tenant is identified. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5199,7 +5621,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Telegram provisioning is not configured safely, or Telegram could not be reached to confirm the token (CONNECTOR_UNAVAILABLE); no connection is created. */
+            /** @description CONNECTOR_UNAVAILABLE when the provider or the required VK slot reservation is unavailable. Resolve an ambiguous command by replaying its key. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -5236,6 +5658,59 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description The local connection is disconnected, but Telegram webhook removal could not be verified. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    repairVKConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+                /** @description Same command key as clientRequestId if both are present. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                connectionId: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepairVK"];
+            };
+        };
+        responses: {
+            /** @description Persisted connection with its current generation. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelConnection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Generation changed or command conflicts with a prior request. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Provider unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

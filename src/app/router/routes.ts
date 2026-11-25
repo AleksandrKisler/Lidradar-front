@@ -154,6 +154,17 @@ export const routes: RouteRecordRaw[] = [
         meta: { access: 'session', title: 'Начало работы', onboardingStep: 'ORGANIZATION' },
       },
       {
+        path: 'onboarding/plan',
+        name: 'onboarding-plan',
+        component: () => import('@/pages/onboarding').then((m) => m.PlanPage),
+        meta: {
+          access: 'tenant',
+          permission: 'organization.manage',
+          title: 'Тариф',
+          onboardingStep: 'TARIFF',
+        },
+      },
+      {
         path: 'onboarding/location',
         name: 'onboarding-location',
         component: () => import('@/pages/onboarding').then((m) => m.LocationPage),
@@ -280,6 +291,18 @@ export const routes: RouteRecordRaw[] = [
             : 'settings-notifications',
           replace: true,
         }),
+      },
+      {
+        path: 'settings/tariff',
+        name: 'settings-tariff',
+        component: () => import('@/pages/settings').then((m) => m.SettingsTariffPage),
+        meta: {
+          access: 'tenant',
+          permission: 'organization.manage',
+          title: 'Тарифы',
+          shell: 'radar',
+          v2: true,
+        },
       },
       {
         path: 'settings/company',

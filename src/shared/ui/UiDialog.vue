@@ -94,6 +94,8 @@ import { useDialogReturnFocus } from './dialog-return-focus'
 const props = withDefaults(
   defineProps<{
     title: string
+    /** V2 только по явному выбору потребителя, включая телепортированное содержимое. */
+    vnext?: boolean | undefined
     description?: string | undefined
     /** `full` — экран целиком (мобильное меню); `drawer` — панель слева; `md` и `lg` — окно по центру. */
     size?: 'md' | 'lg' | 'full' | 'drawer' | undefined
@@ -110,6 +112,7 @@ const props = withDefaults(
   }>(),
   {
     description: '',
+    vnext: false,
     size: 'md',
     tone: 'light',
     dismissible: true,
@@ -172,12 +175,13 @@ const restoreFocus = useDialogReturnFocus(open, props.returnFocus)
       <DialogOverlay
         :class="[
           'fixed inset-0 z-40',
-          analyticsDaily || analyticsPeriod ? 'bg-black/28' : 'bg-nav/60',
+          analyticsDaily || analyticsPeriod ? 'bg-black/28' : vnext ? 'bg-black/20' : 'bg-nav/60',
         ]"
       />
       <DialogContent
         :class="[
           'fixed z-50',
+          vnext ? 'vnext' : '',
           size === 'drawer' ? 'overflow-hidden' : 'overflow-y-auto',
           analyticsPeriod
             ? 'inset-0 h-dvh w-full border border-line p-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[calc(100dvh-48px)] sm:w-[640px] sm:max-w-[calc(100%-48px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl'

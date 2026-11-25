@@ -378,7 +378,7 @@ describe('US-M04 source card states', () => {
     await vi.waitFor(() => expect(card.text()).toContain('Состояние прочитано'))
     expect(card.get('dl').text()).toMatch(/4 нояб\.,\s+00:15/)
     expect(card.get('dl').text()).toContain('Ещё не было')
-    expect(card.text()).toMatch(/Состояние прочитано 3 нояб\.,\s+15:30/)
+    expect(card.text()).toMatch(/Состояние прочитано 3 ноября,\s+15:30 МСК/)
     expect(card.text()).not.toContain('Проверка выполнена')
     expect(card.text()).not.toContain('Связь с Telegram проверена')
   })
@@ -441,7 +441,7 @@ describe('F-INT-01 organization timezone through the real page', () => {
 
     organization.resolve(json({ defaultTimezone: 'Europe/Moscow' }))
     await vi.waitFor(() => expect(card.get('dl').text()).toMatch(/3 нояб\.,\s+14:20/))
-    expect(card.get('.source-read').text()).toMatch(/3 нояб\.,\s+15:30/)
+    expect(card.get('.source-read').text()).toMatch(/3 ноября,\s+15:30 МСК/)
     expect(card.text()).not.toContain('Часовой пояс не загружен')
   })
 
@@ -488,7 +488,7 @@ describe('F-INT-01 organization timezone through the real page', () => {
     ).toEqual(['/api/v1/organization'])
     expect(client.getQueryData(integrationKeys.list('tenant-a'))).toEqual(cachedSources)
     expect(client.getQueryData(integrationKeys.health('tenant-a', base.id))).toEqual(cachedHealth)
-    expect(card.get('.source-read').text()).toMatch(/3 нояб\.,\s+15:30/)
+    expect(card.get('.source-read').text()).toMatch(/3 ноября,\s+15:30 МСК/)
     expect(page.findAll('button').some((item) => item.text() === 'Загрузить часовой пояс')).toBe(
       false,
     )
@@ -516,7 +516,7 @@ describe('F-INT-01 organization timezone through the real page', () => {
     await vi.waitFor(() => expect(page.findComponent(IntegrationCard).exists()).toBe(true))
     const card = page.getComponent(IntegrationCard)
     await vi.waitFor(() => expect(card.get('dl').text()).toMatch(/3 нояб\.,\s+14:20/))
-    expect(card.get('.source-read').text()).toMatch(/3 нояб\.,\s+15:30/)
+    expect(card.get('.source-read').text()).toMatch(/3 ноября,\s+15:30 МСК/)
     expect(card.text()).not.toContain('Часовой пояс не загружен')
     expect(card.text()).not.toMatch(/11:20|12:30/)
     expect(badge(card)).toBe('Активно')

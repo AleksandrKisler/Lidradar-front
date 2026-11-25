@@ -19,6 +19,81 @@ import {
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa']
 
+function loginHeading(page: Page): Locator {
+  return page.getByRole('heading', {
+    name: (page.viewportSize()?.width ?? 1280) < 768 ? 'Вход в аккаунт' : 'Вход в LidRadar',
+    exact: true,
+  })
+}
+function onboardingBack(page: Page): Locator {
+  return (page.viewportSize()?.width ?? 1280) < 768
+    ? page.getByRole('link', { name: 'Назад', exact: true })
+    : page.getByRole('button', { name: 'Назад', exact: true })
+}
+async function expectSelectedOnboardingLocation(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Точка и график', exact: true })).toBeVisible()
+  const selected = page
+    .getByRole('group', { name: 'Выбор графика', exact: true })
+    .getByTestId('location-card')
+    .filter({ hasText: 'Студия на Тверской' })
+  await expect(selected).toBeVisible()
+  await expect(selected).toHaveAttribute('aria-pressed', 'true')
+  await expect(selected).toHaveAttribute(
+    'aria-describedby',
+    'location-status-01990000-0000-7000-8000-000000000201',
+  )
+  await expect(
+    page.getByRole('heading', {
+      name: 'График · Студия на Тверской',
+      exact: true,
+    }),
+  ).toBeVisible()
+}
+
+/** D4 reason-first: идентичность карточки задаёт ID, а имя не обязано быть heading. */
+function riskCards(page: Page): Locator {
+  return page.getByRole('list', { name: 'Список активных рисков' }).locator('li[data-risk-id]')
+}
+function openRisk(page: Page, id = RISK_ID): Locator {
+  return page.locator(`[data-risk-id="${id}"]`).getByRole('link', {
+    name: 'Разобрать риск: Дмитрий Соколов',
+    exact: true,
+  })
+}
+/** Query сравнивается семантически и целиком, включая вложенный путь возврата. */
+async function expectWorkspaceURL(
+  page: Page,
+  pathname: string,
+  query: Record<string, string> = {},
+): Promise<void> {
+  const origin = new URL(
+    test.info().project.use.baseURL ?? process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4173',
+  ).origin
+  const entries = Object.entries(query)
+  await expect(page).toHaveURL(
+    (url) =>
+      url.origin === origin &&
+      url.pathname === pathname &&
+      url.searchParams.size === entries.length &&
+      entries.every(([key, value]) => url.searchParams.get(key) === value),
+  )
+}
+
+async function selectTelegramSource(page: Page): Promise<void> {
+  const tab = page
+    .getByRole('group', { name: 'Источник сообщений', exact: true })
+    .getByRole('button', { name: 'Telegram', exact: true })
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-pressed', 'true')
+}
+
+async function selectStartTariff(page: Page): Promise<void> {
+  await page.goto('/onboarding/plan')
+  await page.getByRole('radio', { name: 'Start', exact: true }).check()
+  await page.getByRole('button', { name: 'Подтвердить Start', exact: true }).click()
+  await expect(page).toHaveURL(/\/onboarding\/location$/)
+}
+
 async function expectNoAxeViolations(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze()
   expect(violations).toEqual([])
@@ -52,7 +127,7 @@ test.describe('гость', () => {
   test('защищённый адрес ведёт на вход с путём возврата', async ({ page }) => {
     await page.goto('/radar?severity=HIGH')
     await expect(page).toHaveURL(/\/login\?redirect=\/radar\?severity=HIGH$/)
-    await expect(page.getByRole('heading', { name: 'Вход в LidRadar' })).toBeVisible()
+    await expect(loginHeading(page)).toBeVisible()
     await expectNoAxeViolations(page)
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -143,20 +218,19 @@ test.describe('владелец организации', () => {
     await expect(page.getByText('Студия «Блик»').filter({ visible: true }).first()).toBeVisible()
     await expect(page.getByText('47 000 ₽')).toBeVisible()
     await expect(page.getByText('12 000 ₽')).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Дмитрий Соколов' })).toHaveCount(2)
+    await expect(riskCards(page)).toHaveCount(2)
+    expect(
+      await riskCards(page).evaluateAll((items) =>
+        items.map((item) => item.getAttribute('data-risk-id')),
+      ),
+    ).toEqual([RISK_ID, '01990000-0000-7000-8000-000000000302'])
     await expectNoAxeViolations(page)
 
-    // До 1024 px фильтры лежат в окне «Фильтры» (Figma 630:8248), от 1024 — в панели над лентой.
-    const narrow = (page.viewportSize()?.width ?? 0) < 1024
-    if (narrow) {
-      await page.getByRole('button', { name: 'Фильтры' }).click()
-      await page.getByRole('dialog').getByLabel('Важность').selectOption('CRITICAL')
-      await page.getByRole('button', { name: 'Готово' }).click()
-    } else {
-      await page.getByLabel('Важность').selectOption('CRITICAL')
-    }
+    // D4: inline фильтры доступны на всех адаптивах.
+    await page.getByRole('combobox', { name: 'Важность', exact: true }).selectOption('CRITICAL')
     await expect(page).toHaveURL(/severity=CRITICAL/)
-    await expect(page.getByRole('heading', { name: 'Дмитрий Соколов' })).toHaveCount(1)
+    await expect(riskCards(page)).toHaveCount(1)
+    await expect(page.locator(`[data-risk-id="${RISK_ID}"]`)).toBeVisible()
 
     // Представление ленты переключается без перезагрузки: список и плитки показывают ту же карточку.
     // На телефоне переключателя нет (Figma 630:7247), лента остаётся в сохранённом виде.
@@ -166,7 +240,8 @@ test.describe('владелец организации', () => {
         'aria-pressed',
         'true',
       )
-      await expect(page.getByRole('heading', { name: 'Дмитрий Соколов' })).toHaveCount(1)
+      await expect(riskCards(page)).toHaveCount(1)
+      await expect(page.locator(`[data-risk-id="${RISK_ID}"]`)).toBeVisible()
       await page.getByRole('button', { name: 'Плитки' }).click()
     } else {
       await expect(page.getByRole('group', { name: 'Представление' })).toHaveCount(0)
@@ -218,15 +293,28 @@ test.describe('владелец организации', () => {
     )
     // Чисел у вкладок нет: сводка не отдаёт разбивку по статусам.
     await expect(group).not.toContainText(/\d/)
-    await expect(page.getByRole('heading', { name: 'Дмитрий Соколов' })).toHaveCount(2)
+    await expect(riskCards(page)).toHaveCount(2)
+    expect(
+      await riskCards(page).evaluateAll((items) =>
+        items.map((item) => item.getAttribute('data-risk-id')),
+      ),
+    ).toEqual([RISK_ID, '01990000-0000-7000-8000-000000000302'])
     expect(feedRequests.at(-1)).toContain('active=true')
     expect(feedRequests.at(-1)).not.toContain('status=')
 
-    await expect(page.getByRole('heading', { name: 'Требуют внимания' })).toContainText('· 2')
+    const openCount = page
+      .getByRole('region', { name: 'Сводка', exact: true })
+      .getByRole('listitem')
+      .first()
+      .locator('p:nth-child(2)')
+    await expect(openCount).toHaveText('2')
     await group.getByRole('button', { name: 'Новые' }).click()
     await expect(page).toHaveURL(/status=OPEN/)
     // Число из сводки относится ко всем активным рискам: на вкладке в заголовке его нет.
-    await expect(page.getByRole('heading', { name: 'Требуют внимания' })).not.toContainText('·')
+    await expect(
+      page.getByRole('heading', { name: 'Активные риски', exact: true, includeHidden: true }),
+    ).not.toContainText('·')
+    await expect(openCount).toHaveText('2')
     await expect(page.getByText('Это все риски этой вкладки по выбранным фильтрам.')).toBeVisible()
     await expect(group.getByRole('button', { name: 'Новые' })).toHaveAttribute(
       'aria-pressed',
@@ -252,14 +340,7 @@ test.describe('владелец организации', () => {
         .filter({ visible: true })
         .getByRole('button', { name: 'В работе' }),
     ).toHaveAttribute('aria-pressed', 'true')
-    const narrow = (page.viewportSize()?.width ?? 0) < 1024
-    if (narrow) {
-      await page.getByRole('button', { name: 'Фильтры' }).click()
-      await page.getByRole('dialog').getByLabel('Важность').selectOption('CRITICAL')
-      await page.getByRole('button', { name: 'Готово' }).click()
-    } else {
-      await page.getByLabel('Важность').selectOption('CRITICAL')
-    }
+    await page.getByRole('combobox', { name: 'Важность', exact: true }).selectOption('CRITICAL')
     await expect(page).toHaveURL(/status=ACKNOWLEDGED/)
     await expect(page).toHaveURL(/severity=CRITICAL/)
 
@@ -315,26 +396,33 @@ test.describe('владелец организации', () => {
     ).toBeVisible()
   })
 
-  test('Radar на телефоне: фильтры в окне, список показывает те же карточки, меню открывается', async ({
-    page,
-  }) => {
+  test('Radar на телефоне: inline фильтры, те же карточки и доступное меню', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/radar')
     await expect(page.getByRole('heading', { name: 'Radar' })).toBeVisible()
-    // Боковая колонка скрыта: разделы открываются в меню, а «Фильтры» — в отдельном окне.
+    // D4 phone: разделы в меню, фильтры прямо над лентой.
     await expect(page.getByRole('navigation', { name: 'Разделы' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Меню' }).click()
-    await expect(
-      page.getByRole('dialog').getByRole('navigation', { name: 'Разделы' }),
-    ).toBeVisible()
+    const trigger = page.getByRole('button', { name: 'Меню', exact: true })
+    await trigger.press('Enter')
+    const menu = page.getByRole('dialog', { name: 'Меню', exact: true })
+    await expect(menu).toBeVisible()
+    expect((await menu.boundingBox())!.width).toBe(344)
+    const rows = menu.getByRole('navigation', { name: 'Разделы' }).getByRole('link')
+    await expect(rows).toHaveCount(4)
+    for (const row of await rows.all()) expect((await row.boundingBox())!.height).toBe(52)
+    await expect(menu.getByText('Рабочее пространство', { exact: true })).toBeVisible()
+    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden')
+    await page.mouse.click(370, 600)
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await trigger.press('Enter')
+    await expect(menu).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeFocused()
+    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe('hidden')
 
-    await page.getByRole('button', { name: 'Фильтры' }).click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('Важность').selectOption('CRITICAL')
-    await dialog.getByRole('button', { name: 'Готово' }).click()
-    await expect(dialog).toBeHidden()
+    await page.getByRole('combobox', { name: 'Важность', exact: true }).selectOption('CRITICAL')
     await expect(page).toHaveURL(/severity=CRITICAL/)
     // На телефоне список — те же карточки (Figma 630:7726), поэтому переключателя нет (630:7247):
     // ни горизонтальной прокрутки, ни потери ссылки.
@@ -346,7 +434,7 @@ test.describe('владелец организации', () => {
     ).toBe(true)
   })
 
-  test('окна UiDialog: Tab и Option+Tab не выводят фокус из меню, фильтров и формы приглашения', async ({
+  test('окна UiDialog: Tab и Option+Tab удерживают фокус в меню, подтверждении риска и форме приглашения', async ({
     page,
     browserName,
   }) => {
@@ -386,14 +474,16 @@ test.describe('владелец организации', () => {
     await expect(menu).toBeHidden()
     await expect(menuButton).toBeFocused()
 
-    const filtersButton = page.getByRole('button', { name: 'Фильтры' })
-    await openWithKeyboard(filtersButton)
-    const filters = page.getByRole('dialog', { name: 'Фильтры' })
-    await expect(filters).toBeVisible()
-    await expectTabCycle(filters, 8)
+    // Отдельного filter-dialog в D4 нет: проверяем существующий confirm-dialog риска.
+    await page.goto(`/risks/${RISK_ID}`)
+    const closeRiskButton = page.getByRole('button', { name: 'Закрыть риск…', exact: true })
+    await openWithKeyboard(closeRiskButton)
+    const closeRisk = page.getByRole('dialog', { name: 'Закрыть риск?', exact: true })
+    await expect(closeRisk).toBeVisible()
+    await expectTabCycle(closeRisk, 8)
     await page.keyboard.press('Escape')
-    await expect(filters).toBeHidden()
-    await expect(filtersButton).toBeFocused()
+    await expect(closeRisk).toBeHidden()
+    await expect(closeRiskButton).toBeFocused()
 
     // Форма с полями и кнопками нижней панели.
     await page.setViewportSize({ width: 1440, height: 1000 })
@@ -411,8 +501,8 @@ test.describe('владелец организации', () => {
 
   test('карточка риска: контекст, команды и история', async ({ page }) => {
     await page.goto('/radar?severity=CRITICAL')
-    await page.getByRole('link', { name: 'Дмитрий Соколов' }).first().click()
-    await expect(page).toHaveURL(new RegExp(`/risks/${RISK_ID}$`))
+    await openRisk(page).click()
+    await expectWorkspaceURL(page, `/risks/${RISK_ID}`, { returnTo: '/radar?severity=CRITICAL' })
     // Дизайн v2: заголовок — тип риска, клиент — в подзаголовке.
     await expect(page.getByRole('heading', { level: 1, name: 'Нет ответа клиенту' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Почему это риск' })).toBeVisible()
@@ -638,11 +728,11 @@ test.describe('владелец организации', () => {
     expect(headings.map((text) => text.trim())).toEqual([
       'Почему это риск',
       'Переписка',
+      'Потенциал сделки',
       'Рекомендация',
       'Работа по риску',
-      'Потенциал сделки',
-      'Этап сделки',
       'История',
+      'Этап сделки',
       'Оценка сигнала',
     ])
     // Подсказка про заметки связана с полем, а не только нарисована рядом.
@@ -662,7 +752,7 @@ test.describe('владелец организации', () => {
 
     // Выход на телефоне — прежним путём через аккаунт (оболочка C, Figma 1048:9359): ссылка
     // аккаунта и «Выйти» на его странице срабатывают с клавиатуры.
-    const account = page.getByRole('link', { name: 'Аккаунт, Мария Владелец' })
+    const account = page.locator('footer.package-profile').getByRole('link', { name: /^Аккаунт/ })
     await account.focus()
     await expect(account).toBeFocused()
     await page.keyboard.press('Enter')
@@ -697,7 +787,7 @@ test.describe('владелец организации', () => {
     await expect(page).toHaveURL(/\/login$/)
   })
 
-  test('боковая панель залита на всю высоту экрана при прокрутке длинной страницы', async ({
+  test('боковая панель D4 сохраняет inset, glass и доступность при прокрутке длинной страницы', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 700 })
@@ -714,6 +804,7 @@ test.describe('владелец организации', () => {
         return {
           top: Math.round(rect.top),
           bottom: Math.round(rect.bottom),
+          height: Math.round(rect.height),
           inner: window.innerHeight,
           bg: getComputedStyle(aside).backgroundColor,
           // Альфа-канал фона независимо от формата записи цвета (rgb, oklab, color-mix…).
@@ -725,14 +816,15 @@ test.describe('владелец организации', () => {
             return context.getImageData(0, 0, 1, 1).data[3]!
           })(),
           // Что реально лежит в левой нижней точке окна — сама панель.
-          hit: document.elementFromPoint(20, window.innerHeight - 4)?.closest('aside') != null,
+          hit: document.elementFromPoint(rect.left + 20, rect.bottom - 4)?.closest('aside') != null,
         }
       })
-      expect(box.top, `scroll ${y}`).toBe(0)
-      expect(box.bottom, `scroll ${y}`).toBeGreaterThanOrEqual(box.inner)
+      expect(box.top, `scroll ${y}`).toBe(21)
+      expect(box.bottom, `scroll ${y}`).toBe(box.inner - 21)
+      expect(box.height, `scroll ${y}`).toBe(box.inner - 42)
       expect(box.hit, `scroll ${y}: в нижней левой точке окна лежит панель`).toBe(true)
-      // Панель действительно залита: фон полностью непрозрачный (альфа-канал = 255).
-      expect(box.alpha, `scroll ${y}: ${box.bg}`).toBe(255)
+      // D4 glass: rgba(255,255,255,.48), canvas alpha round(.48*255)=122.
+      expect(box.alpha, `scroll ${y}: ${box.bg}`).toBe(122)
     }
   })
 
@@ -745,16 +837,16 @@ test.describe('владелец организации', () => {
     await expect(page.getByText('Действие записано.')).toBeVisible()
 
     await page.goto('/radar?status=ACKNOWLEDGED')
-    const card = page.getByRole('link', { name: 'Дмитрий Соколов' }).first()
+    const card = openRisk(page)
     await expect(card).toBeVisible()
     await page.reload()
-    await expect(page.getByRole('link', { name: 'Дмитрий Соколов' }).first()).toBeVisible()
+    await expect(openRisk(page)).toBeVisible()
 
-    await page.getByRole('link', { name: 'Дмитрий Соколов' }).first().click()
-    await expect(page).toHaveURL(new RegExp(`/risks/${RISK_ID}$`))
+    await openRisk(page).click()
+    await expectWorkspaceURL(page, `/risks/${RISK_ID}`, { returnTo: '/radar?status=ACKNOWLEDGED' })
     await page.goBack()
-    await expect(page).toHaveURL(/status=ACKNOWLEDGED/)
-    await expect(page.getByRole('link', { name: 'Дмитрий Соколов' }).first()).toBeVisible()
+    await expectWorkspaceURL(page, '/radar', { status: 'ACKNOWLEDGED' })
+    await expect(openRisk(page)).toBeVisible()
   })
 
   test('подтверждение оплаты: возвращённая выручка, конфликт при повторе и отдельная обычная оплата', async ({
@@ -854,7 +946,9 @@ test.describe('владелец организации', () => {
     await expect(page).toHaveURL(/withRisk=true/)
     await expect(list.getByRole('link')).toHaveCount(1)
     await page.getByRole('button', { name: 'Все диалоги' }).click()
-    await page.getByLabel('Поиск по имени, телефону или почте').fill('елена')
+    await page
+      .getByRole('searchbox', { name: 'Поиск диалогов по имени, телефону или почте', exact: true })
+      .fill('елена')
     await expect(page).toHaveURL(/search=%D0%B5%D0%BB%D0%B5%D0%BD%D0%B0|search=елена/)
     await expect(list.getByRole('link')).toHaveCount(1)
     await expect(list.getByText('Елена Волкова')).toBeVisible()
@@ -862,7 +956,9 @@ test.describe('владелец организации', () => {
       .getByRole('button', { name: 'Сбросить фильтры' })
       .isVisible()
       .catch(() => false)
-    await page.getByLabel('Поиск по имени, телефону или почте').fill('')
+    await page
+      .getByRole('searchbox', { name: 'Поиск диалогов по имени, телефону или почте', exact: true })
+      .fill('')
     await expect(list.getByRole('link')).toHaveCount(3)
 
     await list.getByRole('link', { name: /Дмитрий Соколов/ }).click()
@@ -873,7 +969,8 @@ test.describe('владелец организации', () => {
       'href',
       'tg://user?id=123',
     )
-    const bubbles = thread.getByRole('list').last().getByRole('listitem')
+    const bubbles = thread.locator('li[aria-label]')
+    await expect(bubbles).toHaveCount(3)
     await expect(thread.getByText('А на какое время можно завтра?')).toBeVisible()
     await expect(thread.getByText('Вложение недоступно в LidRadar')).toBeVisible()
     await expect(thread.getByText('18 сентября')).toBeVisible()
@@ -889,11 +986,12 @@ test.describe('владелец организации', () => {
     await expect(thread.getByText('Удалённый текст')).toHaveCount(0)
     await expect(thread.getByText('Начало переписки')).toBeVisible()
     await expect(thread.getByText('17 сентября')).toBeVisible()
-    expect(await bubbles.count()).toBeGreaterThan(0)
+    await expect(bubbles).toHaveCount(4)
 
     // На телефоне список и переписка — отдельные состояния с возвратом.
-    const back = page.getByRole('link', { name: '← К списку' })
-    if (await back.isVisible()) {
+    const back = page.getByRole('link', { name: 'К списку', exact: true })
+    if ((page.viewportSize()?.width ?? 1280) < 768) {
+      await expect(back).toBeVisible()
       await back.click()
       await expect(page).toHaveURL(/\/conversations$/)
       await expect(list.getByRole('link')).toHaveCount(3)
@@ -903,7 +1001,9 @@ test.describe('владелец организации', () => {
   test('из карточки риска открывается переписка', async ({ page }) => {
     await page.goto(`/risks/${RISK_ID}`)
     await page.getByRole('link', { name: 'Открыть переписку' }).click()
-    await expect(page).toHaveURL(new RegExp(`/conversations/${CONVERSATION_ID}$`))
+    await expectWorkspaceURL(page, `/conversations/${CONVERSATION_ID}`, {
+      riskReturn: `/risks/${RISK_ID}`,
+    })
     await expect(page.getByRole('heading', { name: 'Дмитрий Соколов' })).toBeVisible()
   })
 
@@ -925,10 +1025,13 @@ test.describe('владелец организации', () => {
     const currencyDialog = page.getByRole('dialog', { name: 'Изменить валюту и часовой пояс?' })
     await expect(currencyDialog).toContainText('Новая валюта не пересчитывает прежние суммы')
     await currencyDialog.getByRole('button', { name: 'Оставить прежние' }).click()
+    await expect(currencyDialog).toHaveCount(0)
     await expect(page.getByLabel('Основная валюта')).toHaveValue('RUB')
 
     // Новая точка через диалог появляется в списке.
-    await page.getByRole('button', { name: 'Добавить точку' }).click()
+    const addLocation = page.getByRole('button', { name: 'Добавить точку' })
+    await expect(addLocation).toBeEnabled()
+    await addLocation.click()
     const locationDialog = page.getByRole('dialog', { name: 'Добавить точку' })
     await expect(locationDialog).toBeVisible()
     // Фокус не уходит за подложку ни по Tab, ни в WebKit по Option+Tab (кнопки и ссылки).
@@ -1050,31 +1153,31 @@ test.describe('владелец организации', () => {
     // У организации есть точка, но нет графика на всю неделю и есть услуга: сервер ведёт к источнику.
     await expect(page).toHaveURL(/\/onboarding\/channel$/)
     await expect(page.getByRole('heading', { name: 'Источник сообщений' })).toBeVisible()
-    // Ряд шагов показывает «Шаг 4 из 4»: пройденные шаги отмечены, текущий — «Источник сообщений».
+    // Ряд шагов показывает «Шаг 5 из 5»: пройденные шаги отмечены, текущий — «Источник сообщений».
     await expect(page.getByRole('navigation', { name: 'Шаги начала работы' })).toContainText(
-      'Шаг 4 из 4',
+      'Шаг 5 из 5',
     )
     // Обязательное подключение — главное действие страницы, а не ссылка в плашке.
-    await expect(page.getByRole('button', { name: 'Подключить Telegram' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Подключить', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Перейти к подключению' })).toHaveCount(0)
     // Шаги слева видны на широком экране; на телефоне колонка скрыта, содержимое остаётся.
     if ((page.viewportSize()?.width ?? 0) >= 768) {
       const steps = page.getByRole('navigation', { name: 'Шаги начала работы' })
       await expect(steps).toBeVisible()
-      // Показаны четыре обязательных шага; необязательной привязки уведомлений в ряду нет.
-      await expect(steps).toContainText('4')
+      // Показаны пять обязательных шагов; необязательной привязки уведомлений в ряду нет.
+      await expect(steps.getByRole('listitem')).toHaveCount(5)
       await expect(steps).not.toContainText('Уведомления в Telegram')
     }
     await expectNoAxeViolations(page)
-    await page.getByRole('button', { name: 'Назад' }).click()
+    await onboardingBack(page).click()
     await expect(page).toHaveURL(/\/onboarding\/services$/)
     await expect(page.getByRole('list', { name: 'Добавленные услуги' })).toContainText(
       'Полировка кузова',
     )
-    await page.getByRole('button', { name: 'Назад' }).click()
+    await onboardingBack(page).click()
     await expect(page).toHaveURL(/\/onboarding\/location$/)
     // US-M02-04: у точки без серверной недели — стандартный черновик и отдельное сохранение только PUT.
-    await expect(page.getByRole('heading', { name: 'График · Студия на Тверской' })).toBeVisible()
+    await expectSelectedOnboardingLocation(page)
     await expect(page.getByText('График точки ещё не сохранён')).toBeVisible()
     const next = page.getByRole('button', { name: 'Сохранить и продолжить' })
     await expect(next).toBeDisabled()
@@ -1092,7 +1195,7 @@ test.describe('владелец организации', () => {
 
   test('онбординг: график с ошибкой не пускает дальше и объясняет причину', async ({ page }) => {
     await page.goto('/onboarding/location')
-    await expect(page.getByRole('heading', { name: 'График · Студия на Тверской' })).toBeVisible()
+    await expectSelectedOnboardingLocation(page)
     await page.getByRole('button', { name: 'Сохранить график' }).click()
     const next = page.getByRole('button', { name: 'Сохранить и продолжить' })
     await expect(next).toBeEnabled()
@@ -1123,58 +1226,74 @@ test.describe('владелец организации', () => {
   test('онбординг: источник подключается на шаге, а выход без него подписан честно', async ({
     page,
   }) => {
+    await selectStartTariff(page)
     await page.goto('/onboarding/channel')
-    await expect(page.getByRole('heading', { name: 'Подключите Telegram' })).toBeVisible()
-    // Иерархия: подключение — главное, уведомления тихие, выход без источника не главный.
-    const connect = page.getByRole('button', { name: 'Подключить Telegram' })
-    await expect(connect).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Уведомления в Telegram' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Перейти в Radar' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Подключу позже' })).toBeVisible()
     await expect(
-      page.getByText('Без источника в LidRadar не появится ни одного риска.'),
+      page.getByRole('heading', { name: 'Источник сообщений', exact: true }),
     ).toBeVisible()
+    await selectTelegramSource(page)
+    const connect = page.getByRole('button', { name: 'Подключить', exact: true })
+    await expect(connect).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Уведомления в Telegram', exact: true }),
+    ).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Перейти в Radar', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Подключу позже', exact: true })).toBeVisible()
+    await expect(page.getByText('Подключено', { exact: true })).toHaveCount(0)
     await expectNoAxeViolations(page)
 
-    // Подключение прямо на шаге: подсказка про токен рядом с полем.
-    await connect.click()
-    const dialog = page.getByRole('dialog', { name: 'Подключить Telegram' })
-    await expect(dialog.getByRole('heading', { name: 'Где взять токен бота' })).toBeVisible()
-    await expect(dialog.getByText('@BotFather').first()).toBeVisible()
-    await expectNoAxeViolations(page)
-
-    // Подробная инструкция открывается поверх формы и возвращает к ней, введённое сохраняется.
-    await dialog.getByLabel('Название подключения').fill('Telegram · переписка клиентов')
-    await dialog.getByRole('button', { name: 'Подробная инструкция со скриншотами' }).click()
+    const location = page.getByRole('combobox', { name: 'Точка', exact: true })
+    await expect(location.locator('option:checked')).toHaveText('Студия на Тверской')
+    const locationId = await location.inputValue()
+    const name = page.getByLabel('Название подключения', { exact: true })
+    await name.fill('Telegram · переписка клиентов')
+    if ((page.viewportSize()?.width ?? 1280) < 768)
+      await page.locator('summary').filter({ hasText: 'Как подключить Telegram' }).click()
+    const instruction = page.getByRole('button', {
+      name: 'Подробная инструкция со скриншотами',
+      exact: true,
+    })
+    await instruction.click()
     const guide = page.getByRole('dialog', { name: 'Подключение бота' })
     await expect(guide.getByRole('heading', { name: /Откройте Telegram/ })).toBeVisible()
+    await expect(
+      guide.getByRole('heading', { name: 'Шаг 2. Найдите BotFather', exact: true }),
+    ).toBeVisible()
     await expectNoAxeViolations(page)
     await guide.getByRole('button', { name: 'Вернуться к подключению' }).click()
     await expect(guide).toHaveCount(0)
-    await expect(dialog.getByLabel('Название подключения')).toHaveValue(
-      'Telegram · переписка клиентов',
+    await expect(instruction).toBeFocused()
+    await expect(name).toHaveValue('Telegram · переписка клиентов')
+    await page
+      .getByLabel('Токен бота', { exact: true })
+      .fill('123456789:AAHf1234567890abcdefghijklmnop')
+    const command = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname === '/api/v1/integrations/CONNECTED_BUSINESS_BOT/connect',
     )
-    await dialog.getByLabel('Название подключения').fill('Telegram · переписка клиентов')
-    await dialog.getByLabel('Токен бота').fill('123456789:AAHf1234567890abcdefghijklmnop')
-    await dialog.getByRole('button', { name: 'Подключить' }).click()
-    await expect(dialog.getByText('Подключение создано')).toBeVisible()
-    await expect(dialog.getByText('Последний шаг в Telegram')).toBeVisible()
-    await dialog.getByRole('button', { name: 'Готово' }).click()
-
-    // Страница перешла в состояние «источник подключён»: видны подключение и главная кнопка.
-    await expect(page.getByRole('heading', { name: 'Telegram подключён' })).toBeVisible()
-    // Кнопка подключения исчезла вместе с состоянием «источника нет»: фокус на заголовке нового состояния.
-    await expect(page.getByRole('heading', { name: 'Telegram подключён' })).toBeFocused()
-    await expect(page.getByText('Источник переписки · Telegram · переписка клиентов')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Перейти в Radar' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Подключу позже' })).toHaveCount(0)
-    await expect(page.getByText('Без источника в LidRadar не появится')).toHaveCount(0)
+    await connect.click()
+    expect((await command).postDataJSON()).toMatchObject({
+      name: 'Telegram · переписка клиентов',
+      locationId,
+    })
+    const connectedHeading = page.getByRole('heading', {
+      name: 'Telegram · переписка клиентов',
+      exact: true,
+    })
+    await expect(connectedHeading).toBeVisible()
+    await expect(connectedHeading).toBeFocused()
+    await expect(page.getByText('Точка «Студия на Тверской»', { exact: true })).toBeVisible()
+    await expect(page.getByText('Подключено', { exact: true })).toBeVisible()
+    await expect(page.locator('.source-quota')).toContainText('1 из 2')
+    await expect(page.getByRole('button', { name: 'Перейти в Radar', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Подключу позже', exact: true })).toHaveCount(0)
     await expectNoAxeViolations(page)
-    await page.getByRole('button', { name: 'Перейти в Radar' }).click()
+    await page.getByRole('button', { name: 'Перейти в Radar', exact: true }).click()
     await expect(page).toHaveURL(/\/radar$/)
   })
 
-  test('«Подключу позже» → Radar с баннером → «Продолжить настройку» ведёт обратно на шаг 4', async ({
+  test('«Подключу позже» → Radar с баннером → «Продолжить настройку» ведёт обратно на шаг 5', async ({
     page,
   }) => {
     await page.goto('/onboarding/channel')
@@ -1184,13 +1303,15 @@ test.describe('владелец организации', () => {
     await expect(banner).toContainText('Следующий шаг — источник сообщений.')
     await banner.getByRole('link', { name: 'Продолжить настройку' }).click()
     await expect(page).toHaveURL(/\/onboarding\/channel$/)
-    await expect(page.getByRole('heading', { name: 'Подключите Telegram' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Источник сообщений', exact: true }),
+    ).toBeVisible()
   })
 
-  test('US-M02-04: прервали на шаге 2 → Radar с баннером → «Продолжить настройку» ведёт на шаг 2', async ({
+  test('US-M02-04: прервали на шаге 3 → Radar с баннером → «Продолжить настройку» ведёт на шаг 3', async ({
     page,
   }) => {
-    // Пройден только шаг «Компания»: точки ещё нет.
+    // Пройдены «Компания» и «Тариф»: точки ещё нет.
     await page.route('**/api/v1/organization/onboarding', (route) =>
       route.fulfill({
         status: 200,
@@ -1200,6 +1321,7 @@ test.describe('владелец организации', () => {
           nextStep: 'LOCATION',
           steps: [
             { key: 'ORGANIZATION', required: true, done: true },
+            { key: 'TARIFF', required: true, done: true },
             { key: 'LOCATION', required: true, done: false },
             { key: 'SERVICES', required: true, done: false },
             { key: 'CHANNEL', required: true, done: false },
@@ -1222,9 +1344,12 @@ test.describe('владелец организации', () => {
     await expect(banner).toContainText('Следующий шаг — точка и график.')
     await banner.getByRole('link', { name: 'Продолжить настройку' }).click()
     await expect(page).toHaveURL(/\/onboarding\/location$/)
-    await expect(page.getByText('Шаг 2 из 4')).toBeVisible()
+    await expect(page.getByText('Шаг 3 из 5')).toBeVisible()
     // Созданная организация не потерялась: шаг «Компания» остаётся пройденным.
-    await expect(page.getByText('Компания выполнено')).toBeVisible()
+    if ((page.viewportSize()?.width ?? 1280) < 768)
+      await page.getByRole('button', { name: 'Все шаги', exact: true }).click()
+    await expect(page.getByText('Компания выполнено', { exact: true })).toBeVisible()
+    await expect(page.getByText('Тариф выполнено', { exact: true })).toBeVisible()
   })
 
   test('Radar без источника не успокаивает, а ведёт к подключению', async ({ page }) => {
@@ -1265,6 +1390,7 @@ test.describe('владелец организации', () => {
   })
 
   test('интеграции: только Telegram, проверка связи и отключение', async ({ page }) => {
+    await selectStartTariff(page)
     await page.goto('/integrations')
     await expect(page.getByRole('heading', { name: 'Интеграции' })).toBeVisible()
     await expect(page.getByText('Подключите первый источник')).toBeVisible()
@@ -1328,11 +1454,18 @@ test.describe('владелец организации', () => {
     await expect(secondCard).toContainText('Отключено')
     await expect(secondCard.getByRole('button', { name: 'Отключить' })).toHaveCount(0)
 
-    // Шаг онбординга «Источник сообщений» закрыт подключением.
+    // Отключён только второй источник; первый ACTIVE по-прежнему закрывает CHANNEL.
     await page.goto('/onboarding/channel')
-    // Источник подключён: карточка «Telegram подключён» и «Перейти в Radar» вместо «Подключу позже».
-    await expect(page.getByRole('heading', { name: 'Telegram подключён' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Перейти в Radar' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Источник сообщений', exact: true }),
+    ).toBeVisible()
+    await selectTelegramSource(page)
+    await expect(
+      page.getByRole('heading', { name: 'Telegram · переписка клиентов', exact: true }),
+    ).toBeVisible()
+    await expect(page.getByText('Подключено', { exact: true })).toBeVisible()
+    await expect(page.locator('.source-quota')).toContainText('1 из 2')
+    await expect(page.getByRole('button', { name: 'Перейти в Radar', exact: true })).toBeVisible()
   })
 
   test('уведомления: личная привязка Telegram и настройки по типам рисков', async ({ page }) => {
@@ -1552,9 +1685,22 @@ test.describe('владелец организации', () => {
     await expect(page.getByTestId('analytics-period')).toContainText('Europe/Moscow')
     await expect(page.getByTestId('analytics-period')).toContainText('30 дн.')
     const cards = page.getByRole('list', { name: 'Показатели рисков' }).getByRole('listitem')
-    await expect(cards).toHaveCount(3)
-    await expect(cards.nth(0)).toContainText('24')
-    await expect(cards.nth(1)).toContainText('18')
+    await expect(cards).toHaveCount(4)
+    for (const [label, value] of [
+      ['Найдено', '24'],
+      ['С действием', '18'],
+      ['Закрыто', '11'],
+      ['Ложных', '2'],
+    ] as const) {
+      const card = cards.filter({ has: page.getByText(label, { exact: true }) })
+      await expect(card).toHaveCount(1)
+      await expect(card.locator('.metric-value')).toHaveText(value)
+    }
+    const unknownAttribution = page
+      .locator('.attribution-row')
+      .filter({ hasText: 'Связь не определена' })
+    await expect(unknownAttribution.getByTestId('attribution-amount')).toHaveText('0 ₽')
+    await expect(unknownAttribution).toContainText('0 оплат')
     await expect(page.getByTestId('recovered-total')).toHaveText('43 000 ₽')
     await expect(page.getByRole('tabpanel')).toContainText('2 оплаты после работы с риском')
     await expect(page.locator('[data-day-index]')).toHaveCount(30)
@@ -1868,7 +2014,7 @@ test.describe('владелец организации', () => {
     }
     await page.getByRole('button', { name: 'Выйти' }).click()
     await expect(page).toHaveURL(/\/login$/)
-    await expect(page.getByRole('heading', { name: 'Вход в LidRadar' })).toBeVisible()
+    await expect(loginHeading(page)).toBeVisible()
   })
 })
 
@@ -2114,7 +2260,8 @@ test.describe('оболочка Radar C', () => {
         }
       }
       if (width === 1440) {
-        expect((await summary.getByRole('list').boundingBox())!.height).toBe(136)
+        // D4 approved3066:65419–65422: quiet metric frame112, py12/gap4/22+34+22 tracks.
+        expect((await summary.getByRole('list').boundingBox())!.height).toBe(112)
       }
       if (width >= 768) {
         const title = (await page
@@ -2159,24 +2306,30 @@ test.describe('оболочка Radar C', () => {
       const block = element.closest('aside > div')!.getBoundingClientRect()
       return window.innerHeight - block.bottom
     })
-    expect(bottom).toBe(24)
+    // D4: 21px outer inset + 1px border + 24px inner padding.
+    expect(bottom).toBe(46)
 
     const main = page.getByRole('main')
     // Контекст — один раз, в шапке оболочки; дата — в поясе организации.
     const context = main.getByText(/Студия «Блик»\s+\/\s+Все точки/)
     await expect(context).toHaveCount(1)
     await expect(context.locator('..').getByText(/\d{4} · \d{2}:\d{2} МСК/)).toBeVisible()
-    await expect(main.getByText('Мария Владелец', { exact: true })).toBeVisible()
-    const settings = main.getByRole('link', { name: 'Настройки' })
+    await expect(main.getByTitle('Мария Владелец', { exact: true })).toBeVisible()
+    const settings = main.getByRole('link', { name: 'Настройки' }).filter({ visible: true })
     await expect(settings).toHaveAttribute('title', 'Настройки')
-    for (const target of [settings, main.getByRole('link', { name: /^Аккаунт/ })]) {
+    for (const target of [
+      settings,
+      main.getByRole('link', { name: /^Аккаунт/ }).filter({ visible: true }),
+    ]) {
       const box = (await target.boundingBox())!
       expect(box.height).toBe(44)
       expect(box.width).toBeGreaterThanOrEqual(44)
     }
-    const logout = main.getByRole('button', { name: 'Выйти' })
+    const logout = main.getByRole('button', { name: 'Выйти' }).filter({ visible: true })
     expect((await logout.boundingBox())!.height).toBe(44)
-    await expect(page.getByRole('button', { name: 'Выйти' })).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Выйти' }).filter({ visible: true })).toHaveCount(
+      1,
+    )
     await expect(page.getByRole('button', { name: 'Меню' })).toBeHidden()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
@@ -2190,89 +2343,87 @@ test.describe('оболочка Radar C', () => {
       'aria-current',
       'page',
     )
-    await expect(main.getByRole('button', { name: 'Выйти' })).toBeVisible()
+    await expect(
+      main.getByRole('button', { name: 'Выйти' }).filter({ visible: true }),
+    ).toBeVisible()
     await expect(main.getByRole('link', { name: 'К рискам' })).toBeVisible()
     await expect(main.getByRole('button', { name: 'Обновить' })).toBeVisible()
     await expectNoAxeViolations(page)
 
-    await main.getByRole('link', { name: 'Настройки' }).click()
+    await main.getByRole('link', { name: 'Настройки' }).filter({ visible: true }).click()
     await expect(page).toHaveURL(/\/settings/)
   })
 
-  test('планшет: шапка с именем и аккаунтом, контекст отдельной строкой, меню-панель 360 px', async ({
+  test('планшет Radar D4: sidebar224, профиль и контекст, представление списка', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 834, height: 1194 })
     await page.goto('/radar')
     await expect(page.getByRole('heading', { name: 'Radar' })).toBeVisible()
-    const appBar = page
-      .locator('header')
-      .filter({ has: page.getByRole('button', { name: 'Меню' }) })
-    expect((await appBar.boundingBox())!.height).toBe(72)
-    await expect(appBar.getByText('Мария Владелец', { exact: true })).toBeVisible()
-    await expect(appBar.getByRole('link', { name: /^Аккаунт/ })).toBeVisible()
-    await expect(appBar.getByRole('link', { name: 'Настройки' })).toBeVisible()
-    // Выход — на странице аккаунта, без дубля в шапке.
-    await expect(page.getByRole('button', { name: 'Выйти' })).toHaveCount(0)
-    await expect(page.getByRole('main').getByText(/Студия «Блик»\s+\/\s+Все точки/)).toBeVisible()
+    const aside = page.locator('aside')
+    const box = (await aside.boundingBox())!
+    expect(box.width).toBe(224)
+    expect(box.y).toBe(21)
+    expect(box.height).toBe(1194 - 42)
+    const nav = aside.getByRole('navigation', { name: 'Разделы', exact: true })
+    await expect(nav.getByRole('link')).toHaveCount(4)
+    await expect(nav.getByRole('link', { name: 'Radar', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    const main = page.getByRole('main')
+    await expect(main.getByTitle('Мария Владелец', { exact: true })).toBeVisible()
+    await expect(
+      main.getByRole('link', { name: /^Аккаунт/ }).filter({ visible: true }),
+    ).toBeVisible()
+    await expect(
+      main.getByRole('link', { name: 'Настройки', exact: true }).filter({ visible: true }),
+    ).toBeVisible()
+    await expect(
+      main.getByRole('button', { name: 'Выйти', exact: true }).filter({ visible: true }),
+    ).toHaveCount(1)
+    await expect(main.getByText(/Студия «Блик»\s+\/\s+Все точки/)).toBeVisible()
     await expect(page.getByRole('group', { name: 'Представление' })).toBeVisible()
-
-    const trigger = page.getByRole('button', { name: 'Меню' })
-    // Клавиатурой: WebKit не переводит фокус на кнопку по клику, возвращать было бы некуда.
-    await trigger.press('Enter')
-    const menu = page.getByRole('dialog', { name: 'Меню' })
-    await expect(menu).toBeVisible()
-    expect((await menu.boundingBox())!.width).toBe(360)
-    const rows = menu.getByRole('navigation', { name: 'Разделы' }).getByRole('link')
-    await expect(rows).toHaveCount(4)
-    for (const row of await rows.all()) expect((await row.boundingBox())!.height).toBe(52)
-    await expect(menu.getByText('Рабочее пространство', { exact: true })).toBeVisible()
-    // Фон не прокручивается под открытым меню.
-    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden')
-    // Клик по подложке закрывает меню, фокус возвращается на кнопку.
-    await page.mouse.click(700, 600)
-    await expect(menu).toBeHidden()
-    await expect(trigger).toBeFocused()
-
-    // Escape тоже закрывает и возвращает фокус; фон снова прокручивается.
-    await trigger.press('Enter')
-    await expect(menu).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(menu).toBeHidden()
-    await expect(trigger).toBeFocused()
-    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe('hidden')
-
-    await trigger.click()
-    await menu.getByRole('link', { name: 'Диалоги' }).click()
-    await expect(page).toHaveURL(/\/conversations$/)
-    await expect(menu).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Меню', exact: true })).toHaveCount(0)
+    await expectNoAxeViolations(page)
+    await nav.getByRole('link', { name: 'Диалоги', exact: true }).click()
+    await expectWorkspaceURL(page, '/conversations')
   })
 
-  test('телефон: инициалы из имени, доступное имя аккаунта, нет переключателя вида', async ({
-    page,
-  }) => {
+  test('телефон D4: бренд и меню в appbar, аккаунт в footer, inline фильтры', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/radar')
     await expect(page.getByRole('heading', { name: 'Radar' })).toBeVisible()
-    const account = page.getByRole('link', { name: 'Аккаунт, Мария Владелец' })
-    await expect(account).toHaveText('МВ')
-    const settings = page.getByRole('link', { name: 'Настройки' })
-    for (const target of [account, settings, page.getByRole('button', { name: 'Меню' })]) {
-      const box = (await target.boundingBox())!
-      expect([box.width, box.height]).toEqual([44, 44])
-    }
-    await expect(
-      page.getByText('Мария Владелец', { exact: true }).filter({ visible: true }),
-    ).toHaveCount(0)
+    const appBar = page.locator('header.package-appbar')
+    await expect(appBar.getByText('LidRadar', { exact: true })).toBeVisible()
+    const menu = page.getByRole('button', { name: 'Меню', exact: true })
+    expect((await menu.boundingBox())!.height).toBe(44)
+    const footer = page.locator('footer.package-profile')
+    await footer.scrollIntoViewIfNeeded()
+    await expect(footer.getByText('Мария Владелец', { exact: true })).toBeVisible()
+    const account = footer.getByRole('link', { name: /^Аккаунт/ })
+    await expect(account).toHaveAttribute('href', '/account')
+    const accountBox = (await account.boundingBox())!
+    expect(accountBox.height).toBeGreaterThanOrEqual(44)
+    expect(accountBox.width).toBeGreaterThanOrEqual(44)
+    const settings = footer.getByRole('link', { name: 'Настройки', exact: true })
+    const settingsBox = (await settings.boundingBox())!
+    expect([settingsBox.width, settingsBox.height]).toEqual([44, 44])
+    await expect(footer.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible()
     await expect(page.getByRole('group', { name: 'Представление' })).toHaveCount(0)
-    // Сортировка, фильтры и вкладки статуса остаются.
-    await expect(page.getByText('Сначала важные ↓')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Фильтры' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Важность', exact: true })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Тип риска', exact: true })).toBeVisible()
     await expect(
       page.getByRole('group', { name: 'Статус рисков' }).getByRole('button', { name: 'Новые' }),
     ).toBeVisible()
+    expect(
+      await riskCards(page).evaluateAll((items) =>
+        items.map((item) => item.getAttribute('data-risk-id')),
+      ),
+    ).toEqual([RISK_ID, '01990000-0000-7000-8000-000000000302'])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await account.click()
-    await expect(page).toHaveURL(/\/account$/)
+    await expectWorkspaceURL(page, '/account')
   })
 
   test('сохранённое представление «Список» переживает телефонную ширину', async ({ page }) => {
@@ -2335,3 +2486,169 @@ test.describe('оболочка Radar C', () => {
     await expect(context.locator('..').getByText(/UTC/)).toHaveCount(0)
   })
 })
+
+// D4 navigation regression: identical names never choose the destination.
+for (const role of ['OWNER', 'MANAGER'] as const) {
+  for (const width of [1440, 834, 390]) {
+    test(`D4 два одноимённых клиента: ID, возврат, поиск и scroll ${role} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({
+        width,
+        height: width === 834 ? 1194 : width === 390 ? 844 : 700,
+      })
+      await mockOwner(page, { role })
+      await keepEventStreamOpen(page)
+      await page.goto('/radar')
+      // Reuse the existing mock read contract; do not add or mutate a shared fixture.
+      const seed = await page.evaluate(
+        async ({ id, tenant }) => {
+          const response = await fetch(`/api/v1/risks/${id}`, {
+            headers: { 'X-Tenant-ID': tenant },
+          })
+          return response.json()
+        },
+        { id: RISK_ID, tenant: TENANT_ID },
+      )
+      const secondRiskId = '01990000-0000-7000-8000-000000000302'
+      const secondConversationId = '01990000-0000-7000-8000-000000000602'
+      const details = ['Центр', 'Север'].map((place, index) => ({
+        ...seed,
+        risk: {
+          ...seed.risk,
+          id: index ? secondRiskId : RISK_ID,
+          severity: 'CRITICAL',
+          locationId: `01990000-0000-7000-8000-00000000020${index + 1}`,
+        },
+        contact: {
+          ...seed.contact,
+          id: `01990000-0000-7000-8000-00000000070${index + 1}`,
+          displayName: 'Дмитрий Соколов',
+        },
+        conversation: { ...seed.conversation, id: index ? secondConversationId : CONVERSATION_ID },
+        channel: {
+          ...seed.channel,
+          provider: 'VK_COMMUNITY',
+          connectionId: `01990000-0000-7000-8000-00000000090${index + 1}`,
+          name: index ? 'Продажи Севера' : 'Продажи Центра',
+        },
+        externalLink: { url: null, kind: null, unavailableReason: 'PROVIDER_UNSUPPORTED' },
+      }))
+      await page.route('**/api/v1/locations', (route) =>
+        route.fulfill({
+          json: {
+            items: details.map((detail, index) => ({
+              id: detail.risk.locationId,
+              name: index ? 'Север' : 'Центр',
+            })),
+          },
+        }),
+      )
+      await page.route(/\/api\/v1\/risks(?:\?|$)/, (route) =>
+        route.fulfill({ json: { items: details, nextCursor: null } }),
+      )
+      for (const detail of details) {
+        await page.route(`**/api/v1/risks/${detail.risk.id}`, (route) =>
+          route.fulfill({ json: detail }),
+        )
+      }
+      await page.route(/\/api\/v1\/conversations(?:\?|$)/, (route) =>
+        route.fulfill({
+          json: {
+            items: details.map((detail) => ({
+              conversation: {
+                id: detail.conversation.id,
+                locationId: detail.risk.locationId,
+                status: 'ACTIVE',
+                lastMessageAt: detail.conversation.lastMessage.sentAt,
+              },
+              contact: detail.contact,
+              channel: detail.channel,
+              lastMessage: detail.conversation.lastMessage,
+              activeRisks: { count: 1, maxSeverity: 'CRITICAL' },
+              externalLink: detail.externalLink,
+            })),
+            nextCursor: null,
+          },
+        }),
+      )
+      for (const detail of details) {
+        await page.route(`**/api/v1/conversations/${detail.conversation.id}`, (route) =>
+          route.fulfill({
+            json: {
+              conversation: {
+                id: detail.conversation.id,
+                locationId: detail.risk.locationId,
+                status: 'ACTIVE',
+              },
+              contact: detail.contact,
+              channel: detail.channel,
+              externalLink: detail.externalLink,
+            },
+          }),
+        )
+        await page.route(`**/api/v1/conversations/${detail.conversation.id}/messages**`, (route) =>
+          route.fulfill({ json: { items: [], nextCursor: null } }),
+        )
+      }
+      const writes: string[] = []
+      page.on('request', (request) => {
+        if (
+          ['POST', 'PATCH', 'DELETE'].includes(request.method()) &&
+          /\/risks\//.test(request.url())
+        )
+          writes.push(request.url())
+      })
+      for (const [index, detail] of details.entries()) {
+        await page.goto('/radar?severity=CRITICAL')
+        await expect(riskCards(page)).toHaveCount(2)
+        const card = page.locator(`[data-risk-id="${detail.risk.id}"]`)
+        await expect(card).toContainText(detail.channel.name)
+        await card.scrollIntoViewIfNeeded()
+        const top = await page.evaluate(() => scrollY)
+        await openRisk(page, detail.risk.id).click()
+        await expectWorkspaceURL(page, `/risks/${detail.risk.id}`, {
+          returnTo: '/radar?severity=CRITICAL',
+        })
+        const riskPath = `/risks/${detail.risk.id}?returnTo=/radar?severity=CRITICAL`
+        await page.getByRole('link', { name: 'Открыть переписку', exact: true }).click()
+        await expectWorkspaceURL(page, `/conversations/${detail.conversation.id}`, {
+          riskReturn: riskPath,
+        })
+        const thread = page.locator('[aria-labelledby=conversation-title]')
+        await expect(thread).toContainText(
+          `VK · ${detail.channel.name} · ${index ? 'Север' : 'Центр'}`,
+        )
+        await expect(thread).toContainText(
+          'Только просмотр. Ответьте клиенту от имени сообщества в VK.',
+        )
+        await page
+          .getByRole('link', { name: 'К риску', exact: true })
+          .filter({ visible: true })
+          .click()
+        await expectWorkspaceURL(page, `/risks/${detail.risk.id}`, {
+          returnTo: '/radar?severity=CRITICAL',
+        })
+        await page.getByRole('link', { name: 'К рискам', exact: true }).click()
+        await expectWorkspaceURL(page, '/radar', { severity: 'CRITICAL' })
+        await expect(card).toContainText('Новый')
+        await expect
+          .poll(async () => Math.abs((await page.evaluate(() => scrollY)) - top))
+          .toBeLessThanOrEqual(1)
+      }
+      expect(writes).toEqual([])
+      await page.goto('/conversations?search=Дмитрий&withRisk=true')
+      const list = page.getByRole('list', { name: 'Список диалогов' })
+      await expect(list.getByRole('link')).toHaveCount(2)
+      await list.locator(`a[href*="${secondConversationId}"]`).click()
+      await expectWorkspaceURL(page, `/conversations/${secondConversationId}`, {
+        search: 'Дмитрий',
+        withRisk: 'true',
+      })
+      await expect(page.locator('[aria-labelledby=conversation-title]')).toContainText(
+        'Продажи Севера',
+      )
+      await expect(page.locator('input[name=search]')).toHaveValue('Дмитрий')
+    })
+  }
+}

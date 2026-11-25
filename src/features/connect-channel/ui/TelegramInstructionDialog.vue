@@ -44,10 +44,15 @@ const description = computed(() =>
 )
 const adaptiveNarrow = computed(() => props.adaptive && layout.value !== 'desktop')
 function resize() {
+  if (window.innerWidth !== width.value) cancelFocusReturn()
   width.value = window.innerWidth
 }
 onMounted(() => window.addEventListener('resize', resize))
-onBeforeUnmount(() => window.removeEventListener('resize', resize))
+onBeforeUnmount(() => {
+  disposed = true
+  cancelFocusReturn()
+  window.removeEventListener('resize', resize)
+})
 
 // URL modules load only for the opt-in narrow guide. Images retain native dimensions;
 // the browser loads only images in the active guide, with lazy offscreen screenshots.
@@ -90,35 +95,124 @@ function asset(kind: 'step' | 'focus', id: string): string {
 const zoomed = ref<number | null>(null)
 const zoomedStep = () => (zoomed.value === null ? null : (steps.value[zoomed.value] ?? null))
 const zoomOrigin = ref<HTMLElement | null>(null)
+let focusGeneration = 0
+let focusTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
+let closingGuide = false
+function cancelFocusReturn(): void {
+  focusGeneration++
+  if (focusTimer !== undefined) clearTimeout(focusTimer)
+  focusTimer = undefined
+}
+function visibleTarget(target: HTMLElement): boolean {
+  if (
+    !target.isConnected ||
+    target.matches(':disabled') ||
+    target.closest('[hidden], [inert], [aria-hidden="true"]')
+  )
+    return false
+  for (let node: HTMLElement | null = target; node; node = node.parentElement) {
+    const style = getComputedStyle(node)
+    if (style.display === 'none' || style.visibility === 'hidden') return false
+  }
+  return true
+}
+function returnFocusLater(target: HTMLElement, current: () => boolean): void {
+  cancelFocusReturn()
+  const generation = focusGeneration
+  const previous = document.activeElement
+  const viewportWidth = window.innerWidth
+  function stillCurrent(): boolean {
+    const active = document.activeElement
+    return (
+      generation === focusGeneration &&
+      window.innerWidth === viewportWidth &&
+      current() &&
+      target.isConnected &&
+      !target.matches(':disabled') &&
+      !target.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      (active === document.body || active === previous || active === target || !active?.isConnected)
+    )
+  }
+  // ReKa releases its nested focus scope in a timer. Queue ours from nextTick
+  // so Vue's unconceal and that cleanup precede this one-shot recovery.
+  void nextTick(() => {
+    if (generation !== focusGeneration) return
+    focusTimer = setTimeout(async () => {
+      focusTimer = undefined
+      if (!stillCurrent()) return
+      const ancestors: HTMLElement[] = []
+      for (let node: HTMLElement | null = target; node; node = node.parentElement)
+        ancestors.unshift(node)
+      // Visibility is inherited: a descendant transition can start only after
+      // its ancestor finishes. Traverse once root-to-target, never poll.
+      for (const node of ancestors) {
+        if (!stillCurrent()) return
+        getComputedStyle(node).getPropertyValue('visibility')
+        const transitions = (node.getAnimations?.() ?? []).filter(
+          (animation) =>
+            'transitionProperty' in animation &&
+            animation.transitionProperty === 'visibility' &&
+            Number.isFinite(animation.effect?.getComputedTiming().endTime),
+        )
+        await Promise.allSettled(transitions.map((animation) => animation.finished))
+        if (!stillCurrent()) return
+      }
+      if (visibleTarget(target)) target.focus()
+    }, 0)
+  })
+}
 function showZoom(index: number, event: MouseEvent) {
+  cancelFocusReturn()
   zoomOrigin.value = event.currentTarget as HTMLElement
   zoomed.value = index
 }
+function setGuideOpen(value: boolean): void {
+  cancelFocusReturn()
+  closingGuide = !value
+  open.value = value
+}
 function restoreParentFocus(event: Event): void {
-  if (!props.returnFocus) return
-  // The parent sheet is still concealed during the synchronous unmount event.
+  const resolve = props.returnFocus
+  if (!resolve) return
   event.preventDefault()
-  void nextTick(() => {
-    const target = props.returnFocus?.()
-    if (target?.isConnected) target.focus()
-  })
+  const target = resolve()
+  if (!closingGuide || !target) return
+  // Intentional dismissal also unmounts this component at its v-if callers.
+  // External/context unmounts never set closingGuide and must not steal focus.
+  returnFocusLater(target, () => closingGuide && props.returnFocus?.() === target)
 }
 function restoreZoomFocus(event: Event): void {
   event.preventDefault()
-  void nextTick(() => {
-    if (open.value && zoomed.value === null && zoomOrigin.value?.isConnected) {
-      zoomOrigin.value.focus()
-    }
-  })
+  const target = zoomOrigin.value
+  if (disposed || !open.value || zoomed.value !== null || !target) return
+  returnFocusLater(
+    target,
+    () => !disposed && open.value && zoomed.value === null && zoomOrigin.value === target,
+  )
 }
 watch(layout, () => {
+  cancelFocusReturn()
   zoomed.value = null
   zoomOrigin.value = null
   document.getElementById('guide-step-1')?.closest('.sheet-body')?.scrollTo?.({ top: 0 })
 })
-watch(open, (value) => {
-  if (!value) zoomed.value = null
-})
+watch(
+  open,
+  (value) => {
+    cancelFocusReturn()
+    if (value) closingGuide = false
+    else zoomed.value = null
+  },
+  { flush: 'sync' },
+)
+watch(
+  () => props.returnFocus?.(),
+  (target, previous) => {
+    if (target !== previous) cancelFocusReturn()
+  },
+  { flush: 'sync' },
+)
 
 function jump(step: number): void {
   document.getElementById(`guide-step-${step}`)?.scrollIntoView({ block: 'start' })
@@ -127,7 +221,9 @@ function jump(step: number): void {
 
 <template>
   <UiSheetDialog
-    v-model:open="open"
+    :open="open"
+    vnext
+    outlined-close
     title="Подключение бота"
     :description="description"
     :settings-redesign="adaptiveNarrow"
@@ -136,6 +232,7 @@ function jump(step: number): void {
     :overlay="overlay"
     :concealed="zoomed !== null"
     :return-focus="returnFocus"
+    @update:open="setGuideOpen"
     @close-auto-focus="restoreParentFocus"
   >
     <template #mark><UiChannelMark kind="telegram" /></template>
@@ -249,11 +346,13 @@ function jump(step: number): void {
           : 'Нажмите на скриншот, чтобы увеличить. Личные данные скрыты.'
     }}</template>
     <template #footer>
-      <UiButton variant="secondary" @click="open = false">Вернуться к подключению</UiButton>
+      <UiButton variant="secondary" @click="setGuideOpen(false)">Вернуться к подключению</UiButton>
     </template>
 
     <UiSheetDialog
       v-if="zoomedStep()"
+      vnext
+      outlined-close
       :open="true"
       :title="`Шаг ${(zoomed ?? 0) + 1}. ${zoomedStep()?.title ?? ''}`"
       size="xl"

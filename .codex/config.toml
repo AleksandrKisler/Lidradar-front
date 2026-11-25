@@ -1,9 +1,11 @@
-# Project defaults; existing desktop chats can keep their selected model.
-model = "gpt-6.1-sol"
-model_reasoning_effort = "high"
+# Shared LidRadar defaults; current chats can retain their selected model.
+# 13 standalone custom roles in agents/; invoke only roles needed for the task.
+# Main session acts as Lead; root AGENTS.md points to its role instructions.
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
 
 [agents]
 enabled = true
-max_concurrent_threads_per_session = 3
-default_subagent_model = "gpt-6.1-sol"
-default_subagent_reasoning_effort = "high"
+max_concurrent_threads_per_session = 5
+default_subagent_model = "gpt-6.2-sol"
+default_subagent_reasoning_effort = "medium"

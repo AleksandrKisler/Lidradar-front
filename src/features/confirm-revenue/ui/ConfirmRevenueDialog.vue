@@ -209,6 +209,7 @@ watch(
 <template>
   <UiDialog
     v-model:open="open"
+    vnext
     title="Подтвердить оплату"
     description="Укажите деньги, которые действительно получены. Запись сохранится в истории подтверждений."
     size="lg"

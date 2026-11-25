@@ -52,3 +52,5 @@ export type {
   ResetPasswordValues,
   ChangePasswordValues,
 } from './model/schemas'
+
+export { default as AuthLegalLinks } from './ui/AuthLegalLinks.vue'

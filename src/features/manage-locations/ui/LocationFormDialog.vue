@@ -77,12 +77,18 @@ async function editSaved(): Promise<void> {
 <template>
   <UiSheetDialog
     v-model:open="open"
+    vnext
+    :outlined-close="context === 'onboarding'"
+    :outlined-close-size="44"
+    :onboarding-location="context === 'onboarding'"
     :title="editing ? 'Изменить точку' : 'Добавить точку'"
     :description="
       result
         ? ''
         : editing
-          ? 'Пороги считаются только в рабочее время этой точки.'
+          ? context === 'onboarding'
+            ? 'Проверьте название, часовой пояс и рабочие настройки точки.'
+            : 'Пороги считаются только в рабочее время этой точки.'
           : context === 'onboarding'
             ? 'Укажите местное время и пороги ожидания. График настраивается на этом же шаге, после закрытия окна.'
             : 'Укажите местное время и пороги ожидания. График можно настроить после создания.'
@@ -91,7 +97,7 @@ async function editSaved(): Promise<void> {
     :settings-form="context !== 'onboarding'"
     :location-form="context !== 'onboarding'"
     :success="Boolean(result)"
-    description-strong
+    :description-strong="context !== 'onboarding'"
     size="sm"
     footer-fill
     :tablet-as-desktop="context === 'onboarding'"
@@ -142,7 +148,9 @@ async function editSaved(): Promise<void> {
             : failed && context !== 'onboarding'
               ? 'Повторить сохранение'
               : editing
-                ? 'Сохранить точку'
+                ? context === 'onboarding'
+                  ? 'Сохранить изменения'
+                  : 'Сохранить точку'
                 : 'Добавить точку'
       }}</UiButton>
     </template>

@@ -75,6 +75,8 @@ const expiredView = link.expired
 
 <template>
   <UiSheetDialog
+    vnext
+    outlined-close
     :open="true"
     title="Уведомления в Telegram"
     description="Личная привязка · Необязательная настройка"

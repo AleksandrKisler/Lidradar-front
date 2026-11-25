@@ -3,6 +3,17 @@ import { CONVERSATION_ID, RISK_ID, mockOwner } from './fixtures/api'
 
 const linkColor = 'rgb(0, 91, 181)'
 const brandColor = 'rgb(0, 113, 227)'
+const v2LinkColor = 'rgb(0, 62, 140)'
+const v2BrandColor = 'rgb(0, 102, 214)'
+// Accepted V2 shell routes; independent expectations, not values read from runtime CSS.
+const v2ShellPaths = new Set([
+  '/radar',
+  `/risks/${RISK_ID}`,
+  '/conversations',
+  `/conversations/${CONVERSATION_ID}`,
+  '/analytics',
+  '/integrations',
+])
 const routes = [
   '/radar',
   `/risks/${RISK_ID}`,
@@ -71,7 +82,18 @@ for (const adaptive of [
         : page.getByRole('link', { name: /^Аккаунт,/ }).filter({ visible: true })
       await expect(link).toHaveCount(1)
       await expect(link).toHaveAttribute('href', '/account')
-      const expectedColor = hasText ? linkColor : brandColor
+      const isV2 = v2ShellPaths.has(path)
+      // V2 package uses the text account link in the narrow profile footer too.
+      if (isV2 && path !== '/analytics') expect(hasText).toBe(1)
+      const expectedColor = isV2
+        ? hasText
+          ? v2LinkColor
+          : v2BrandColor
+        : hasText
+          ? linkColor
+          : brandColor
+      await link.scrollIntoViewIfNeeded()
+      await expect(link).toBeInViewport()
       const normal = await appearance(link)
       await expect(link).toHaveCSS('color', expectedColor)
       await link.hover()
@@ -90,6 +112,8 @@ for (const adaptive of [
       await expect(page).toHaveURL(/\/account$/)
       await page.goto(path)
       await ready(page, path)
+      await link.scrollIntoViewIfNeeded()
+      await expect(link).toBeInViewport()
       await expect(link).toHaveCSS('color', expectedColor)
       expect(await appearance(link)).toEqual(normal)
       await info.attach('account-link-states', {

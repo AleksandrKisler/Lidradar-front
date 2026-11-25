@@ -14,6 +14,14 @@ const url = computed(() => `url("${GLYPHS[props.name]}")`)
 
 <template>
   <span
+    v-if="name === 'calendar'"
+    class="inline-flex shrink-0 items-center justify-center"
+    aria-hidden="true"
+  >
+    <img :src="GLYPHS.calendar" alt="" />
+  </span>
+  <span
+    v-else
     class="inline-block shrink-0 bg-current"
     :style="{
       maskImage: url,

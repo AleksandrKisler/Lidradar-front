@@ -126,3 +126,45 @@ for (const route of HEADER_ROUTES) {
     })
   }
 }
+
+test('CSS asset readiness preserves complete SVG data and rejects a real missing background', async ({
+  page,
+}) => {
+  const fixture = await settingsHeaderFixture(page, 'team')
+  try {
+    await page.goto('/settings/team')
+    await expect(page.getByRole('heading', { name: 'Команда и доступ', exact: true })).toBeVisible()
+    const uri = await page.evaluate(() => {
+      const source =
+        "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><defs><filter id='r3-filter'><feGaussianBlur stdDeviation='0'/></filter></defs><rect width='8' height='8' fill='blue' filter='url(#r3-filter)'/></svg>"
+      const uri = 'data:image/svg+xml,' + encodeURIComponent(source)
+      const probe = document.createElement('div')
+      probe.id = 'r3-css-asset-probe'
+      probe.style.cssText = 'position:fixed;top:0;left:0;width:8px;height:8px'
+      probe.style.backgroundImage = 'url("' + uri + '"), url("#r3-local-filter")'
+      document.body.append(probe)
+      return uri
+    })
+    const ready = await readySettingsHeader(page)
+    expect(ready.assets).toContainEqual({ path: new URL(uri).pathname, width: 8, height: 8 })
+    expect(ready.assets.some((asset) => asset.path.includes('/%23r3-filter'))).toBe(false)
+
+    await page.route('**/r3-missing-evidence.svg', (route) =>
+      route.fulfill({ status: 404, body: '' }),
+    )
+    await page.evaluate(() => {
+      const missing = document.createElement('div')
+      missing.id = 'r3-missing-css-probe'
+      missing.style.cssText = 'position:fixed;top:10px;left:0;width:8px;height:8px'
+      missing.style.backgroundImage = 'url("/r3-missing-evidence.svg")'
+      document.body.append(missing)
+    })
+    await expect(page.locator('#r3-missing-css-probe')).toHaveCSS(
+      'background-image',
+      /r3-missing-evidence\.svg/,
+    )
+    await expect(readySettingsHeader(page)).rejects.toThrow(/EncodingError|decode|Loading error/)
+  } finally {
+    fixture.dispose()
+  }
+})

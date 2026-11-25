@@ -267,3 +267,24 @@ touch-меню и компактный layout. Текущая компактна
 храни в игнорируемом `test-results/frontend-v2/<stage>/`; не загружай в git
 сырые огромные tool responses. При недоступном MCP запроси доступ или экспорт
 нужных frames; не называй текстовое описание pixel-perfect эталоном.
+
+## VK · согласуемая версия 16.11.2026
+
+Founder согласовал scope D1–D4 и разрешил подготовку контракта/Figma без приложения и stage. Новые макеты R3 зарегистрированы в `vkIntegrationDraftSelection`: 132 редактируемых кадра/фрагмента на1440/834/390, draft page2092:52976, обзор2095:8624. Статус pending-owner-approval. Контракт R2 — отдельный proposal в backend artifacts/vk-integration-discovery/contract-r2/. Независимые docs и design-only review завершены; runtime и release readiness не следуют из этих результатов. Все прежние approved selection entries сохранены без изменений.
+
+## VK R4 · исправления Founder · 16.11.2026
+
+Текущий draft реестр vkIntegrationDraftSelection указывает на R4: затемнение всех modal hosts и отдельный onboarding context по открытым Telegram refs479:18640/20470/22084.168 текущих кадров,117 затронутых PNG; независимый design-only review двух замечаний PASS на1440/834/390. Source RGB/opacity/effects и bounds подтверждены actual readback и PNG. Остальные approved selections сохранены. Ручной Callback требует последующего обсуждения; эта визуальная правка не меняет контракт и не является runtime acceptance.
+
+## VK R5/S2 · автоматическое подключение · 17.11.2026
+
+Текущий draft — контракт auto-r3 и Figma R5/S2, основание: VK-AUTO-CONNECT-APPROVAL-2026-11-16.md в backend.
+Обзор2147:14303/page2140:21348, manual2092:52976 архивный. Поле ключа — единственный технический ввод;
+name/location сохраняют бизнес-модель. Подключение/ожидание/recovery/repair/cleanup автоматические.
+DESIGN-MAP: artifacts/frontend-v2/vk-integration-design/2026-11-16-r5/designer-s2/.189кадров,165modalhosts,
+27conditionrows;15risk/notification/sourcefragments прежние поSHA.
+Независимый docs review PASS48/48+Redocly0; design-only desktop/tablet/mobilePASS после адресногоS2retest.
+Scrim и onboarding geometry по openTelegramrefs479:18640/20470/22084; integrations scrim approved-pattern.
+235S2/227S1frozenfiles unchanged. Реестр vkIntegrationDraftSelection обновлён,20прочихentries/prefixbytes сохранены.
+Конкретная версия Founder ещё не утверждена. Runtime и release readiness из draftPASS не следуют.
+Единый отчёт — backend artifacts/vk-integration-discovery/auto-connect-contract-r3/HANDOFF.md.

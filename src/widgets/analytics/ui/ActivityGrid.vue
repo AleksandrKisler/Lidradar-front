@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { formatMoney, plural } from '@/shared/lib'
-import { UiCard, UiGlyph } from '@/shared/ui'
+import { UiCard } from '@/shared/ui'
 import type { AnalyticsSummary } from '@/entities/report'
 import StatCard from './StatCard.vue'
 
@@ -60,11 +60,11 @@ const estimates = computed(() => {
 
 <template>
   <div class="activity">
-    <UiCard :padded="false" class="activity-grid">
+    <div class="activity-grid">
       <StatCard v-for="group in groups" :key="group.title" v-bind="group" />
-    </UiCard>
+    </div>
     <UiCard as="section" :padded="false" class="estimates" aria-label="Оценки сделок">
-      <h3><UiGlyph name="banknote" class="size-[18px] text-muted" />Оценки сделок</h3>
+      <h3>Оценки сделок</h3>
       <p class="estimates-intro">
         Оценки не являются выручкой и не входят в подтверждённые оплаты.
       </p>
@@ -94,21 +94,14 @@ const estimates = computed(() => {
 <style scoped>
 .activity {
   display: grid;
-  gap: 24px;
   min-width: 0;
 }
 .activity-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   border-color: var(--color-analytics-line);
-  overflow: hidden;
 }
 .activity-grid > :deep(section + section) {
   border-left: 1px solid var(--color-line);
-}
-.estimates {
-  padding: 24px;
-  border-color: var(--color-analytics-line);
 }
 h3 {
   display: flex;
@@ -119,58 +112,107 @@ h3 {
   line-height: 28px;
 }
 .estimates-intro {
-  margin-top: 16px;
   color: var(--color-secondary);
-  font-size: 14px;
-  line-height: 20px;
 }
 .estimate-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
   margin-top: 16px;
-  padding-top: 24px;
-  border-top: 1px solid var(--color-line);
 }
 dt {
-  min-height: 44px;
   color: var(--color-secondary);
-  font-size: 15px;
-  line-height: 22px;
 }
 dd {
-  margin-top: 12px;
-  font-size: 22px;
   font-weight: 600;
-  line-height: 28px;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .note {
-  margin-top: 24px;
   color: var(--color-secondary);
-  font-size: 12px;
-  line-height: 18px;
-}
-.note + .note {
-  margin-top: 16px;
-}
-@media (min-width: 1200px) {
-  .activity {
-    gap: 64px;
-  }
 }
 @media (max-width: 599px) {
-  .activity-grid,
-  .estimate-grid {
-    grid-template-columns: 1fr;
-  }
   .activity-grid > :deep(section + section) {
     border-left: 0;
     border-top: 1px solid var(--color-line);
   }
+}
+.activity {
+  gap: 20px;
+}
+.activity-grid {
+  gap: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: visible;
+}
+.activity-grid > :deep(section) {
+  background: var(--color-paper);
+  border: 0;
+  border-radius: 24px;
+  padding: 20px;
+  box-shadow: 0 4px 16px #3c587d0d;
+}
+.activity-grid > :deep(section:last-child) {
+  grid-column: 1 / -1;
+}
+.activity-grid :deep(dl) {
+  gap: 10px;
+}
+.estimates {
+  border: 0;
+  border-radius: 24px;
+  padding: 20px;
+  box-shadow: 0 4px 16px #3c587d0d;
+}
+.estimates-intro {
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.estimate-grid {
+  padding-top: 0;
+  border: 0;
+  gap: 12px;
+  grid-template-columns: 1fr;
+}
+.estimate-grid > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: baseline;
+}
+dt {
+  min-height: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+dd {
+  margin-top: 0;
+  font-size: 24px;
+  line-height: 30px;
+}
+.note {
+  margin-top: 16px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.note + .note {
+  margin-top: 0;
+}
+@media (min-width: 1200px) {
+  .activity-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .activity-grid > :deep(section:last-child) {
+    grid-column: auto;
+  }
   .estimate-grid {
-    gap: 32px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+  .estimate-grid > div {
+    display: block;
+  }
+  dd {
+    margin-top: 8px;
   }
 }
 </style>

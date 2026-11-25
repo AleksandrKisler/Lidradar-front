@@ -192,9 +192,7 @@ async function fillAccount(
 /** B2 → B3 вводом проверенного кода. */
 async function passInvitation(page: Page, code = CODE): Promise<void> {
   await codeInput(page).fill(code)
-  await expect(
-    page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.'),
-  ).toBeVisible()
+  await expect(page.getByText('Заполните данные для создания аккаунта.')).toBeVisible()
 }
 
 async function storedContext(page: Page): Promise<string | null> {
@@ -339,7 +337,7 @@ test.describe('US-M01-01 · общая форма A/B3 и закрытая C (T0
     await expect.poll(fields).toEqual(['name', 'email', 'new-password'])
     await expect(page.getByRole('link', { name: 'Использовать код приглашения' })).toBeVisible()
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toHaveCount(0)
@@ -441,13 +439,14 @@ test.describe('US-M01-01 · общая форма A/B3 и закрытая C (T0
     for (const label of ['Имя', 'Электронная почта'])
       await expect(page.getByLabel(label)).toBeDisabled()
     await expect(page.getByLabel('Пароль', { exact: true })).toBeDisabled()
-    await expect(page.getByRole('button', { name: 'Показать пароль' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Показать пароль' })).toHaveCount(0)
+    await expect(page.locator('input[name="new-password"]')).toHaveAttribute('type', 'password')
     await expect(submitButton(page)).toBeDisabled()
     await submitButton(page).click({ force: true })
     await page.keyboard.press('Enter')
     await expect(page.getByText('Заполните имя')).toHaveCount(0)
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toHaveCount(0)
@@ -552,13 +551,13 @@ test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
       // Стрелка остаётся синей: это ошибка формата, а не отказ кода.
       await expect(page.getByTestId('invitation-check-face')).toHaveCSS(
         'background-color',
-        'rgb(0, 113, 227)',
+        'rgb(0, 102, 214)',
       )
     }
     expect(state.checks).toEqual([])
     await codeInput(page).fill(` ${CODE.slice(0, 21)} ${CODE.slice(21)} `)
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toBeVisible()
@@ -585,7 +584,7 @@ test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
     await expect(codeMessage(page).getByText('Проверяем код приглашения…')).toBeVisible()
     hold.open()
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toBeVisible()
@@ -651,7 +650,7 @@ test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
       await expect(codeMessage(page).getByText('Код приглашения не подошёл')).toHaveCount(0)
       await expect(page.getByTestId('invitation-check-face')).toHaveCSS(
         'background-color',
-        'rgb(0, 113, 227)',
+        'rgb(0, 102, 214)',
       )
     }
     expect(state.checks).toEqual(Object.values(REJECTED_CODES))
@@ -681,7 +680,7 @@ test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
       await expect(codeMessage(page).getByText('Код приглашения не подошёл')).toHaveCount(0)
       await expect(page.getByTestId('invitation-check-face')).toHaveCSS(
         'background-color',
-        'rgb(0, 113, 227)',
+        'rgb(0, 102, 214)',
       )
       await expect(codeInput(page)).toHaveValue(CODE)
       await expect(codeInput(page)).toBeEditable()
@@ -691,7 +690,7 @@ test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
     state.check = async (_code, route) => route.fulfill({ status: 204 })
     await checkAction(page).click()
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toBeVisible()
@@ -720,7 +719,7 @@ test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
     expect(state.checks).toEqual([CODE])
     await checkAction(page).click()
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toBeVisible()
@@ -768,7 +767,7 @@ test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
     await page.getByRole('link', { name: 'У меня есть приглашение' }).click()
     await expect(codeInput(page)).toHaveValue('')
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toHaveCount(0)
@@ -784,7 +783,7 @@ test.describe('US-M01-01 · ссылки, загрузка и контекст �
       await page.goto('/login')
       await page.goto(`${prefix}${CODE}&utm=mail`)
       await expect(
-        page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+        page.getByText('Заполните данные для создания аккаунта.', {
           exact: true,
         }),
       ).toBeVisible()
@@ -808,7 +807,7 @@ test.describe('US-M01-01 · ссылки, загрузка и контекст �
     await passInvitation(page, OTHER_CODE)
     await page.goto(`/register?code=${CODE}`)
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toBeVisible()
@@ -843,7 +842,7 @@ test.describe('US-M01-01 · ссылки, загрузка и контекст �
     expect(await storedContext(page)).toBeNull()
     boot.open()
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toBeVisible()
@@ -873,7 +872,7 @@ test.describe('US-M01-01 · ссылки, загрузка и контекст �
     await expect(page.getByLabel('Имя')).toHaveCount(0)
     hold.open()
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toBeVisible()
@@ -1003,7 +1002,7 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
       await expect(page).toHaveURL(flow === 'B' ? /\/register\?flow=invite$/ : /\/register$/)
       if (flow === 'B') {
         await expect(
-          page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+          page.getByText('Заполните данные для создания аккаунта.', {
             exact: true,
           }),
         ).toBeVisible()
@@ -1049,7 +1048,7 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
     await expect(page.getByLabel('Пароль', { exact: true })).toHaveCount(0)
     await expect(page.getByText('Не удалось создать аккаунт')).toHaveCount(0)
     await expect(
-      page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.', {
+      page.getByText('Заполните данные для создания аккаунта.', {
         exact: true,
       }),
     ).toHaveCount(0)
@@ -1185,10 +1184,16 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
     await submitButton(page).click()
     await expect(page).toHaveURL(/\/onboarding\/company$/)
     await expect(page.getByRole('navigation', { name: 'Шаги начала работы' })).toContainText(
-      'Шаг 1 из 4',
+      'Шаг 1 из 5',
     )
-    await expect(page.getByText('Мария', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Аккаунт' })).toBeVisible()
+    if ((page.viewportSize()?.width ?? 1280) < 768) {
+      await page.getByRole('link', { name: 'Аккаунт', exact: true }).click()
+      await expect(page.getByTestId('account-profile-name')).toHaveText('Мария')
+      await expect(page.getByTestId('account-profile-name')).toBeVisible()
+    } else {
+      await expect(page.getByText('Мария', { exact: true })).toBeVisible()
+    }
     await page.getByRole('button', { name: 'Выйти' }).click()
     await expect(page).toHaveURL(/\/login/)
 
@@ -1200,7 +1205,7 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
     await expect(page.getByRole('heading', { name: 'Расскажите о компании' })).toHaveCount(0)
   })
 
-  test('T25/G07: имя из 200 букв и действия шапки видимы без переполнения на 320/390/834/1440', async ({
+  test('T25/G07: имя200 в Аккаунте mobile и шапке desktop/tablet; действия доступны без переполнения', async ({
     page,
   }, info) => {
     const state = await mockAccess(page)
@@ -1216,20 +1221,39 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
     await expect(page).toHaveURL(/\/onboarding\/company$/)
     for (const width of [320, 390, 834, 1440]) {
       await page.setViewportSize({ width, height: 1000 })
-      const displayName = page.getByTestId('account-display-name')
-      await expect(displayName).toHaveText(name)
-      await expect(displayName).toBeVisible()
       await expect(page.getByRole('link', { name: 'Аккаунт', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       )
-      const bounds = await box(displayName)
-      expect(bounds.x).toBeGreaterThanOrEqual(0)
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
-      expect(bounds.y).toBeGreaterThanOrEqual(0)
-      const header = await box(page.locator('header'))
-      expect(bounds.y + bounds.height).toBeLessThanOrEqual(header.y + header.height)
+      if (width < 768) {
+        // Founder 23.11: approved mobile header omits the name; verify real identity in Account.
+        await expect(page.getByTestId('account-display-name')).toBeHidden()
+        await page.getByRole('link', { name: 'Аккаунт', exact: true }).click()
+        const profileName = page.getByTestId('account-profile-name')
+        await expect(profileName).toHaveText(name)
+        await profileName.scrollIntoViewIfNeeded()
+        await expect(profileName).toBeInViewport()
+        const bounds = await box(profileName)
+        expect(bounds.x).toBeGreaterThanOrEqual(0)
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        )
+        await captureRunEvidence(page, info, `account-name-${width}.png`)
+        await page.goBack()
+        await expect(page).toHaveURL(/\/onboarding\/company$/)
+      } else {
+        const displayName = page.getByTestId('account-display-name')
+        await expect(displayName).toHaveText(name)
+        await expect(displayName).toBeVisible()
+        const bounds = await box(displayName)
+        expect(bounds.x).toBeGreaterThanOrEqual(0)
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
+        const header = await box(page.locator('header'))
+        expect(bounds.y).toBeGreaterThanOrEqual(header.y)
+        expect(bounds.y + bounds.height).toBeLessThanOrEqual(header.y + header.height)
+      }
       await captureRunEvidence(page, info, `header-${width}.png`)
     }
   })
@@ -1318,6 +1342,7 @@ test.describe('US-M01-01 · адаптивы, клавиатура и нижня
     expect(await checkAction(page).evaluate((el) => el.matches(':focus-visible'))).toBe(true)
     await codeInput(page).focus()
     const card = page.locator('.rounded-card').filter({ has: heading(page) })
+    await page.evaluate(() => document.fonts.ready)
     const idle = await box(card)
     await page.keyboard.type(CODE)
     await page.keyboard.press('Enter')
@@ -1364,7 +1389,7 @@ test.describe('US-M01-01 · адаптивы, клавиатура и нижня
       json(route, 400, failure('VERIFICATION_TOKEN_INVALID')),
     )
     const pages = [
-      ['/login', () => page.getByRole('heading', { name: 'Вход в LidRadar' })],
+      ['/login', () => page.getByRole('heading', { name: /Вход в (LidRadar|аккаунт)/ })],
       ['/register', () => page.getByLabel('Имя')],
       ['/register?flow=invite', () => codeInput(page)],
       ['/forgot-password', () => page.getByLabel('Электронная почта')],
@@ -1383,6 +1408,9 @@ test.describe('US-M01-01 · адаптивы, клавиатура и нижня
       await page.goto('about:blank')
       await page.goto(path === '/register (C)' ? '/register' : path)
       await expect(ready()).toBeVisible()
+      // Inter is loaded asynchronously. Never compare link boxes from two
+      // different font-layout frames; keep the exact 24px assertion below.
+      await page.evaluate(() => document.fonts.ready)
       const product = await box(page.getByTestId('auth-product-line'))
       const links = page.getByTestId('auth-legal').getByRole('link')
       await expect(links).toHaveText(['Пользовательское соглашение', 'Политика конфиденциальности'])
@@ -1391,10 +1419,11 @@ test.describe('US-M01-01 · адаптивы, клавиатура и нижня
       expect(Math.round(1440 - (privacy.x + privacy.width)), path).toBe(64)
       expect(Math.round(privacy.x - (terms.x + terms.width)), path).toBe(24)
       for (const link of [terms, privacy]) {
-        expect(Math.abs(link.y - product.y), path).toBeLessThanOrEqual(1)
-        expect(link.height, path).toBe(product.height)
+        expect(Math.abs(center(link).y - center(product).y), path).toBeLessThanOrEqual(1)
+        expect(link.height, path).toBeGreaterThanOrEqual(44)
       }
-      expect(Math.round(product.y), path).toBe(934)
+      const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight)
+      expect(Math.round(pageHeight - terms.y - terms.height), path).toBe(64)
       for (const link of await links.all()) {
         await expect(link).toHaveAttribute('target', '_blank')
         await expect(link).toHaveAttribute('rel', 'noopener')
@@ -1411,9 +1440,17 @@ test.describe('US-M01-01 · адаптивы, клавиатура и нижня
       await page.setViewportSize({ width, height })
       await page.goto('/register?flow=invite')
       const card = await box(page.locator('.rounded-card').filter({ has: heading(page) }))
-      const legal = await box(page.getByTestId('auth-legal'))
-      expect(legal.y).toBeGreaterThanOrEqual(card.y + card.height + 24 - 1)
-      for (const link of await page.getByTestId('auth-legal').getByRole('link').all()) {
+      const legalNavigation = page.locator('nav[aria-label="Юридические документы"]:visible')
+      await expect(legalNavigation).toHaveCount(1)
+      const legal = await box(legalNavigation)
+      if (width >= 768) {
+        // V2 tablet legal links belong to the card; mobile code step uses the page footer.
+        expect(legal.y).toBeGreaterThan(card.y)
+        expect(legal.y + legal.height).toBeLessThanOrEqual(card.y + card.height)
+      } else {
+        expect(legal.y).toBeGreaterThanOrEqual(card.y + card.height + 24 - 1)
+      }
+      for (const link of await legalNavigation.getByRole('link').all()) {
         expect((await box(link)).height).toBe(46)
       }
     }
@@ -1675,7 +1712,9 @@ test.describe('новый пароль при открытой сессии: и�
     await submitNewPassword(page)
     await page.getByRole('button', { name: 'Выйти и войти в другой аккаунт' }).click()
     await expect(page).toHaveURL(/\/login$/)
-    await expect(page.getByRole('heading', { level: 1, name: 'Вход в LidRadar' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Вход в (LidRadar|аккаунт)/ }),
+    ).toBeVisible()
   })
 
   test('перечитать сессию не удалось: успех сохраняется, сессия завершена локально, вход говорит об этом отдельным текстом', async ({

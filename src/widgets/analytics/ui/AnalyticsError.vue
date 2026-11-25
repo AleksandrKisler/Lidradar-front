@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import { describeError, isApiError } from '@/shared/api'
 import { UiButton } from '@/shared/ui'
+import loadError from './assets/load-error.svg?no-inline'
 
 const props = withDefaults(
   defineProps<{
@@ -26,6 +27,7 @@ const message = computed(() => {
 
 <template>
   <div role="alert" class="analytics-error" :class="{ 'analytics-error-card': !embedded }">
+    <img :src="loadError" alt="" width="192" height="128" class="load-error-illustration" />
     <component :is="embedded ? 'h3' : 'h2'">{{ title }}</component>
     <p>{{ message }}</p>
     <UiButton variant="secondary" class="w-[240px] max-w-full" @click="emit('retry')"
@@ -45,8 +47,6 @@ const message = computed(() => {
 }
 .analytics-error-card {
   padding: 24px;
-  border: 1px solid var(--color-analytics-line);
-  border-radius: 16px;
   background: var(--color-paper);
 }
 h2,
@@ -58,5 +58,33 @@ h3 {
 p {
   font-size: 14px;
   line-height: 20px;
+}
+.analytics-error {
+  position: relative;
+  min-height: 180px;
+  padding: 20px;
+  padding-right: 232px;
+}
+.analytics-error-card {
+  border: 0;
+  border-radius: 24px;
+  box-shadow: 0 4px 16px #3c587d0d;
+}
+.load-error-illustration {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+@media (max-width: 1199px) {
+  .analytics-error {
+    padding-right: 20px;
+    padding-bottom: 148px;
+  }
+  .load-error-illustration {
+    top: auto;
+    bottom: 8px;
+    transform: none;
+  }
 }
 </style>

@@ -42,7 +42,7 @@ describe('R54 участники', () => {
     const rows = wrapper.findAll('li')
     expect(wrapper.get('ul').attributes('aria-label')).toBe('Участники компании')
     expect(rows[0]!.text()).toContain('Мария · Вы')
-    expect(rows[0]!.text()).toContain('Вы — единственный владелец')
+    expect(wrapper.get('ul + p').text()).toContain('Вы — единственный владелец')
     expect(rows[0]!.findAll('button')).toHaveLength(0)
     expect(rows[1]!.get('button').attributes('aria-label')).toBe('Изменить доступ: Анна')
     expect(rows[1]!.text()).toContain(manager.email)

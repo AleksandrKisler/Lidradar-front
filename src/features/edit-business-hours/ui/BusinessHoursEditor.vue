@@ -494,13 +494,29 @@ const labelOf = (weekday: number) => WEEKDAYS.find((day) => day.weekday === week
 
 <style scoped>
 .lr-wh input[type='checkbox'] {
-  border-radius: 8px;
-}
-
-.lr-wh input[type='checkbox']:not(:checked) {
   appearance: none;
   border: 1px solid #748298;
+  border-radius: 8px;
   background: var(--color-paper);
+}
+
+.lr-wh input[type='checkbox']:checked {
+  background: var(--color-brand) url('./assets/schedule-check.svg') center no-repeat;
+}
+
+.lr-wh input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .lr-wh input[type='checkbox'] {
+    appearance: auto;
+  }
+
+  .lr-wh input[type='checkbox']:checked {
+    background-image: none;
+  }
 }
 
 .schedule-times {

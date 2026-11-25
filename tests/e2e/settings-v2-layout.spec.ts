@@ -371,8 +371,13 @@ test.describe('visual evidence for the approved Settings V2', () => {
           ).toBeVisible()
           await expect(page.getByRole('heading', { name: scene.ready, exact: true })).toBeVisible()
           await expect(page.locator('a[href^="/account"]')).toHaveCount(0)
-          if (scene.name === 'company')
+          if (scene.name === 'company') {
             await expect(page.getByRole('region', { name: 'Лимит точек' })).toContainText('2 из 2')
+            const workday = page.getByRole('checkbox', { name: 'Понедельник' })
+            await expect(workday).toBeChecked()
+            await expect(workday).toHaveCSS('appearance', 'none')
+            await expect(workday).toHaveCSS('border-radius', '8px')
+          }
           if (scene.name === 'services')
             await expect(
               page.getByRole('button', { name: 'Полное название услуги «Химчистка салона»' }),
@@ -381,10 +386,27 @@ test.describe('visual evidence for the approved Settings V2', () => {
             await expect(
               page.getByRole('table', { name: 'Настройки по типам рисков' }),
             ).toBeVisible()
-          if (scene.name === 'team')
+          if (scene.name === 'team') {
             await expect(page.getByRole('region', { name: 'Места команды' })).toContainText(
               '5 из 5',
             )
+            const activeMembers = page.getByRole('region', { name: 'Участники с доступом' })
+            await expect(
+              activeMembers.locator('ul[aria-label="Участники компании"] + p'),
+            ).toContainText('Вы — единственный владелец')
+            if (width === 390) {
+              await page.evaluate(() => document.fonts.ready)
+              const email = activeMembers.getByText(
+                'alexandra.konstantinova.volkova@example.test',
+                {
+                  exact: true,
+                },
+              )
+              await expect(email).toBeVisible()
+              await expect(email).toHaveCSS('font-size', '14px')
+              expect((await email.boundingBox())!.height).toBe(22)
+            }
+          }
           await fit(page)
           await capture(page, info.project.name, width, scene.name, referenceClock)
           if (scene.name === 'company' && width === 390) {

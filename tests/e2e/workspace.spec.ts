@@ -1596,7 +1596,9 @@ test.describe('владелец организации', () => {
     const me = rows.filter({ hasText: 'Мария Владелец' })
     await expect(me).toContainText('Вы')
     await expect(me.getByRole('button')).toHaveCount(0)
-    await expect(me).toContainText('Вы — единственный владелец')
+    await expect(active.locator('ul[aria-label="Участники компании"] + p')).toContainText(
+      'Вы — единственный владелец',
+    )
     const former = revoked.getByRole('listitem').filter({ hasText: 'Пётр Бывший-Длиннофамильный' })
     await expect(former).toContainText('Отозван')
     await expect(former.getByRole('button')).toHaveCount(0)

@@ -39,6 +39,11 @@ const rows = computed(() => {
     ...all.filter((member) => member.status !== 'ACTIVE' || member.role !== 'OWNER'),
   ]
 })
+const lastOwner = computed(() =>
+  rows.value.find(
+    (member) => memberActionAvailability(member, props.allMembers ?? props.members).reason,
+  ),
+)
 const emailParts = (email: string) => email.match(/[^@._-]+[@._-]?|[@._-]/g) ?? [email]
 </script>
 <template>
@@ -51,7 +56,10 @@ const emailParts = (email: string) => email.match(/[^@._-]+[@._-]?|[@._-]/g) ?? 
           <p class="text-base font-semibold text-ink">
             {{ member.displayName }}<span v-if="member.userId === currentUserId"> · Вы</span>
           </p>
-          <p class="mt-0.5 text-[#495b72] lg:text-ink">
+          <p
+            class="mt-0.5 text-[#495b72] lg:text-ink"
+            :class="{ 'max-md:text-[14px]': member.status === 'ACTIVE' && member.email }"
+          >
             <template v-if="member.email">
               <template v-for="(part, index) in emailParts(member.email)" :key="index"
                 >{{ part }}<wbr
@@ -97,16 +105,13 @@ const emailParts = (email: string) => email.match(/[^@._-]+[@._-]?|[@._-]/g) ?? 
           />
         </div>
       </div>
-      <p
-        v-if="memberActionAvailability(member, allMembers ?? members).reason"
-        class="mt-3 text-[#495b72] lg:text-ink"
-      >
-        {{
-          member.userId === currentUserId
-            ? 'Вы — единственный владелец. Чтобы изменить свой доступ, сначала назначьте ещё одного владельца.'
-            : 'Последний владелец. Сначала назначьте ещё одного владельца.'
-        }}
-      </p>
     </li>
   </ul>
+  <p v-if="lastOwner" class="text-[15px] leading-[22px] text-[#495b72] lg:text-ink">
+    {{
+      lastOwner.userId === currentUserId
+        ? 'Вы — единственный владелец. Чтобы изменить свой доступ, сначала назначьте ещё одного владельца.'
+        : 'Последний владелец. Сначала назначьте ещё одного владельца.'
+    }}
+  </p>
 </template>

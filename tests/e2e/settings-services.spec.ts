@@ -129,6 +129,120 @@ test('list pending and failure are not an empty catalog; retry and refresh keep 
   await expect(page.getByText(/Услуг пока нет/)).toHaveCount(0)
 })
 
+for (const [width, height] of [
+  [1440, 1000],
+  [834, 1194],
+  [390, 844],
+] as const) {
+  test(`M03-02/03: service retains its position after catalog refresh at ${width}px`, async ({
+    page,
+    browser,
+  }, info) => {
+    test.skip(
+      info.project.name !== 'chromium',
+      'One Chromium run owns the explicit viewport matrix',
+    )
+    await page.setViewportSize({ width, height })
+    fixture = await settingsServicesFixture(page)
+    const listPath = /\/api\/v1\/services(?:\?.*)?$/
+    await page.route(listPath, async (route) => {
+      if (route.request().method() === 'GET') {
+        // Model the API order on every read, including those triggered by a write.
+        fixture.services.sort(
+          (a, b) =>
+            Number(b.active) - Number(a.active) ||
+            a.name.trim().toLowerCase().localeCompare(b.name.trim().toLowerCase(), 'ru'),
+        )
+      }
+      await route.fallback()
+    })
+    const switches = page.locator('[role="switch"]:visible')
+    const switchLabel = (name: string) => `Активность услуги «${name}»`
+    const catalogOrder = () =>
+      switches.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
+    const middle = 'Полировка кузова'
+    const renamed = 'Абразивная полировка кузова'
+    const disable = async () => {
+      await toggle(page, middle).click()
+      await formDialog(page).getByRole('button', { name: 'Отключить', exact: true }).click()
+    }
+    const capture = async (state: string) => {
+      if (!process.env.SERVICES_ORDER_EVIDENCE) return
+      await page.evaluate(() => document.fonts.ready)
+      await page.screenshot({
+        path: info.outputPath(`services-${width}-${state}.png`),
+        fullPage: true,
+      })
+    }
+
+    await open(page)
+    const originalOrder = await catalogOrder()
+    expect(originalOrder).toHaveLength(6)
+    expect(originalOrder.slice(1, 4)).toEqual(
+      ['Комплексная мойка', middle, 'Предпродажный осмотр'].map(switchLabel),
+    )
+    await disable()
+    await expect(formDialog(page)).not.toBeVisible()
+    await expect(toggle(page, middle)).not.toBeChecked()
+    await expect(filter(page, 'Активные', 4)).toBeVisible()
+    await expect(filter(page, 'Отключённые', 2)).toBeVisible()
+    await expect.poll(catalogOrder).toEqual(originalOrder)
+    await noOverflow(page)
+    await capture('disabled')
+
+    if (width === 1440) {
+      await toggle(page, middle).click()
+      await expect(toggle(page, middle)).toBeChecked()
+      await expect(filter(page, 'Активные', 5)).toBeVisible()
+      await expect(filter(page, 'Отключённые', 1)).toBeVisible()
+      await expect.poll(catalogOrder).toEqual(originalOrder)
+
+      await filter(page, 'Активные', 5).click()
+      const activeOrder = await catalogOrder()
+      await disable()
+      await expect(formDialog(page)).not.toBeVisible()
+      await expect(toggle(page, middle)).toHaveCount(0)
+      await expect(filter(page, 'Активные', 4)).toBeVisible()
+      await expect(filter(page, 'Отключённые', 2)).toBeVisible()
+      await expect
+        .poll(catalogOrder)
+        .toEqual(activeOrder.filter((label) => label !== switchLabel(middle)))
+
+      await filter(page, 'Все', 6).click()
+      await toggle(page, middle).click()
+      await expect(toggle(page, middle)).toBeChecked()
+      await edit(page, middle).click()
+      await formDialog(page).locator('input[name=serviceName]').fill(renamed)
+      await formDialog(page).getByRole('button', { name: 'Сохранить услугу', exact: true }).click()
+      await formDialog(page).getByRole('button', { name: 'ОК', exact: true }).click()
+      await expect(toggle(page, renamed)).toBeChecked()
+      await expect
+        .poll(catalogOrder)
+        .toEqual(
+          originalOrder.map((label) =>
+            label === switchLabel(middle) ? switchLabel(renamed) : label,
+          ),
+        )
+      await capture('renamed')
+
+      const created = 'Коврики'
+      const renamedOrder = await catalogOrder()
+      await add(page).click()
+      await formDialog(page).locator('input[name=serviceName]').fill(created)
+      await formDialog(page).getByRole('button', { name: 'Добавить услугу', exact: true }).click()
+      await formDialog(page).getByRole('button', { name: 'ОК', exact: true }).click()
+      await expect
+        .poll(catalogOrder)
+        .toEqual([renamedOrder[0], switchLabel(created), ...renamedOrder.slice(1)])
+    }
+    if (process.env.SERVICES_ORDER_EVIDENCE) {
+      console.log(
+        `${width}×${height}, Chromium ${browser.version()}, device scale ${await page.evaluate(() => window.devicePixelRatio)}`,
+      )
+    }
+  })
+}
+
 test('empty catalog differs from empty filtered result', async ({ page }) => {
   fixture = await settingsServicesFixture(page, { empty: true })
   await page.goto('/settings/services')

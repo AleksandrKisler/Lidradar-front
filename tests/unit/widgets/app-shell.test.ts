@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { accountInitials } from '@/widgets/app-shell/model/account'
-import { isSectionCurrent } from '@/widgets/app-shell/model/navigation'
+import {
+  isSectionCurrent,
+  usesSettingsV2Shell,
+  usesV2Shell,
+} from '@/widgets/app-shell/model/navigation'
 
 describe('accountInitials', () => {
   it('берёт первые буквы двух первых слов настоящего имени', () => {
@@ -47,4 +51,24 @@ describe('isSectionCurrent', () => {
       expect(isSectionCurrent('/conversations', false, name)).toBe(false)
     }
   })
+})
+
+describe('usesSettingsV2Shell', () => {
+  it.each([
+    'settings-company',
+    'settings-services',
+    'settings-notifications',
+    'settings-team',
+    'settings-privacy',
+  ])('включает оболочку Настроек V2 на маршруте %s', (name) => {
+    expect(usesSettingsV2Shell(name)).toBe(true)
+    expect(usesV2Shell(name)).toBe(true)
+  })
+
+  it.each(['settings', 'settings-tariff', 'settings-account', 'account', 'radar', undefined])(
+    'сохраняет собственный профиль маршрута %s',
+    (name) => {
+      expect(usesSettingsV2Shell(name)).toBe(false)
+    },
+  )
 })

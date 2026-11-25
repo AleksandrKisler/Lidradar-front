@@ -37,3 +37,5 @@ export {
 } from './api/organization-api'
 
 export { onboardingTariffKeys, useOnboardingTariff, tariffLabel } from './model/tariff'
+
+export { getTariffQuota } from './model/tariff-quota'

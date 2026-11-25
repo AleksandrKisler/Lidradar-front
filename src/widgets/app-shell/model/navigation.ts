@@ -78,15 +78,29 @@ export function isSectionCurrent(to: string, linkActive: boolean, routeName: unk
   )
 }
 
+/** Пять экранов Настроек V2, для которых действует общий профиль без ссылки на аккаунт. */
+export function usesSettingsV2Shell(routeName: unknown): boolean {
+  return [
+    'settings-company',
+    'settings-services',
+    'settings-notifications',
+    'settings-team',
+    'settings-privacy',
+  ].includes(String(routeName))
+}
+
 /** Принятые V2 разделы пакета; остальные сохраняют собственный эталон. */
 export function usesV2Shell(routeName: unknown): boolean {
-  return [
-    'analytics',
-    'radar',
-    'risk',
-    'conversations',
-    'conversation',
-    'integrations',
-    'settings-tariff',
-  ].includes(String(routeName))
+  return (
+    usesSettingsV2Shell(routeName) ||
+    [
+      'analytics',
+      'radar',
+      'risk',
+      'conversations',
+      'conversation',
+      'integrations',
+      'settings-tariff',
+    ].includes(String(routeName))
+  )
 }

@@ -14,6 +14,13 @@ const v2ShellPaths = new Set([
   '/analytics',
   '/integrations',
 ])
+const settingsPaths = [
+  '/settings/company',
+  '/settings/services',
+  '/settings/notifications',
+  '/settings/team',
+  '/settings/privacy',
+]
 const routes = [
   '/radar',
   `/risks/${RISK_ID}`,
@@ -22,11 +29,6 @@ const routes = [
   '/sandbox',
   '/analytics',
   '/integrations',
-  '/settings/company',
-  '/settings/services',
-  '/settings/notifications',
-  '/settings/team',
-  '/settings/privacy',
   '/workspaces',
 ]
 
@@ -61,6 +63,26 @@ for (const adaptive of [
   { name: 'tablet', width: 834, height: 1194 },
   { name: 'mobile', width: 390, height: 844 },
 ]) {
+  for (const path of settingsPaths) {
+    test(`account link ${adaptive.name} ${path}: absent from Settings V2 and its global menu`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(adaptive)
+      await mockOwner(page)
+      await page.goto(path)
+      await ready(page, path)
+      const account = page.locator('a[href="/account"], a[href^="/account?"], a[href^="/account#"]')
+      await expect(account).toHaveCount(0)
+      const openMenu = page.getByRole('button', { name: 'Меню', exact: true })
+      if (adaptive.name === 'desktop') {
+        await expect(openMenu).toBeHidden()
+      } else {
+        await openMenu.click()
+        await expect(page.getByRole('dialog', { name: 'Меню', exact: true })).toBeVisible()
+        await expect(account).toHaveCount(0)
+      }
+    })
+  }
   for (const path of routes) {
     test(`account link ${adaptive.name} ${path}: uniform text color and interaction states`, async ({
       page,

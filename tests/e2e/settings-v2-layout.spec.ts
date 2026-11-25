@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { settingsTeamFixture, teamMember, teamInvitation } from './fixtures/settings-team'
 import { mockOwner, TENANT_ID, keepEventStreamOpen } from './fixtures/api'
+import { openSettings, settingsFixture } from './fixtures/settings-company'
 
 const dir = process.env.SETTINGS_LAYOUT_ARTIFACT_DIR
 const stamp = '2026-03-11T08:45:00Z'
@@ -316,3 +317,47 @@ for (const width of [1440, 834, 390])
     await fit(page)
     manager.dispose()
   })
+
+test('phone section picker preserves the draft on cancelled navigation and restores focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const fixture = await settingsFixture(page)
+  try {
+    await openSettings(page)
+    const selector = page.locator('button#settings-section')
+    const menu = page.getByRole('dialog', { name: 'Разделы настроек', exact: true })
+    await expect(selector).toHaveAccessibleName(/Компания и график/)
+    await selector.click()
+    await expect(menu.getByRole('link')).toHaveCount(5)
+    await expect(menu.getByRole('link', { name: 'Аккаунт', exact: true })).toHaveCount(0)
+    await menu.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    await expect(menu).toHaveCount(0)
+    await expect(selector).toBeFocused()
+    await selector.click()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(selector).toBeFocused()
+
+    const openingTime = page.locator('input[name=opens-1]')
+    await openingTime.fill('10:00')
+    await selector.click()
+    await menu.getByRole('link', { name: 'Услуги', exact: true }).click()
+    const confirm = page.getByRole('dialog', { name: 'Сохранить изменения графика?', exact: true })
+    await expect(menu).toHaveCount(0)
+    await confirm.getByRole('button', { name: 'К редактированию', exact: true }).click()
+    await expect(page).toHaveURL(/\/settings\/company$/)
+    await expect(openingTime).toHaveValue('10:00')
+    await expect(selector).toBeFocused()
+
+    await selector.click()
+    await menu.getByRole('link', { name: 'Услуги', exact: true }).click()
+    await confirm.getByRole('button', { name: 'Продолжить без сохранения', exact: true }).click()
+    await expect(page).toHaveURL(/\/settings\/services$/)
+    await expect(page.getByRole('heading', { level: 2, name: /^Услуги/ })).toBeFocused()
+    expect(fixture.writes()).toEqual([])
+    await fit(page)
+  } finally {
+    fixture.dispose()
+  }
+})

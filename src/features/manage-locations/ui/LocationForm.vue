@@ -32,6 +32,7 @@ const props = defineProps<{
   formId?: string | undefined
   /** `onboarding` — окно на шаге «Точка и график»: пояснение о графике относится к этому шагу. */
   context?: 'settings' | 'onboarding' | undefined
+  creationBlocked?: boolean | undefined
 }>()
 const emit = defineEmits<{
   saved: [location: Location]
@@ -42,6 +43,9 @@ const emit = defineEmits<{
 }>()
 
 const settingsDialog = computed(() => props.variant === 'dialog' && props.context !== 'onboarding')
+const cannotCreate = computed(
+  () => settingsDialog.value && !props.location && props.creationBlocked === true,
+)
 const fieldLabelClass = computed(() =>
   props.context === 'onboarding'
     ? 'max-md:text-base max-md:leading-[22px]'
@@ -142,6 +146,7 @@ const submit = handleSubmit(async (values) => {
         return null
       })
   } else {
+    if (cannotCreate.value) return
     result = await save
       .mutateAsync({
         tenantId,
@@ -162,7 +167,7 @@ const submit = handleSubmit(async (values) => {
 })
 
 async function onSubmit(event: Event) {
-  if (isSubmitting.value || uncertainCreate.value) return
+  if (isSubmitting.value || uncertainCreate.value || cannotCreate.value) return
   isSubmitting.value = true
   commandTenant = props.tenantId
   try {

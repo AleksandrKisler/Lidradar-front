@@ -30,8 +30,7 @@ import { WorkspaceSwitcher } from '@/features/select-workspace'
 import { accountInitials } from '../model/account'
 import RadarNav from './RadarNav.vue'
 import RealtimeBadge from './RealtimeBadge.vue'
-import { isSectionCurrent, usesV2Shell } from '../model/navigation'
-import privacyMenu from './assets/privacy-menu.svg?no-inline'
+import { isSectionCurrent, usesSettingsV2Shell, usesV2Shell } from '../model/navigation'
 import vnextBrand from './assets/vnext/brand.svg?no-inline'
 import packageBrand from './assets/vnext/package-brand.svg?no-inline'
 
@@ -46,16 +45,14 @@ const accountTo = computed(() =>
   accountLocation(route, { userId: session.user?.id ?? null, tenantId: session.tenantId }),
 )
 const menuOpen = ref(false)
-const privacy = computed(() => route.name === 'settings-privacy')
 const analytics = computed(() => route.name === 'analytics')
 const v2Shell = computed(() => usesV2Shell(route.name))
-// Settings blocks use V2 tokens on routes that still have their own shell geometry.
-const v2SettingsBlocks = computed(() =>
-  ['settings-company', 'settings-team'].includes(String(route.name)),
-)
+const settingsV2 = computed(() => usesSettingsV2Shell(route.name))
 const integrations = computed(() => route.name === 'integrations')
-const tabletTopbar = computed(() =>
-  ['integrations', 'conversations', 'conversation'].includes(String(route.name)),
+const tabletTopbar = computed(
+  () =>
+    settingsV2.value ||
+    ['integrations', 'conversations', 'conversation'].includes(String(route.name)),
 )
 const riskConversation = computed(() => {
   const path = sanitizeReturnPath(route.query.riskReturn)
@@ -66,18 +63,24 @@ const integrationSnapshot = useConnectionsQuery(() =>
 )
 
 const settingsCurrent = computed(() => isSectionCurrent('/settings', false, route.name))
-const redesignedSettings = computed(() =>
-  ['settings-notifications', 'settings-team'].includes(String(route.name)),
-)
 const locationContext = computed(() =>
   ['radar', 'risk', 'conversations', 'conversation'].includes(String(route.name)),
 )
 const radarContext = computed(() => ['radar', 'risk'].includes(String(route.name)))
-// Settings snapshots keep their own dates; the shared header must not add a Radar date there.
-const organization = useOrganizationQuery(() => (settingsCurrent.value ? null : session.tenantId))
+const settingsContextAllowed = computed(
+  () => settingsV2.value && (!route.meta.permission || session.can(route.meta.permission)),
+)
+const organization = useOrganizationQuery(() =>
+  !settingsCurrent.value || settingsContextAllowed.value ? session.tenantId : null,
+)
 const locations = useLocationsQuery(() => session.tenantId)
 
-const organizationName = computed(() => session.membership?.organizationName ?? '')
+const organizationName = computed(
+  () =>
+    (settingsV2.value ? organization.data.value?.name : undefined) ??
+    session.membership?.organizationName ??
+    '',
+)
 const displayName = computed(() => session.user?.displayName ?? '')
 const initials = computed(() => accountInitials(displayName.value))
 /** Точка из фильтра ленты; в остальных случаях — «Все точки», как в макетах. */
@@ -89,11 +92,13 @@ const locationLabel = computed(() => {
   )
 })
 const contextSuffix = computed(() =>
-  settingsCurrent.value
-    ? 'Настройки'
-    : locationContext.value || analytics.value || integrations.value
-      ? locationLabel.value
-      : null,
+  settingsV2.value
+    ? 'Все точки'
+    : settingsCurrent.value
+      ? 'Настройки'
+      : locationContext.value || analytics.value || integrations.value
+        ? locationLabel.value
+        : null,
 )
 const realtime = useRealtimeState()
 // Preserve the former header's visible loss-of-updates warning on the newly moved modules.
@@ -118,7 +123,7 @@ const dateLabel = computed(() =>
     ? integrationSnapshot.isError.value
       ? 'Данные не получены'
       : 'Загружаем…'
-    : !settingsCurrent.value && timeZone.value
+    : (!settingsCurrent.value || settingsContextAllowed.value) && timeZone.value
       ? formatLongDateTime(now.value, timeZone.value)
       : null,
 )
@@ -136,6 +141,7 @@ function onSwitched(tenantId: string): void {
       v2Shell && !analytics ? 'package-shell' : '',
       integrations ? 'integrations-shell' : '',
       tabletTopbar ? 'topbar-shell' : '',
+      settingsV2 ? 'settings-shell' : '',
       radarContext ? 'radar-context-shell' : '',
       route.name === 'risk' ? 'risk-detail-shell' : '',
     ]"
@@ -148,10 +154,10 @@ function onSwitched(tenantId: string): void {
     >
       <div class="flex flex-col gap-6">
         <p
-          :class="locationContext ? 'package-brand' : ''"
+          :class="locationContext || settingsV2 ? 'package-brand' : ''"
           class="flex h-8 items-center gap-2 text-xl leading-7 font-semibold text-ink"
         >
-          <span v-if="locationContext" class="flex size-7 items-center justify-center"
+          <span v-if="locationContext || settingsV2" class="flex size-7 items-center justify-center"
             ><img :src="packageBrand" alt="" class="max-w-none"
           /></span>
           <img v-else-if="v2Shell" :src="vnextBrand" width="30" height="30" alt="" /><UiIcon
@@ -181,8 +187,7 @@ function onSwitched(tenantId: string): void {
             aria-haspopup="dialog"
             @click="menuOpen = true"
           >
-            <img v-if="privacy" :src="privacyMenu" alt="" width="20" height="20" />
-            <UiIcon v-else name="menu" class="size-6" />
+            <UiIcon name="menu" class="size-6" />
           </button>
           <p class="flex h-8 items-center gap-2 text-xl leading-7 font-semibold text-ink">
             <UiIcon name="radar" class="size-7" />LidRadar
@@ -240,27 +245,47 @@ function onSwitched(tenantId: string): void {
       <AccountDeletionBanner />
       <main
         id="main"
-        :style="privacy ? { paddingBottom: '32px' } : undefined"
-        :class="[
-          privacy ? 'md:px-6' : 'md:px-8',
-          v2Shell || redesignedSettings || privacy
-            ? 'gap-6 pt-6 lg:pt-8'
-            : ['settings-company', 'settings-services'].includes(String(route.name))
-              ? 'gap-5 pt-6 lg:py-8'
-              : 'gap-4 pt-4 lg:py-8',
-        ]"
-        class="flex flex-1 flex-col px-4 pb-6 md:gap-6 md:py-6 lg:px-10"
+        :class="v2Shell ? 'gap-6 pt-6 lg:pt-8' : 'gap-4 pt-4 lg:py-8'"
+        class="flex flex-1 flex-col px-4 pb-6 md:gap-6 md:px-8 md:py-6 lg:px-10"
       >
+        <header
+          v-if="settingsV2"
+          data-testid="settings-shell-context"
+          class="hidden min-h-11 flex-wrap items-center justify-between gap-x-5 gap-y-1 text-[13px] leading-[19px] font-semibold md:flex lg:text-[15px] lg:leading-[22px]"
+        >
+          <p class="min-w-0 break-words">
+            {{ organizationName }}&nbsp; / &nbsp;{{ contextSuffix }}
+          </p>
+          <div
+            class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-x-2.5 gap-y-1 lg:gap-x-5"
+          >
+            <p v-if="dateLabel">{{ dateLabel }}</p>
+            <span v-if="dateLabel" class="h-7 w-px bg-[#dedee3]" aria-hidden="true" />
+            <p class="max-w-64 break-words md:max-lg:text-sm">{{ displayName }}</p>
+            <RouterLink
+              to="/settings"
+              class="flex size-11 items-center justify-center rounded-[18px] hover:bg-segment lg:bg-[#edf4ff] lg:text-brand"
+              aria-label="Настройки"
+              aria-current="page"
+              title="Настройки"
+            >
+              <UiGlyph name="cog" class="size-5" />
+            </RouterLink>
+            <span class="h-5 w-px bg-[#ccccd1]" aria-hidden="true" />
+            <LogoutButton
+              variant="plain"
+              class="h-11! w-16! px-0! text-[15px]! leading-[22px]! font-semibold text-ink!"
+              @logged-out="(result) => emit('loggedOut', result)"
+            />
+          </div>
+        </header>
         <div
+          v-else
           :class="[
-            ['settings-company', 'settings-services'].includes(String(route.name))
-              ? 'leading-5 md:max-lg:-mx-2 lg:leading-[18px]'
-              : 'leading-[18px]',
             riskConversation ? 'package-context--from-risk' : '',
             integrations ? 'package-context--integrations' : '',
-            !v2Shell && (redesignedSettings || privacy) ? 'hidden lg:flex' : 'flex',
           ]"
-          class="flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted md:gap-x-4 lg:min-h-11 lg:gap-x-5 lg:gap-y-2"
+          class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs leading-[18px] text-muted md:gap-x-4 lg:min-h-11 lg:gap-x-5 lg:gap-y-2"
         >
           <p class="min-w-0 break-words">
             <!-- Один разделитель в тексте; шире на desktop (двойные пробелы в Figma 27:2810). -->
@@ -308,15 +333,14 @@ function onSwitched(tenantId: string): void {
         <div v-if="!radarContext && transportWarning">
           <RealtimeBadge :warning="transportWarning" />
         </div>
-        <div v-if="v2SettingsBlocks" class="vnext contents"><slot /></div>
-        <slot v-else />
+        <slot />
         <footer
           v-if="v2Shell && !analytics"
           class="package-profile"
-          :class="integrations ? 'package-profile--integrations' : ''"
+          :class="integrations || settingsV2 ? 'package-profile--white' : ''"
         >
           <div
-            v-if="integrations"
+            v-if="integrations || settingsV2"
             class="flex min-w-0 flex-col gap-[3px] text-[13px] leading-[19px] font-semibold"
           >
             <p class="min-w-0 break-words">
@@ -326,15 +350,18 @@ function onSwitched(tenantId: string): void {
           </div>
           <p
             class="min-w-0 break-words font-semibold"
-            :class="integrations ? 'text-[15px] leading-[22px]' : ''"
+            :class="integrations || settingsV2 ? 'text-[15px] leading-[22px]' : ''"
           >
             {{ displayName }}
           </p>
           <div
             class="flex flex-wrap items-center gap-4"
-            :class="integrations ? 'gap-2! text-[15px] leading-[22px] font-semibold' : ''"
+            :class="
+              integrations || settingsV2 ? 'gap-2! text-[15px] leading-[22px] font-semibold' : ''
+            "
           >
             <RouterLink
+              v-if="!settingsV2"
               :to="accountTo"
               class="flex min-h-11 items-center text-link hover:underline"
               :class="integrations ? 'min-w-[93px] justify-center' : ''"
@@ -350,7 +377,7 @@ function onSwitched(tenantId: string): void {
             /></RouterLink>
             <LogoutButton
               variant="plain"
-              :class="integrations ? 'h-11! w-16! px-0! font-semibold' : ''"
+              :class="integrations || settingsV2 ? 'h-11! w-16! px-0! font-semibold' : ''"
               @logged-out="(result) => emit('loggedOut', result)"
             />
           </div>
@@ -593,7 +620,7 @@ function onSwitched(tenantId: string): void {
     border-radius: 24px;
     background: rgba(255, 255, 255, 0.48);
   }
-  .package-shell .package-profile--integrations {
+  .package-shell .package-profile--white {
     gap: 6px;
     border: 0;
     background: var(--color-paper);
@@ -721,6 +748,56 @@ function onSwitched(tenantId: string): void {
   }
   .radar-context-shell main > div:first-child > div > div > span:last-of-type {
     display: block;
+  }
+}
+</style>
+
+<style scoped>
+.package-shell.settings-shell {
+  background:
+    url('./assets/vnext/settings-mobile-background.svg?no-inline') left top / 100% 100% no-repeat,
+    #f5f5f7;
+  background-origin: border-box;
+}
+
+@media (width < 768px) {
+  .package-shell.settings-shell {
+    padding: 15px;
+  }
+  .settings-shell main {
+    padding-bottom: 16px;
+  }
+}
+
+@media (768px <= width < 1024px) {
+  .package-shell.settings-shell {
+    padding: 16px 20px 20px;
+    border: 0;
+    border-radius: 0;
+    background-image: url('./assets/vnext/settings-tablet-background.svg?no-inline');
+    box-shadow: none;
+  }
+  .settings-shell main {
+    gap: 20px;
+    padding: 12px 0 0;
+  }
+}
+
+@media (width >= 1024px) {
+  .package-shell.settings-shell {
+    background-image: url('./assets/vnext/settings-desktop-background.svg?no-inline');
+    background-color: #f6f9fe;
+  }
+  .settings-shell main {
+    gap: 20px;
+    padding: 16px 22px 20px 24px;
+  }
+  .settings-shell .analytics-workspace > span {
+    display: block;
+  }
+  .settings-shell .analytics-workspace :deep(> div > div:last-child p) {
+    font-size: 14px;
+    font-weight: 600;
   }
 }
 </style>

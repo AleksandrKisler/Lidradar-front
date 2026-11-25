@@ -1,131 +1,202 @@
 import { expect, test } from '@playwright/test'
+import { mockOwner } from './fixtures/api'
 import {
   HEADER_ROUTES,
-  headerAccount,
   openHeaderOverlay,
   readySettingsHeader,
   settingsHeaderFixture,
-  settingsHeaderGeometry,
+  settingsV2HeaderGeometry,
 } from './fixtures/settings-desktop-header'
 
 test.use({ locale: 'ru-RU', timezoneId: 'Europe/Moscow', reducedMotion: 'reduce' })
+
+const shellAccount =
+  '.package-appbar a[href="/account"], [data-testid="settings-shell-context"] a[href="/account"], .package-profile a[href="/account"]'
+const layouts = [
+  { name: 'desktop', width: 1440, height: 1000, x: 289, contentWidth: 1108, contextY: 37 },
+  { name: 'tablet', width: 834, height: 1194, x: 20, contentWidth: 794, contextY: 92 },
+  { name: 'mobile', width: 390, height: 844, x: 16, contentWidth: 358, contextY: null },
+] as const
+
 for (const route of HEADER_ROUTES) {
-  test(`desktop header ${route.kind}: owner correction and downstream intervals`, async ({
-    page,
-  }, info) => {
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    const fixture = await settingsHeaderFixture(page, route.kind)
-    try {
-      await page.goto(route.path)
-      await expect(page.getByRole('heading', { name: route.title, exact: true })).toBeVisible()
-      await readySettingsHeader(page)
-      const geometry = await settingsHeaderGeometry(page)
-      await info.attach('desktop-header-geometry', {
-        body: JSON.stringify({ route, geometry }, null, 2),
-        contentType: 'application/json',
-      })
-      expect(geometry.shellHeader).toMatchObject({
-        x: 280,
-        y: 32,
-        width: 1120,
-        height: 44,
-        visible: true,
-      })
-      expect(geometry.account).toMatchObject({
-        color: 'rgb(0, 91, 181)',
-        href: '/account',
-        height: 44,
-      })
-      expect(geometry.title.y - geometry.shellHeader.bottom).toBe(24)
-      expect(geometry.tabs.y - geometry.titleHeader.bottom).toBe(24)
-      expect(geometry.firstSection.y - geometry.tabs.bottom).toBe(24)
-      expect(geometry.main.paddingBottom).toBe(route.kind === 'privacy' ? '32px' : '24px')
-      expect(geometry.document.width).toBe(1440)
-      await headerAccount(page, true).click()
-      await expect(page).toHaveURL(/\/account$/)
-    } finally {
-      fixture.dispose()
-    }
-  })
-  test(`desktop header ${route.kind}: real overlay keeps the corrected background`, async ({
-    page,
-  }, info) => {
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    const fixture = await settingsHeaderFixture(page, route.kind)
-    try {
-      await page.goto(route.path)
-      await expect(page.getByRole('heading', { name: route.title, exact: true })).toBeVisible()
-      await readySettingsHeader(page)
-      const before = await settingsHeaderGeometry(page)
-      await openHeaderOverlay(page, route.kind)
-      const overlay = await settingsHeaderGeometry(page)
-      await info.attach('overlay-header-geometry', {
-        body: JSON.stringify({ route, before, overlay }, null, 2),
-        contentType: 'application/json',
-      })
-      expect(overlay.shellHeader).toEqual(before.shellHeader)
-      expect(overlay.shellHeader).toMatchObject({ x: 280, y: 32, width: 1120, height: 44 })
-      expect(overlay.account).toEqual(before.account)
-      expect(overlay.account.color).toBe('rgb(0, 91, 181)')
-      expect(overlay.title).toEqual(before.title)
-      expect(overlay.dialogs).toHaveLength(1)
-      expect(fixture.writes()).toHaveLength(0)
-      await page.getByRole('dialog').getByRole('button', { name: 'Отмена', exact: true }).click()
-      await expect(page.getByRole('dialog')).toHaveCount(0)
-      expect((await settingsHeaderGeometry(page)).shellHeader).toEqual(before.shellHeader)
-    } finally {
-      fixture.dispose()
-    }
-  })
-  for (const adaptive of [
-    { name: 'tablet', width: 834, height: 1194 },
-    { name: 'mobile', width: 390, height: 844 },
-  ]) {
-    test(`adaptive header ${route.kind} ${adaptive.name}: preserves existing app bar and account`, async ({
+  for (const layout of layouts) {
+    test(`settings shell ${route.kind} ${layout.name}: context, profile and section navigation`, async ({
       page,
     }, info) => {
-      await page.setViewportSize({ width: adaptive.width, height: adaptive.height })
+      await page.setViewportSize(layout)
       const fixture = await settingsHeaderFixture(page, route.kind)
       try {
         await page.goto(route.path)
-        await expect(page.getByRole('heading', { name: route.title, exact: true })).toBeVisible()
-        await readySettingsHeader(page)
-        const geometry = await settingsHeaderGeometry(page)
-        await info.attach('adaptive-header-geometry', {
-          body: JSON.stringify({ route, adaptive, geometry }, null, 2),
+        await expect(
+          page.getByRole('heading', { name: 'Настройки', exact: true, level: 1 }),
+        ).toBeVisible()
+        await expect(
+          page.getByRole('heading', { name: route.title, exact: true, level: 2 }),
+        ).toBeVisible()
+        const profile =
+          layout.name === 'mobile'
+            ? page.locator('.package-profile')
+            : page.getByTestId('settings-shell-context')
+        await expect(profile).toContainText(/Все точки/)
+        await expect(profile).toContainText(/· \d{2}:\d{2} МСК/)
+        await expect(profile.getByRole('button', { name: 'Выйти' })).toBeVisible()
+        await expect(page.locator(shellAccount)).toHaveCount(0)
+        const assets = await readySettingsHeader(page)
+        expect(
+          assets.assets.some((asset) => asset.path.includes(`settings-${layout.name}-background`)),
+        ).toBe(true)
+        const geometry = await settingsV2HeaderGeometry(page)
+        await info.attach('settings-header-geometry', {
+          body: JSON.stringify({ route, layout, geometry, assets }, null, 2),
           contentType: 'application/json',
         })
-        expect(geometry.appbar).toMatchObject({
-          x: 0,
-          y: 0,
-          width: adaptive.width,
-          height: adaptive.name === 'tablet' ? 72 : 64,
-          visible: true,
-        })
-        expect(geometry.account.height).toBe(44)
-        expect(geometry.account.y).toBe(adaptive.name === 'tablet' ? 13.5 : 9.5)
-        expect(geometry.account.color).toBe(
-          adaptive.name === 'mobile' ? 'rgb(0, 113, 227)' : 'rgb(0, 91, 181)',
-        )
-        expect(geometry.title.y).toBe(
-          route.kind === 'privacy'
-            ? adaptive.name === 'tablet'
-              ? 96
-              : 88
-            : adaptive.name === 'tablet'
-              ? 96
-              : 88,
-        )
-        expect(geometry.shellHeader.visible).toBe(false)
-        expect(geometry.document.width).toBe(adaptive.width)
-        await headerAccount(page, false).click()
-        await expect(page).toHaveURL(/\/account$/)
+        expect(geometry.document.width).toBe(layout.width)
+        expect(geometry.title.x).toBe(layout.x)
+        expect(geometry.title.width).toBe(layout.contentWidth)
+        const interval = layout.name === 'mobile' ? 16 : 20
+
+        if (layout.name === 'desktop') {
+          expect(geometry.appbar.visible).toBe(false)
+        } else {
+          expect(geometry.appbar).toMatchObject({
+            x: layout.x,
+            y: 16,
+            width: layout.contentWidth,
+            height: 64,
+            visible: true,
+          })
+        }
+        if (layout.contextY === null) {
+          expect(geometry.shellHeader.visible).toBe(false)
+          expect(geometry.profile.visible).toBe(true)
+          expect(geometry.title.y - geometry.appbar.bottom).toBe(interval)
+          expect(geometry.selector).toMatchObject({ height: 48, visible: true })
+          expect(geometry.tabs.visible).toBe(false)
+        } else {
+          expect(geometry.shellHeader).toMatchObject({
+            x: layout.x,
+            y: layout.contextY,
+            width: layout.contentWidth,
+            height: 44,
+            visible: true,
+          })
+          expect(geometry.profile.visible).toBe(false)
+          expect(geometry.title.y - geometry.shellHeader.bottom).toBe(interval)
+          expect(geometry.tabs).toMatchObject({ height: 56, visible: true })
+          expect(geometry.selector.visible).toBe(false)
+          await expect(
+            page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('link'),
+          ).toHaveCount(5)
+        }
+        const navigation = layout.name === 'mobile' ? geometry.selector : geometry.tabs
+        expect(navigation.y - geometry.title.bottom).toBe(interval)
+        expect(geometry.titleHeader.y - navigation.bottom).toBe(interval)
+        expect(geometry.firstSection.y - geometry.titleHeader.bottom).toBe(interval)
       } finally {
         fixture.dispose()
       }
     })
   }
+
+  test(`settings shell ${route.kind} desktop: real overlay keeps the background and sends no writes`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize(layouts[0])
+    const fixture = await settingsHeaderFixture(page, route.kind)
+    try {
+      await page.goto(route.path)
+      await expect(
+        page.getByRole('heading', { name: route.title, exact: true, level: 2 }),
+      ).toBeVisible()
+      await readySettingsHeader(page)
+      const before = await settingsV2HeaderGeometry(page)
+      await openHeaderOverlay(page, route.kind)
+      const overlay = await settingsV2HeaderGeometry(page)
+      await info.attach('overlay-header-geometry', {
+        body: JSON.stringify({ route, before, overlay }, null, 2),
+        contentType: 'application/json',
+      })
+      expect(overlay.shellHeader).toEqual(before.shellHeader)
+      expect(overlay.shellHeader).toMatchObject({ x: 289, y: 37, width: 1108, height: 44 })
+      await expect(page.locator(shellAccount)).toHaveCount(0)
+      expect(overlay.title).toEqual(before.title)
+      expect(overlay.dialogs).toHaveLength(1)
+      expect(fixture.writes()).toHaveLength(0)
+      await page.getByRole('dialog').getByRole('button', { name: 'Отмена', exact: true }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      expect((await settingsV2HeaderGeometry(page)).shellHeader).toEqual(before.shellHeader)
+    } finally {
+      fixture.dispose()
+    }
+  })
 }
+
+test('settings shell phone section menu closes and restores focus before navigation', async ({
+  page,
+}) => {
+  await page.setViewportSize(layouts[2])
+  const fixture = await settingsHeaderFixture(page, 'notifications')
+  try {
+    await page.goto('/settings/notifications')
+    const selector = page.getByRole('button', { name: 'Раздел настроек: Уведомления' })
+    await expect(selector).toBeVisible()
+    const menu = page.getByRole('dialog', { name: 'Разделы настроек' })
+    const close = menu.getByRole('button', { name: 'Закрыть', exact: true })
+    await selector.press('Enter')
+    await expect(close).toBeFocused()
+    await expect(menu.getByRole('link')).toHaveCount(5)
+    await page.keyboard.press('Shift+Tab')
+    await expect(menu.getByRole('link', { name: 'Данные', exact: true })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(close).toBeFocused()
+    await close.click()
+    await expect(menu).toHaveCount(0)
+    await expect(selector).toBeFocused()
+    await selector.press('Enter')
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(selector).toBeFocused()
+    await selector.press('Enter')
+    await page.setViewportSize(layouts[1])
+    await expect(menu).toHaveCount(0)
+    const tabs = page.getByRole('navigation', { name: 'Разделы настроек' })
+    const current = tabs.getByRole('link', { name: 'Уведомления', exact: true })
+    await expect(current).toBeFocused()
+    await current.press('End')
+    await expect(tabs.getByRole('link', { name: 'Данные', exact: true })).toBeFocused()
+
+    await page.setViewportSize(layouts[2])
+    await selector.click()
+    await menu.getByRole('link', { name: 'Компания и график', exact: true }).click()
+    await expect(menu).toHaveCount(0)
+    await expect(page).toHaveURL(/\/settings\/company$/)
+    await expect(page.getByRole('heading', { name: 'Компания и график', level: 2 })).toBeFocused()
+  } finally {
+    fixture.dispose()
+  }
+})
+
+test('settings shell manager sees only permitted sections at tablet and phone widths', async ({
+  page,
+}) => {
+  await page.setViewportSize(layouts[1])
+  await mockOwner(page, { role: 'MANAGER' })
+  await page.goto('/settings')
+  await expect(page).toHaveURL(/\/settings\/notifications$/)
+  const tabs = page.getByRole('navigation', { name: 'Разделы настроек', exact: true })
+  await expect(tabs.getByRole('link')).toHaveText(['Уведомления', 'Данные'])
+  await expect(tabs.getByRole('link', { name: 'Уведомления' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  )
+
+  await page.setViewportSize(layouts[2])
+  await page.getByRole('button', { name: 'Раздел настроек: Уведомления' }).click()
+  const menu = page.getByRole('dialog', { name: 'Разделы настроек', exact: true })
+  await expect(menu.getByRole('link')).toHaveText(['Уведомления', 'Данные'])
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+})
 
 test('CSS asset readiness preserves complete SVG data and rejects a real missing background', async ({
   page,

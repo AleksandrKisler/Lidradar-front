@@ -1,48 +1,39 @@
 <script setup lang="ts">
-/**
- * Заголовок, пояснение и вкладки страницы настроек. Контекст «Организация / Настройки»
- * выводит общая оболочка C, поэтому локальный page head его не повторяет.
- */
 import SettingsTabs from './SettingsTabs.vue'
 
 defineProps<{
   title: string
-  subtitle: string
-  scrollingTabs?: boolean
+  subtitle?: string
   hideTabs?: boolean
-  compactMobileTitle?: boolean
-  mobileTabOffset?: number | undefined
 }>()
 </script>
 
 <template>
-  <div
-    class="flex flex-col"
-    :class="scrollingTabs && !compactMobileTitle ? 'gap-5 md:gap-6' : 'gap-6'"
-  >
+  <div class="flex min-w-0 flex-col gap-4 md:gap-5">
+    <h1
+      class="text-[30px] leading-[38px] font-semibold text-ink md:text-4xl md:leading-[44px] lg:text-[44px] lg:leading-[54px]"
+    >
+      Настройки
+    </h1>
+    <SettingsTabs v-if="!hideTabs" />
     <header
-      class="flex flex-col"
-      :class="[
-        scrollingTabs ? 'gap-2' : 'gap-1.5',
-        $slots.aside ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-6' : '',
-      ]"
+      class="flex min-w-0 flex-col gap-[3px] lg:gap-[5px]"
+      :class="$slots.aside ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-6' : ''"
     >
       <div class="flex items-center gap-2">
-        <h1
+        <h2
+          data-settings-section-heading
           tabindex="-1"
-          class="min-w-0 flex-1 font-semibold text-ink focus:outline-none md:text-[32px] md:leading-10"
-          :class="compactMobileTitle ? 'text-xl leading-7' : 'text-[28px] leading-[34px]'"
+          class="min-w-0 flex-1 text-[23px] leading-[26px] font-semibold break-words text-ink md:text-[26px] lg:text-[28px] lg:leading-[34px]"
         >
           {{ title }}
-        </h1>
+        </h2>
         <slot name="action" />
       </div>
       <p
-        class="text-sm leading-5 text-muted"
-        :class="[
-          scrollingTabs ? '' : 'md:text-[15px] md:leading-[22px] lg:text-sm lg:leading-5',
-          $slots.aside ? 'lg:col-start-1 lg:row-start-2' : '',
-        ]"
+        v-if="subtitle || $slots.subtitle"
+        class="text-[15px] leading-[22px] text-[#495b72] lg:text-base lg:text-ink"
+        :class="$slots.aside ? 'lg:col-start-1 lg:row-start-2' : ''"
       >
         <slot name="subtitle">{{ subtitle }}</slot>
       </p>
@@ -53,10 +44,5 @@ defineProps<{
         <slot name="aside" />
       </div>
     </header>
-    <SettingsTabs
-      v-if="!hideTabs"
-      :scrolling="scrollingTabs"
-      :mobile-scroll-offset="mobileTabOffset"
-    />
   </div>
 </template>

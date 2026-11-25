@@ -1,4 +1,4 @@
-/** N-SHELL-HEADER-01: synthetic API and measured shell geometry, no Privacy redesign. */
+/** N-SHELL-HEADER-01: synthetic API and measured Settings V2 shell geometry. */
 import { expect, type Page } from '@playwright/test'
 import type { components } from '../../../src/shared/api/generated/schema'
 import { TENANT_ID } from './api'
@@ -208,6 +208,41 @@ export async function settingsHeaderGeometry(page: Page) {
       title: rect(h1),
       titleHeader: rect(titleHeader),
       tabs: { ...rect(tabs), visible: visible(tabs) },
+      firstSection: rect(firstSection),
+      main: { ...rect(main), paddingBottom: getComputedStyle(main).paddingBottom },
+      dialogs: [...document.querySelectorAll('[role=dialog]')].filter(visible).map(rect),
+    }
+  })
+}
+export async function settingsV2HeaderGeometry(page: Page) {
+  return page.evaluate(() => {
+    const main = document.querySelector('main')!
+    const h1 = main.querySelector('h1')!
+    const sectionHeading = main.querySelector('[data-settings-section-heading]')!
+    const firstSection = main.querySelector('section')!
+    const visible = (element: Element) => element.getClientRects().length > 0
+    const rect = (element: Element) => {
+      const r = element.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height, bottom: r.bottom }
+    }
+    const geometry = (selector: string) => {
+      const element = document.querySelector(selector)!
+      return { ...rect(element), visible: visible(element) }
+    }
+    return {
+      viewport: { width: innerWidth, height: innerHeight },
+      dpr: devicePixelRatio,
+      document: {
+        width: document.documentElement.scrollWidth,
+        height: document.documentElement.scrollHeight,
+      },
+      shellHeader: geometry('[data-testid="settings-shell-context"]'),
+      appbar: geometry('.package-appbar'),
+      profile: geometry('.package-profile'),
+      title: rect(h1),
+      titleHeader: rect(sectionHeading.closest('header')!),
+      tabs: geometry('nav[aria-label="Разделы настроек"]'),
+      selector: geometry('#settings-section'),
       firstSection: rect(firstSection),
       main: { ...rect(main), paddingBottom: getComputedStyle(main).paddingBottom },
       dialogs: [...document.querySelectorAll('[role=dialog]')].filter(visible).map(rect),

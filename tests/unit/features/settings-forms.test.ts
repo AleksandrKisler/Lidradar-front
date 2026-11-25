@@ -289,6 +289,34 @@ describe('формы настроек', () => {
     create.unmount()
   })
 
+  it('открытая форма настроек сохраняет черновик, пока создание заблокировано квотой', async () => {
+    fetchMock.mockResolvedValue(jsonResponse(location, 201))
+    const wrapper = mountWith(LocationForm, {
+      tenantId: 'tenant-a',
+      location: null,
+      defaultTimezone: 'Europe/Moscow',
+      variant: 'dialog',
+      context: 'settings',
+      creationBlocked: false,
+    })
+    await wrapper.get('input[name="locationName"]').setValue('Новая точка')
+
+    const submitting = wrapper.get('form').trigger('submit')
+    await wrapper.setProps({ creationBlocked: true })
+    await submitting
+    await settle()
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ creationBlocked: false })
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(await fetchMock.mock.calls[0]![0].json()).toMatchObject({ name: 'Новая точка' })
+    wrapper.unmount()
+  })
+
   it.each(['create', 'update'] as const)(
     'точка: %s защищена от повторного submit во время валидации и запроса',
     async (kind) => {

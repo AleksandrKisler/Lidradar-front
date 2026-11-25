@@ -940,8 +940,10 @@
     }
   },
   "settingsV2Selection": {
-    "status": "На согласовании",
-    "reviewDate": "2026-11-23",
+    "status": "Approved",
+    "reviewDate": "2026-11-26",
+    "approvedAt": "2026-11-26",
+    "approvedScope": "Пять основных экранов владельца на 1440, 834 и 390 px и меню выбора раздела на телефоне. В настройках нет ссылок на Аккаунт.",
     "page": "3023:4244",
     "globalUiKit": "2149:39510",
     "desktopSection": "3023:4245",
@@ -951,10 +953,29 @@
       "services": "3023:4247",
       "notifications": "3023:4248",
       "team": "3023:4249",
-      "privacy": "3023:4250",
-      "account": "3023:4251"
+      "privacy": "3023:4250"
     },
-    "manifest": "artifacts/frontend-v2/settings-v2/2026-11-23/screens.json"
+    "tablet": {
+      "section": "3490:4750",
+      "width": 834,
+      "company": "3490:4751",
+      "services": "3490:4796",
+      "notifications": "3490:4841",
+      "team": "3490:4886",
+      "privacy": "3490:4930"
+    },
+    "phone": {
+      "section": "3490:4974",
+      "width": 390,
+      "sectionMenu": "3491:6468",
+      "company": "3490:4975",
+      "services": "3490:5182",
+      "notifications": "3490:5307",
+      "team": "3490:5432",
+      "privacy": "3490:5556"
+    },
+    "manifest": "artifacts/frontend-v2/settings-v2/2026-11-26/design-review.json",
+    "manifestSha256": "352fde110980d1aeff736d0905f13abfe020d6492f05d923f8ff672c89b13a03"
   },
   "integrationsV2Selection": {
     "reviewDate": "2026-11-23",

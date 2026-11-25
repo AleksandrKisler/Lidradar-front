@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** Settings retains the confirmed result; onboarding keeps its existing close-on-save flow. */
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { isUnknownResult } from '@/shared/api'
-import { UiButton, UiSavedResult, UiSheetDialog } from '@/shared/ui'
+import { UiAlert, UiButton, UiSavedResult, UiSheetDialog } from '@/shared/ui'
 import type { Location } from '@/entities/location'
 import LocationForm from './LocationForm.vue'
 
@@ -12,6 +12,8 @@ const props = defineProps<{
   defaultTimezone: string
   context?: 'settings' | 'onboarding' | undefined
   returnFocus?: (() => HTMLElement | null) | undefined
+  creationBlocked?: boolean | undefined
+  creationBlockMessage?: string | undefined
 }>()
 const emit = defineEmits<{
   saved: [location: Location]
@@ -36,6 +38,9 @@ const result = ref<Location | null>(null)
 const created = ref(false)
 const failed = ref(false)
 const blocked = ref(false)
+const cannotCreate = computed(
+  () => props.context !== 'onboarding' && !editing.value && props.creationBlocked === true,
+)
 watch(
   open,
   (value) => {
@@ -119,8 +124,17 @@ async function editSaved(): Promise<void> {
       @ok="open = false"
       @edit="editSaved"
     />
+    <UiAlert
+      v-if="open && !result && cannotCreate && creationBlockMessage"
+      title="Добавление точки недоступно"
+      tone="info"
+      class="mb-4"
+    >
+      {{ creationBlockMessage }}
+      <slot name="creation-block-action" />
+    </UiAlert>
     <LocationForm
-      v-else-if="open"
+      v-if="open && !result"
       :key="editing?.id ?? 'new'"
       variant="dialog"
       :form-id="FORM_ID"
@@ -128,6 +142,7 @@ async function editSaved(): Promise<void> {
       :location="editing"
       :default-timezone="defaultTimezone"
       :context="context"
+      :creation-blocked="cannotCreate"
       @saved="onSaved"
       @busy="busy = $event"
       @failed="onFailed"
@@ -140,7 +155,7 @@ async function editSaved(): Promise<void> {
         @click="open = false"
         >Отмена</UiButton
       >
-      <UiButton type="submit" :form="FORM_ID" :loading="busy" :disabled="blocked">{{
+      <UiButton type="submit" :form="FORM_ID" :loading="busy" :disabled="blocked || cannotCreate">{{
         blocked
           ? 'Требуется сверка'
           : busy && context !== 'onboarding'

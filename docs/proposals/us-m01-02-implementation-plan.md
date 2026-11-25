@@ -8,28 +8,11 @@ Backend завершён локально и закоммичен в `0d06d96` (
 это не подтверждает поставку на стенд или frontend-приёмку.
 Реализация frontend и полная функциональная приёмка — **REQUIRED_NOT_VERIFIED**.
 
-Отдельный исполнительский пакет: [ТЗ frontend](../frontend-v2/tasks/US-M01-02.md),
-[матрица проверок](../frontend-v2/tasks/US-M01-02-TESTS.md),
-[стартовый запрос](../frontend-v2/tasks/US-M01-02-START.md) и шесть
-конфигураций `.claude/agents/us-m01-02-*.md`. Его статус **Accepted**:
-владелец проекта согласовал ТЗ и коммит 29.10.2026; реализация и запуск агентов
-пока явно отложены. Штатные модели — Sonnet, Opus только консультирует;
-живые проверки — локальный frontend с backend-stage по
-[общим правилам](../frontend-v2/CLAUDE-OPERATING-RULES.md).
-Ранее принятые 10 AC, решение и ADR 0068 остаются Accepted.
-Владелец затем выбрал три участника вместо шестиролевого запуска:
-основная сессия Sonnet + lidradar-qa + lidradar-visual-review.
-Шесть исходных конфигураций сохраняются как LEGACY; критерии не меняются.
-
-Единый подробный пакет и принятый ADR находятся в backend-репозитории:
-`Lidradar/docs/engineering/US-M01-02-IMPLEMENTATION.md`,
-`Lidradar/docs/adr/0068-neutral-registration-failure.md` (Accepted).
-Канон: `Lidradar/docs/user-stories/10-access.md`, 10 критериев
-`AC-M01-02-01`–`AC-M01-02-10` и общие AC US-M01-01.
-[Макеты](https://www.figma.com/design/jN8Hhzn6ObIAEi7FoY9kPu?node-id=861-4486),
-[согласование и влияние](./us-m01-02-visual-journey.md),
-[базовый план A/B/C](./us-m01-01-implementation-plan.md).
-Этот документ не вводит второй API-контракт.
+Исполнительский пакет согласован 29.10.2026:
+[ТЗ frontend](../frontend-v2/tasks/US-M01-02.md),
+[матрица проверок](../frontend-v2/tasks/US-M01-02-TESTS.md).
+Подтверждение запуска и готовность проверяй по [STATUS](../frontend-v2/STATUS.md).
+Ранее принятые 10 AC, решение и ADR 0068 сохраняют свой статус.
 
 ## Согласованное поведение
 
@@ -97,7 +80,7 @@ Backend завершён локально и закоммичен в `0d06d96` (
    US-M01-02 собственной миграции не добавляет.
 3. `npm run api:sync -- <путь к Lidradar>`, `npm run api:generate`,
    `npm run api:check`, затем frontend. Роли проекта сохраняются:
-   Claude реализует frontend, Codex проводит приёмку. Пересылка не поручена.
+   Frontend реализуется и независимо принимается по согласованному объёму. Пересылка не поручена.
 4. Все 10 AC и общие AC-G05/G08/G10/B12; доступ, почта, онбординг,
    команда, устройства/браузеры/клавиатура и J1/J3. Адресные Vitest/Chromium
    E2E → `npm run check`, `npm run build:pre-prod` → применимые visual/a11y

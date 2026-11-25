@@ -1,9 +1,9 @@
-# ТЗ для Claude · Исправление второго шага онбординга US-M02-04
+# ТЗ · Исправление второго шага онбординга US-M02-04
 
-Дата: 30.10.2026. Статус: **готово к передаче Claude**.
+Дата: 30.10.2026. Статус: **постановка от 30.10.2026**.
 Основание: согласованные макеты и Accepted решение без правок backend.
 Это постановка на **переделку существующего некорректного шага**, а не создание
-онбординга с нуля. Подготовка ТЗ не запускает Claude или реализацию в текущей сессии.
+онбординга с нуля. Подготовка ТЗ не запускает реализацию в текущей сессии.
 
 ## 1. Задача и результат
 
@@ -38,34 +38,16 @@ HEAD/dirty tree; используй актуальные рабочие файл
 
 Правила работы и существующая сборка:
 
-- [CLAUDE.md](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/CLAUDE.md), [Claude operating rules](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CLAUDE-OPERATING-RULES.md), [действующие настройки Claude](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.claude/settings.json).
-- [lidradar-qa](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.claude/agents/lidradar-qa.md) и [lidradar-visual-review](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.claude/agents/lidradar-visual-review.md).
 - [WORKFLOW](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/WORKFLOW.md), [RELEASE-SCOPE](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/RELEASE-SCOPE.md), [SOURCES](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/SOURCES.md).
 - [архитектура frontend](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/architecture.md), [тестирование](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/testing.md), [UI-направление и токены](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/DESIGN.md).
-- [STATUS: исторический S4b](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/STATUS.md:238) и [S5](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/STATUS.md:325) — контекст существующей реализации, а не приёмка этой правки.
-- [шаблон ограниченного brief](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CODEX-TASK-BRIEF.md) — поля snapshot/write set/evidence применимы и к передаче Claude-агентам; шаблон не перезаписывать.
+- [STATUS: исторический S4b](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/STATUS-ARCHIVE.md:4875) и [S5](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/STATUS-ARCHIVE.md:4962) — контекст существующей реализации, а не приёмка этой правки.
+- [шаблон ограниченного brief](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CODEX-TASK-BRIEF.md) — поля snapshot/write set/evidence применимы для передачи задачи; шаблон не перезаписывать.
 
 ## 3. Уже настроенные агенты и владение файлами
 
-Используй существующую схему **одна основная сессия + два субагента, Sonnet**.
-Не создавай новую агентную сборку и не запускай legacy `us-m01-*` роли.
-
-| Участник                      | Что делает                                                                                               | Право записи                                                                                 |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Основная сессия Claude Sonnet | Инвентаризация, исправление существующего кода/тестов, интеграция, capture, устранение findings, handoff | Единственный автор runtime, тестов, fixtures, visual mapping и STATUS                        |
-| `lidradar-qa`                 | На замороженном снимке сначала TEST, после PASS — отдельная FUNCTIONAL-проверка всех AC/API/переходов    | Только логи/отчёты в выделенном artifacts-каталоге; без изменения src/tests/config/baselines |
-| `lidradar-visual-review`      | После TEST и FUNCTIONAL PASS на том же снимке просматривает reference/actual/diff всех устройств         | Read-only; отдельные вердикты desktop/tablet/mobile                                          |
-
-До передачи reviewer подготовь компактный brief: scope, 24 AC, relevant diff,
-manifest с HEAD и SHA-256 всех inputs, включая untracked, список файлов/evidence,
-точные reference nodes, условия capture и открытые findings. Не передавай всю
-историю диалога. На проверяемом снимке не меняй inputs; исправление findings
-создаёт новый снимок. Browser/preview и порт имеют одного владельца; suites
-на одном порту не параллелить. UI-агент получает готовые изображения от ведущего.
-
-Не добавляй отдельного функционального агента, трёх агентов по устройствам,
-менеджера, Agent Teams или вложенных агентов. Opus — только по отдельному явному
-поручению для узкой консультации; автоматически не вызывать.
+Lead владеет интеграцией. QA проверяет 24 AC, контракт и переходы на
+неизменном снимке, затем visual сверяет три адаптива. Состав брифа,
+владельцы и передача определены в [workflow](WORKFLOW.md).
 
 ## 4. Исправить имеющийся код
 
@@ -102,7 +84,7 @@ store и горизонтального импорта feature → feature. Эк
 связанные unit/E2E/visual fixtures, компактные отчёты/evidence и запись об этом
 исправлении в STATUS. Общие styles/primitives меняй лишь при доказанной
 необходимости и с регрессией потребителей. Backend docs/Figma — только чтение;
-канонические AC не переписывать ради прохождения. `.claude`, `.codex`, lockfile,
+канонические AC не переписывать ради прохождения. `.codex`, lockfile,
 OpenAPI/source hash/generated, ENV, backend, SQL и миграции не менять.
 
 ## 5. Обязательное поведение исправленного шага
@@ -245,7 +227,7 @@ Capture владеет ведущий; QA исполняет тесты, UI чи
 
 Живой QA — `npm run dev:stage` → существующий backend-stage через proxy.
 Сначала проверить фактические revision/readiness/OpenAPI и разрешённый
-synthetic test tenant по [правилам среды](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CLAUDE-OPERATING-RULES.md).
+synthetic test tenant по [правилам среды](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CODEX-OPERATING-RULES.md).
 Локальный backend не требуется. Не менять стенд/ENV, не сбрасывать общие данные,
 не выводить credentials. Unit/mock и stage-интеграцию учитывать раздельно;
 отсутствующий stage-доступ не подменять mock PASS и не останавливать независимые
@@ -266,7 +248,7 @@ handoff в `docs/frontend-v2/evidence/us-m02-04/<round>/` и запись в STA
 UI имеет desktop/tablet/mobile вердикты на том же snapshot. Отсутствие evidence
 означает UNVERIFIED/BLOCKED для соответствующей проверки, а не PASS.
 
-Итог Claude: что исправлено относительно прежнего шага; файлы и snapshot;
+Итог исполнения: что исправлено относительно прежнего шага; файлы и snapshot;
 AC coverage; команды/exit codes; отдельно mock/живой API; ссылки на изображения;
 TEST/FUNCTIONAL/UI verdicts; открытые findings и конкретный следующий шаг.
 Никаких push/deploy/merge, Figma-правок или изменения backend по этому ТЗ.

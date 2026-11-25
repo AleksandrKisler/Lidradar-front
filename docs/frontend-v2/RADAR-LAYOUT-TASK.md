@@ -1,10 +1,10 @@
-# ТЗ Claude Code · Перенос актуального layout Radar в существующий frontend
+# ТЗ · Перенос актуального layout Radar в существующий frontend
 
 Дата: 30.10.2026. Основание: поручение владельца собрать изменения sidebar/header,
 tablet и phone в задачу для существующей схемы агентов. Это исправление уже
 реализованного Radar по выбранным макетам, а не новая страница с нуля.
 Настоящее поручение Codex — подготовка ТЗ; реализация начинается при передаче
-стартового промпта Claude.
+отдельного запуска работы.
 
 ## 1. Цель и границы
 
@@ -35,15 +35,11 @@ Radar-вариант на существующей route/layout-границе �
 
 ## 2. Источники и приоритет
 
-- [CLAUDE.md](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/CLAUDE.md), [STATUS](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/STATUS.md),
+- [STATUS](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/STATUS.md),
   [WORKFLOW](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/WORKFLOW.md),
   [SOURCES](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/SOURCES.md),
   [RELEASE-SCOPE](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/RELEASE-SCOPE.md).
-- [Существующая схема Claude](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CLAUDE-OPERATING-RULES.md),
-  [настройки](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.claude/settings.json),
-  [QA](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.claude/agents/lidradar-qa.md),
-  [UI](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/.claude/agents/lidradar-visual-review.md),
-  [шаблон brief](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CODEX-TASK-BRIEF.md).
+- [шаблон brief](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/CODEX-TASK-BRIEF.md).
 - [DESIGN](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/DESIGN.md), [архитектура](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/architecture.md),
   [тестирование](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/testing.md),
   [design-index](/Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front/docs/frontend-v2/design-index.json):
@@ -265,11 +261,7 @@ query/model слой ради расположения блоков.
 
 ## 8. Тесты и схема агентов
 
-Существующие три участника: **основная сессия Claude Sonnet + lidradar-qa Sonnet
-
-- lidradar-visual-review Sonnet**. Не создавать новую конфигурацию, legacy
-  us-m01-* роли, отдельного менеджера, три UI-агента или вложенных агентов.
-  Opus автоматически не запускать.
+Распределение ролей и передача проверок описаны в [workflow](WORKFLOW.md).
 
 1. Основная сессия сверяет scope/current code, сохраняет baseline и чинит runtime
    вместе с регрессионными тестами. Передаёт brief, relevant diff, точные AC,
@@ -329,9 +321,9 @@ mock/frontend PASS не называть живым API PASS.
 
 ## 9. Результат и handoff
 
-Создать новый каталог artifacts/frontend-v2/radar-layout/Claude-R1/
+Создать каталог artifacts/frontend-v2/radar-layout/<round>/
 (если занят — следующий номер), компактный tracked отчёт в
-docs/frontend-v2/evidence/radar-layout/Claude-R1/handoff.md и обновить STATUS.
+docs/frontend-v2/evidence/radar-layout/<round>/handoff.md и обновить STATUS.
 Исторические Radar/US-M02-04 evidence не перезаписывать.
 
 Итог: критерий → реализация → тест/evidence → verdict; список файлов и relevant
@@ -340,16 +332,3 @@ diff, HEAD/dirty inputs hashes, source-map с reference SHA-256 и времен�
 desktop/tablet/mobile, stage status, remaining findings и следующий шаг.
 Непроверенное — UNVERIFIED; старые CANVAS PASS не являются runtime UI PASS.
 Не заканчивать одной схемой/планом при переданном разрешении реализации.
-
-## 10. Стартовый промпт для Claude
-
-Работай в /Users/aleksandrkisler/Develop/LidradarWorksapce/Lidradar-front.
-Исправь существующий Radar по ТЗ docs/frontend-v2/RADAR-LAYOUT-CLAUDE-TASK.md:
-перенеси текущую оболочку C и последние tablet/phone layouts, включая risk detail
-и drawers. Сохрани текущие исходники и evidence. Backend/API/Figma не менять,
-budgets не повышать. Используй существующую схему: основная сессия Sonnet пишет
-код и тесты → lidradar-qa выполняет TEST, затем FUNCTIONAL → после обоих PASS
-lidradar-visual-review проверяет desktop/tablet/mobile на том же snapshot.
-Начни с git status/HEAD и карты AC → есть/исправить/проверить, затем реализуй,
-пройди gates и подготовь handoff. Источники,23 точных Figma nodes, границы,
-регрессии и критерии находятся в ТЗ.

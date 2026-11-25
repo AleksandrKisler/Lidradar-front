@@ -21,17 +21,52 @@ const locations = useLocationsQuery(() => session.tenantId)
 const services = useServicesQuery(() => session.tenantId)
 const filter = ref<Filter>('all')
 const items = computed(() => services.data.value ?? [])
+// The API sorts by activity and name. Keep the catalog's row order across refetches.
+const serviceOrder = ref<string[]>([])
+watch(
+  [tenantId, services.data],
+  ([currentTenant, data], [previousTenant]) => {
+    const incomingIds = (data ?? []).map((item) => item.id)
+    const incoming = new Set(incomingIds)
+    const retained =
+      currentTenant === previousTenant ? serviceOrder.value.filter((id) => incoming.has(id)) : []
+    const retainedIds = new Set(retained)
+    const insertBefore = new Map<string, string[]>()
+    let newIds: string[] = []
+    // Place new rows before their next known neighbor in the response.
+    for (const id of incomingIds) {
+      if (!retainedIds.has(id)) {
+        newIds.push(id)
+      } else if (newIds.length) {
+        insertBefore.set(id, newIds)
+        newIds = []
+      }
+    }
+    serviceOrder.value = [
+      ...retained.flatMap((id) => [...(insertBefore.get(id) ?? []), id]),
+      ...newIds,
+    ]
+  },
+  { immediate: true },
+)
 const known = computed(() => services.data.value !== undefined)
 const counts = computed(() => ({
   all: items.value.length,
   active: items.value.filter((item) => item.active).length,
   inactive: items.value.filter((item) => !item.active).length,
 }))
-const visible = computed(() =>
-  items.value.filter(
-    (item) => filter.value === 'all' || (filter.value === 'active') === item.active,
-  ),
-)
+const visible = computed(() => {
+  const matchingItems = new Map<string, ServiceCatalogItem>()
+  for (const item of items.value) {
+    if (filter.value === 'all' || (filter.value === 'active') === item.active) {
+      matchingItems.set(item.id, item)
+    }
+  }
+  return serviceOrder.value.flatMap((id) => {
+    const item = matchingItems.get(id)
+    return item ? [item] : []
+  })
+})
 const filters: { key: Filter; label: string }[] = [
   { key: 'all', label: 'Все' },
   { key: 'active', label: 'Активные' },

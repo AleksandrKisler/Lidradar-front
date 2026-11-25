@@ -135,9 +135,6 @@ watch(tenantId, () => {
         @retry="services.refetch()"
       />
       <template v-else>
-        <p v-if="services.isFetching.value" role="status" class="mt-4 text-sm text-muted">
-          Обновляем данные. Предыдущие значения остаются на экране.
-        </p>
         <UiAlert
           v-if="known && services.isError.value"
           tone="danger"

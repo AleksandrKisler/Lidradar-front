@@ -254,6 +254,8 @@ onScopeDispose(() => clearInterval(timer))
   outline-offset: 2px;
 }
 .conversation-scroll {
+  /* Keep the rows’ visually hidden risk labels inside the scroll area. */
+  position: relative;
   display: flex;
   min-height: 0;
   flex: 1;

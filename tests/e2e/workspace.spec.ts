@@ -99,24 +99,31 @@ async function expectNoAxeViolations(page: Page) {
   expect(violations).toEqual([])
 }
 
-/** Разделы настроек: вкладки на десктопе, подписанный выбор раздела на планшете и телефоне. */
 async function openSettingsSection(page: Page, name: string) {
-  const select = page.getByLabel('Раздел настроек')
-  if (await select.isVisible()) await select.selectOption({ label: name })
-  else {
+  const select = page.locator('button#settings-section')
+  if (await select.isVisible()) {
+    await select.click()
+    await page
+      .getByRole('dialog', { name: 'Разделы настроек' })
+      .getByRole('link', { name, exact: true })
+      .click()
+  } else {
     await page
       .getByRole('navigation', { name: 'Разделы настроек' })
-      .getByRole('link', { name })
+      .getByRole('link', { name, exact: true })
       .click()
   }
 }
 
 async function expectSettingsSection(page: Page, name: string) {
-  const select = page.getByLabel('Раздел настроек')
-  if (await select.isVisible()) await expect(select.locator('option:checked')).toHaveText(name)
+  const select = page.locator('button#settings-section')
+  if (await select.isVisible())
+    await expect(select).toHaveAccessibleName(`Раздел настроек: ${name}`)
   else {
     await expect(
-      page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('link', { name }),
+      page
+        .getByRole('navigation', { name: 'Разделы настроек' })
+        .getByRole('link', { name, exact: true }),
     ).toHaveAttribute('aria-current', 'page')
   }
 }
@@ -1057,21 +1064,29 @@ test.describe('владелец организации', () => {
       .filter({ hasText: 'Студия на Пресне' })
     await expect(created).not.toContainText('Порог ответа')
     await expect(page.locator('input[name=opens-1]')).toBeVisible()
-    await expect(created).toContainText('Активна')
-    await created.getByRole('button', { name: 'Изменить точку' }).click()
+    const activePoint = created.getByRole('button')
+    await expect(activePoint).toHaveAccessibleName('Студия на Пресне Активна')
+    const originalPoint = page.getByRole('button', {
+      name: 'Студия на Тверской Активна',
+      exact: true,
+    })
+    await expect(originalPoint).toHaveAttribute('aria-pressed', 'true')
+    await activePoint.click()
+    await page.getByRole('button', { name: 'Изменить точку', exact: true }).click()
     const editDialog = page.getByRole('dialog', { name: 'Изменить точку' })
     await editDialog.getByLabel('Состояние точки').selectOption('inactive')
     await editDialog.getByRole('button', { name: 'Сохранить точку' }).click()
     await expect(editDialog.getByRole('button', { name: 'ОК', exact: true })).toBeVisible()
     await editDialog.getByRole('button', { name: 'ОК', exact: true }).click()
-    await expect(created).toContainText('Неактивна')
+    await expect(created.getByRole('button')).toHaveAccessibleName('Студия на Пресне Неактивна')
+    await originalPoint.click()
 
     // Смена точки при несохранённом графике: «К редактированию» возвращает прежнюю точку и ввод.
     await page.locator('input[name="opens-1"]').fill('07:00')
     const selectedPoint = page
       .getByRole('list', { name: 'Список точек' })
       .getByRole('button', { pressed: true })
-    const firstLocationName = (await selectedPoint.innerText()).replace(/\s+/g, ' ').trim()
+    const firstLocationName = 'Студия на Тверской Активна'
     await page.getByRole('button', { name: 'Студия на Пресне Неактивна', exact: true }).click()
     const switchDialog = page.getByRole('dialog', { name: 'Сохранить изменения графика?' })
     await switchDialog.getByRole('button', { name: 'К редактированию' }).click()
@@ -1133,7 +1148,7 @@ test.describe('владелец организации', () => {
     await expectNoAxeViolations(page)
 
     const row =
-      page.viewportSize()!.width < 768
+      page.viewportSize()!.width < 1024
         ? page.getByRole('article', { name: 'Защитная плёнка', exact: true })
         : page.getByRole('row', { name: /Защитная плёнка/ })
     await row.getByRole('switch').click()
@@ -1474,9 +1489,7 @@ test.describe('владелец организации', () => {
     await expectSettingsSection(page, 'Уведомления')
     const telegram = page.getByRole('region', { name: 'Куда приходят уведомления' })
     await expect(telegram).toContainText('Не подключён')
-    const rows = page
-      .getByRole('list', { name: 'Настройки по типам рисков' })
-      .locator(':scope > li')
+    const rows = page.getByRole('table', { name: 'Настройки по типам рисков' }).locator('tbody tr')
     await expect(rows).toHaveCount(6)
     await expectNoAxeViolations(page)
     const edit = () =>
@@ -2026,15 +2039,21 @@ test.describe('менеджер организации', () => {
   test('настройки открываются на личных уведомлениях без разделов владельца', async ({ page }) => {
     await page.goto('/settings')
     await expect(page).toHaveURL(/\/settings\/notifications$/)
-    const sectionSelect = page.getByLabel('Раздел настроек')
-    await expect(
-      (await sectionSelect.isVisible())
-        ? sectionSelect.locator('option')
-        : page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('link'),
-    ).toHaveText(['Уведомления', 'Данные', 'Аккаунт'])
+    const selector = page.locator('button#settings-section')
+    if (await selector.isVisible()) {
+      await selector.click()
+      const menu = page.getByRole('dialog', { name: 'Разделы настроек' })
+      await expect(menu.getByRole('link')).toHaveText(['Уведомления', 'Данные'])
+      await menu.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    } else {
+      await expect(
+        page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('link'),
+      ).toHaveText(['Уведомления', 'Данные'])
+    }
+    await expect(page.locator('a[href^="/account"]')).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Куда приходят уведомления' })).toBeVisible()
     await expect(
-      page.getByRole('list', { name: 'Настройки по типам рисков' }).locator(':scope > li'),
+      page.getByRole('table', { name: 'Настройки по типам рисков' }).locator('tbody tr'),
     ).toHaveCount(6)
     await expectNoAxeViolations(page)
     if ((page.viewportSize()?.width ?? 0) >= 1024) {

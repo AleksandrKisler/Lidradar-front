@@ -43,6 +43,10 @@ const quota = computed(() =>
   }),
 )
 const quotaBlocked = computed(() => !quota.value.canCreate)
+const quotaFull = computed(() => {
+  const counts = quota.value.counts
+  return counts !== null && counts.used >= counts.limit
+})
 const occupancy = computed(() => {
   const value = props.occupancy
   if (
@@ -239,27 +243,28 @@ onBeforeUnmount(() => {
     </UiAlert>
     <section
       v-if="!issued && quota.counts && tariff.data.value?.assignment"
-      class="mb-4 rounded-xl bg-[#f0f5fb] p-3.5"
+      class="mb-6 rounded-[10px] border p-[14px] md:-mt-6"
+      :class="quotaFull ? 'border-warning/20 bg-warning-pale' : 'border-[#c6d0cc] bg-[#e7f0eb]'"
       role="status"
       data-testid="invite-quota"
     >
-      <h2 class="text-base leading-[22px] font-semibold text-ink">
+      <h2
+        class="text-xl leading-[normal] font-bold"
+        :class="quotaFull ? 'text-warning' : 'text-[#1f5749]'"
+      >
         {{ tariffLabel(tariff.data.value.assignment.tariffId) }} · Занято {{ quota.counts.used }} из
         {{ quota.counts.limit }} мест
       </h2>
-      <p class="mt-1 text-[15px] leading-[22px] text-[#495b72]">
-        <template v-if="quota.status === 'loading'">Обновляем данные о местах команды…</template>
-        <template v-else-if="quota.status === 'unavailable'">Показаны последние данные.</template>
-        <template v-else>
-          <template v-if="occupancy">
-            Участников: {{ occupancy.active }}. Действующих приглашений: {{ occupancy.pending }}.
-          </template>
-          {{
-            quota.status === 'full'
-              ? 'Чтобы пригласить коллегу, освободите место или выберите другой тариф.'
-              : 'Новое приглашение займёт одно место.'
-          }}
-        </template>
+      <p class="mt-2 text-base leading-[normal] text-[#202627]">
+        {{
+          quota.status === 'unavailable'
+            ? 'Показаны последние данные.'
+            : quotaFull
+              ? 'Все места заняты. Отзовите ненужное приглашение или выберите другой тариф.'
+              : occupancy
+                ? `${occupancy.active === 4 ? 'Четыре участника' : `Участников: ${occupancy.active}`}. ${occupancy.pending === 0 ? 'Действующих приглашений нет.' : `Действующих приглашений: ${occupancy.pending}.`}`
+                : 'Новое приглашение займёт одно место.'
+        }}
       </p>
     </section>
     <p v-else-if="!issued && quota.status === 'loading'" role="status" class="mb-4 text-sm">

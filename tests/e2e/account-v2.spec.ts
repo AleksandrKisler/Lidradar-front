@@ -12,7 +12,7 @@ const plans = ['START', 'GROWTH', 'PRO'].map((id) => ({
   monthlyPriceMinor: 99000,
   conversationThreshold: 500,
   messageThreshold: 6000,
-  locationLimit: 1,
+  locationLimit: id === 'PRO' ? 3 : 1,
   sourceLimit: 2,
   seatLimit: 2,
 }))
@@ -59,6 +59,7 @@ async function accountFixture(page: Page, role: 'OWNER' | 'MANAGER' | null = 'OW
     lostPost: false,
     freeAccess: knownPeriod as Tariff['freeAccess'],
     assignment: startAssignment as Tariff['assignment'],
+    locationUsed: 0,
     required: false,
   }
   await page.route('**/api/v1/auth/me', (route) =>
@@ -90,8 +91,9 @@ async function accountFixture(page: Page, role: 'OWNER' | 'MANAGER' | null = 'OW
       json: {
         required: fixture.required,
         assignment: fixture.assignment,
-        locationUsed: 0,
-        locationLimit: 1,
+        locationUsed: fixture.locationUsed,
+        locationLimit:
+          plans.find((plan) => plan.id === fixture.assignment?.tariffId)?.locationLimit ?? null,
         sourceUsed: 0,
         sourceLimit: 2,
         seatUsed: 1,
@@ -150,6 +152,48 @@ for (const [width, height] of [
       }
     })
   }
+}
+
+for (const [width, height, footerGap] of [
+  [1440, 1000, 62],
+  [834, 1194, 32],
+  [390, 844, 24],
+] as const) {
+  test(`Из аккаунта: оболочка и отступы тарифов на ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    const fixture = await accountFixture(page)
+    fixture.assignment = { ...startAssignment, tariffId: 'PRO' }
+    fixture.locationUsed = 2
+    await page.goto('/account')
+    await page.getByRole('link', { name: 'Сменить тариф' }).click()
+    await expect(page).toHaveURL(/\/settings\/tariff\?from=account$/)
+    await expect(page.locator('.package-shell main')).toBeVisible()
+
+    const panel = page.getByTestId('tariff-state-panel')
+    const cancel = page.getByRole('button', { name: 'Отмена', exact: true })
+    const evidence = process.env.ACCOUNT_V2_EVIDENCE_DIR
+    await expect(panel).toContainText('Pro на прежних условиях')
+    await expect(cancel).toBeVisible()
+    const panelBottom = await panel.evaluate((element) => element.getBoundingClientRect().bottom)
+    expect((await cancel.boundingBox())!.y - panelBottom).toBeGreaterThanOrEqual(footerGap - 1)
+    if (evidence)
+      await page.screenshot({ path: `${evidence}/tariff-${width}-retained.png`, fullPage: true })
+
+    await page.getByRole('radio', { name: 'Growth', exact: true }).check()
+    const help = page.getByRole('button', { name: 'Подробнее о тарифах' })
+    await expect(panel).toContainText('Вы выбрали Growth')
+    await expect(page.getByRole('button', { name: 'Переход недоступен' })).toBeDisabled()
+    await expect(help).toBeVisible()
+    const helpBottom = await help.evaluate((element) => element.getBoundingClientRect().bottom)
+    expect((await cancel.boundingBox())!.y - helpBottom).toBeGreaterThanOrEqual(footerGap - 1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    if (evidence)
+      await page.screenshot({ path: `${evidence}/tariff-${width}-blocked.png`, fullPage: true })
+
+    await cancel.click()
+    await expect(page).toHaveURL(/\/account$/)
+    expect(fixture.posts).toHaveLength(0)
+  })
 }
 
 test('после принятого POST повторяет только чтение и возвращается к исходному разделу', async ({

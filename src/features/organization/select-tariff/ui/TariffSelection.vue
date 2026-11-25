@@ -772,6 +772,7 @@ async function confirm(): Promise<void> {
       <div
         v-if="!accepted && !recoveryOnly"
         class="onboarding-actions flex flex-wrap items-center justify-between gap-3"
+        :class="workspace ? 'mt-6 md:mt-8 lg:mt-[62px]' : ''"
       >
         <p class="text-sm text-secondary max-md:hidden">
           {{

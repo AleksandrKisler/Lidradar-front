@@ -49,9 +49,9 @@ const menuOpen = ref(false)
 const privacy = computed(() => route.name === 'settings-privacy')
 const analytics = computed(() => route.name === 'analytics')
 const v2Shell = computed(() => usesV2Shell(route.name))
-// F08 retains its accepted shell geometry; task5 tokens apply only to page blocks.
+// Settings blocks use V2 tokens on routes that still have their own shell geometry.
 const v2SettingsBlocks = computed(() =>
-  ['settings-company', 'settings-tariff', 'settings-team'].includes(String(route.name)),
+  ['settings-company', 'settings-team'].includes(String(route.name)),
 )
 const integrations = computed(() => route.name === 'integrations')
 const tabletTopbar = computed(() =>

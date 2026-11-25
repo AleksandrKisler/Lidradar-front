@@ -60,6 +60,7 @@ const membership = computed(() => (session.isAuthenticated ? session.membership 
                 Адрес подтверждён {{ verifiedDate }}.
               </UiAlert>
               <UiAlert v-else-if="limited" privacy-page tone="warning" title="Лимит отправки писем">
+                <template #icon><span class="account-limit-icon" aria-hidden="true" /></template>
                 Можно запросить до трёх писем в час.
               </UiAlert>
               <UiAlert
@@ -184,6 +185,18 @@ const membership = computed(() => (session.isAuthenticated ? session.membership 
 .account-page :deep(.account-button.account-action.bg-transparent) {
   color: var(--color-link);
 }
+.account-page :deep(.account-button.account-resend-limited:disabled) {
+  background-color: var(--color-panel);
+  color: var(--color-ink);
+  opacity: 1;
+}
+.account-limit-icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  background-color: var(--color-ink);
+  mask: url('./assets/alert.svg') center no-repeat;
+}
 .account-page :deep(.account-button.bg-paper),
 .account-page :deep(.account-link-button) {
   border: 1px solid var(--account-control);
@@ -276,6 +289,10 @@ const membership = computed(() => (session.isAuthenticated ? session.membership 
   }
 }
 @media (min-width: 1024px) {
+  .account-page :deep(.account-button.account-resend-limited:disabled) {
+    width: 224px;
+    min-height: 46px;
+  }
   .account-back {
     left: -64px;
     top: 86px;

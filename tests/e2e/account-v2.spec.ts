@@ -310,3 +310,116 @@ test('аккаунт не открывает сравнение менеджер
   expect(fixture.posts).toEqual([])
   expect(fixture.reads).toEqual([])
 })
+
+async function captureVisualFix(page: Page, name: string): Promise<void> {
+  const directory = process.env.ACCOUNT_V2_VISUAL_FIX_EVIDENCE_DIR
+  if (!directory) return
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: `${directory}/${name}.png` })
+}
+
+for (const [width, height] of [
+  [1440, 1000],
+  [834, 1194],
+  [390, 844],
+] as const) {
+  test(`VR-01 · пустые поля подтверждения на ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await accountFixture(page)
+    await page.goto('/account')
+
+    for (const [triggerId, title, state] of [
+      ['export-account-open', 'Скачать мои данные', 's06'],
+      ['deletion-open', 'Удалить аккаунт?', 's07'],
+    ] as const) {
+      const trigger = page.getByTestId(triggerId)
+      await trigger.click()
+      const dialog = page.getByRole('dialog', { name: title, exact: true })
+      const field = dialog.getByLabel('Текущий пароль', { exact: true })
+      const show = dialog.getByRole('button', { name: 'Показать пароль', exact: true })
+      const eye = show.locator('img')
+      await expect(field).toBeFocused()
+      await expect(field).toHaveValue('')
+      await expect(field).toHaveAttribute('type', 'password')
+      await expect(show).toHaveAttribute('aria-pressed', 'false')
+      await expect(eye).toBeVisible()
+      await expect(eye).toHaveJSProperty('naturalWidth', 20)
+      await expect(eye).toHaveCSS('width', '20px')
+      await expect(eye).toHaveCSS('height', '20px')
+      await captureVisualFix(page, `${state}-confirm-${width}`)
+
+      await field.press('Tab')
+      await expect(show).toBeFocused()
+      await show.press('Enter')
+      const hide = dialog.getByRole('button', { name: 'Скрыть пароль', exact: true })
+      await expect(hide).toHaveAttribute('aria-pressed', 'true')
+      await expect(hide.locator('svg')).toBeVisible()
+      await expect(hide.locator('use')).toHaveAttribute('href', /#visibility-off$/)
+      await expect(field).toHaveAttribute('type', 'text')
+      await field.fill('test-password')
+      await field.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(trigger).toBeFocused()
+
+      await trigger.click()
+      await expect(field).toBeFocused()
+      await expect(field).toHaveValue('')
+      await expect(field).toHaveAttribute('type', 'password')
+      await expect(show).toHaveAttribute('aria-pressed', 'false')
+      await expect(eye).toBeVisible()
+      await expect(eye).toHaveJSProperty('naturalWidth', 20)
+      await field.press('Escape')
+      await expect(dialog).toBeHidden()
+    }
+  })
+
+  test(`VR-02 · оформление и Retry-After на ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await accountFixture(page)
+    let posts = 0
+    await page.route('**/api/v1/auth/email/verification', (route) => {
+      expect(route.request().method()).toBe('POST')
+      posts++
+      return posts === 1
+        ? route.fulfill({
+            status: 429,
+            headers: { 'Retry-After': '480' },
+            json: { error: { code: 'RATE_LIMITED' } },
+          })
+        : route.fulfill({ status: 204 })
+    })
+    await page.clock.install({ time: new Date('2026-11-25T11:30:00Z') })
+    await page.goto('/account')
+    const resend = page.getByRole('button', { name: 'Отправить письмо ещё раз', exact: true })
+    await expect(resend).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await resend.click()
+
+    const timer = page.getByRole('button', { name: /^Повторить через / })
+    await expect(timer).toHaveText('Повторить через 8 мин')
+    await expect(timer).toBeDisabled()
+    await expect(timer).toHaveCSS('background-color', 'rgb(243, 245, 249)')
+    await expect(timer).toHaveCSS('color', 'rgb(32, 43, 62)')
+    await expect(timer).toHaveCSS('opacity', '1')
+    await expect(timer).toHaveCSS('border-radius', '20px')
+    await expect(timer).toHaveCSS('height', width === 1440 ? '46px' : '40px')
+    const limit = page.getByRole('alert').filter({ hasText: 'Лимит отправки писем' })
+    const warning = limit.locator('.account-limit-icon')
+    await expect(warning).toBeVisible()
+    await expect(warning).toHaveCSS('mask-image', /url\(/)
+    await expect(warning).toHaveCSS('width', '20px')
+    await expect(warning).toHaveCSS('height', '20px')
+    await captureVisualFix(page, `s04-limit-${width}`)
+
+    await timer.dispatchEvent('click')
+    await page.clock.fastForward(450_000)
+    await expect(timer).toBeDisabled()
+    expect(posts).toBe(1)
+    await page.clock.fastForward(31_000)
+    await expect(resend).toBeEnabled()
+    await page.mouse.move(0, 0)
+    await expect(resend).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await resend.click()
+    await expect(page.getByText('Письмо отправлено', { exact: true })).toBeVisible()
+    expect(posts).toBe(2)
+  })
+}

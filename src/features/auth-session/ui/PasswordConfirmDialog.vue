@@ -114,7 +114,6 @@ async function submit(): Promise<void> {
       :id="formId"
       class="flex flex-col gap-4"
       :class="account ? 'account-password-confirm' : undefined"
-      :style="account && eyeIcon ? { '--account-eye': `url(${eyeIcon})` } : undefined"
       novalidate
       @submit.prevent="submit"
     >
@@ -129,6 +128,7 @@ async function submit(): Promise<void> {
           v-model="password"
           name="confirm-password"
           autocomplete="current-password"
+          :concealed-icon="account ? eyeIcon : undefined"
           :placeholder="account ? 'Введите пароль' : undefined"
           :described-by="describedBy"
           :invalid="invalid"
@@ -211,14 +211,5 @@ async function submit(): Promise<void> {
 }
 .account-password-confirm :deep(.ui-input::placeholder) {
   color: var(--color-ink);
-}
-.account-password-confirm :deep(.ui-input + button[aria-pressed='false']::before) {
-  content: '';
-  width: 20px;
-  height: 20px;
-  background: var(--account-eye) center no-repeat;
-}
-.account-password-confirm :deep(.ui-input + button[aria-pressed='false'] > svg) {
-  display: none;
 }
 </style>

@@ -14,6 +14,8 @@ withDefaults(
   defineProps<{
     /** Static lock indicator used by the approved guest forms. */
     indicatorOnly?: boolean | undefined
+    /** Optional icon for the concealed password state. */
+    concealedIcon?: string | undefined
     id?: string | undefined
     invalid?: boolean | undefined
     describedBy?: string | undefined
@@ -22,6 +24,7 @@ withDefaults(
   }>(),
   {
     indicatorOnly: false,
+    concealedIcon: undefined,
     id: undefined,
     invalid: false,
     describedBy: undefined,
@@ -67,7 +70,8 @@ const revealed = ref(false)
       :disabled="disabled"
       @click="revealed = !revealed"
     >
-      <UiIcon :name="revealed ? 'visibility-off' : 'visibility'" class="size-6" />
+      <img v-if="!revealed && concealedIcon" :src="concealedIcon" alt="" width="20" height="20" />
+      <UiIcon v-else :name="revealed ? 'visibility-off' : 'visibility'" class="size-6" />
     </button>
   </div>
 </template>

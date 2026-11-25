@@ -52,7 +52,10 @@ async function onClick(): Promise<void> {
   <div :class="account ? 'contents' : 'flex flex-col items-start gap-1'">
     <UiButton
       v-if="enabled"
-      :class="account ? 'account-action account-button' : undefined"
+      :class="[
+        account ? 'account-action account-button' : undefined,
+        { 'account-resend-limited': account && retry.active.value },
+      ]"
       :variant="variant"
       :size="size"
       :loading="pending"

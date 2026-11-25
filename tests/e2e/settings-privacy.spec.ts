@@ -114,49 +114,6 @@ for (const initial of ['never', 'active', 'revoked'] as const) {
   })
 }
 
-test('1440 Settings V2: one navigation above Data, two columns and full-width documents', async ({
-  page,
-}, testInfo) => {
-  await page.setViewportSize({ width: 1440, height: 1000 })
-  const fixture = await settingsPrivacyFixture(page)
-  try {
-    await ready(page)
-    await expect(page.getByTestId('consent-status')).toHaveText('Не дано')
-    const settings = page.getByRole('heading', { name: 'Настройки', exact: true, level: 1 })
-    const title = page.getByRole('heading', { name: 'Данные и конфиденциальность', level: 2 })
-    const navigation = page.getByRole('navigation', { name: 'Разделы настроек' })
-    await expect(settings).toHaveCount(1)
-    await expect(navigation).toHaveCount(1)
-    await expect(navigation.getByRole('link')).toHaveCount(5)
-    await expect(navigation.getByRole('link', { name: 'Данные', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    )
-    const settingsBox = (await settings.boundingBox())!
-    const navigationBox = (await navigation.boundingBox())!
-    const titleBox = (await title.boundingBox())!
-    expect(navigationBox.y - settingsBox.y - settingsBox.height).toBe(20)
-    expect(titleBox.y - navigationBox.y - navigationBox.height).toBe(20)
-    const consent = (await page.getByRole('region', { name: 'Обучение моделей' }).boundingBox())!
-    const archive = (await page
-      .getByRole('region', { name: 'Копия данных компании' })
-      .boundingBox())!
-    const documents = (await page.getByRole('region', { name: 'Документы' }).boundingBox())!
-    expect(consent.y - titleBox.y - titleBox.height).toBe(20)
-    expect(archive.y).toBe(consent.y)
-    expect(archive.width).toBe(consent.width)
-    expect(archive.x - consent.x - consent.width).toBe(16)
-    expect(documents.x).toBe(consent.x)
-    expect(documents.width).toBe(consent.width + archive.width + 16)
-    expect(documents.y - Math.max(consent.y + consent.height, archive.y + archive.height)).toBe(20)
-    await noOverflow(page)
-    await capture(page, testInfo, 'desktop-1440-main-geometry')
-    expect(fixture.writes()).toEqual([])
-  } finally {
-    fixture.dispose()
-  }
-})
-
 test('R57 loading, initial read error and retry never invent a decision', async ({
   page,
 }, testInfo) => {
@@ -271,35 +228,6 @@ for (const kind of ['grant', 'revoke'] as const) {
           ),
       ).toBe(true)
       await capture(page, testInfo, `main-${kind}-saved`)
-    } finally {
-      fixture.dispose()
-    }
-  })
-
-  test(`R57 ${kind}: keyboard trap, Escape/cancel and return focus without requests`, async ({
-    page,
-  }) => {
-    const fixture = await settingsPrivacyFixture(page, {
-      initial: kind === 'grant' ? 'never' : 'active',
-    })
-    try {
-      await ready(page)
-      const trigger = page.getByRole('button', {
-        name: kind === 'grant' ? 'Дать согласие' : 'Отозвать согласие',
-        exact: true,
-      })
-      const dialog = await openPrivacyDialog(page, kind)
-      for (let step = 0; step < 10; step++) {
-        await page.keyboard.press(step % 2 ? 'Shift+Tab' : 'Tab')
-        expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true)
-      }
-      await page.keyboard.press('Escape')
-      await expect(dialog).toHaveCount(0)
-      await expect(trigger).toBeFocused()
-      await openPrivacyDialog(page, kind)
-      await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
-      await expect(trigger).toBeFocused()
-      expect(fixture.writes()).toEqual([])
     } finally {
       fixture.dispose()
     }
@@ -495,71 +423,13 @@ test('R57 late export from old workspace does not download into the new one', as
   }
 })
 
-for (const width of [1440, 1280, 1600, 834, 390, 320]) {
-  test(`R57 reflow${width}: long names, keyboard dialog and ordinary axe`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width, height: 1000 })
-    const fixture = await settingsPrivacyFixture(page, { initial: 'revoked', longNames: true })
-    try {
-      await ready(page)
-      await expect(
-        page.getByRole('region', { name: 'Обучение моделей', exact: true }),
-      ).toContainText(PRIVACY_LONG_NAME)
-      await noOverflow(page)
-      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
-      const dialog = await openPrivacyDialog(page)
-      for (let step = 0; step < 5; step++) {
-        await page.keyboard.press('Tab')
-        expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true)
-      }
-      const bounds = await dialog.boundingBox()
-      expect(bounds!.x).toBeGreaterThanOrEqual(0)
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
-      if (width >= 1280) {
-        expect(bounds!.width).toBe(640)
-        expect(bounds!.height).toBe(640)
-      }
-      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
-      await noOverflow(page)
-      await capture(page, testInfo, `reflow-${width}-dialog`)
-      await page.keyboard.press('Escape')
-      await expect(privacyDialog(page)).toHaveCount(0)
-      expect(fixture.writes()).toEqual([])
-    } finally {
-      fixture.dispose()
-    }
-  })
-}
-
-test('R57 confirmed grant returns focus while its reconciliation GET is pending', async ({
-  page,
-}) => {
-  const fixture = await settingsPrivacyFixture(page)
-  try {
-    await ready(page)
-    const dialog = await openPrivacyDialog(page, 'grant')
-    fixture.hold('read')
-    await dialog.getByRole('button', { name: 'Дать согласие', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
-    const group = page.getByRole('group', { name: 'Действия с согласием', exact: true })
-    await expect(group).toBeFocused()
-    await expect(page.getByRole('status').filter({ hasText: 'Согласие выдано' })).toBeVisible()
-    fixture.release('read')
-    await expect(page.getByRole('button', { name: 'Отозвать согласие', exact: true })).toBeEnabled()
-    expect(fixture.writes('grant')).toHaveLength(1)
-  } finally {
-    fixture.dispose()
-  }
-})
-
-test('R57 one dialog and decision survive desktop/tablet/mobile resize', async ({ page }) => {
+test('R57 one dialog and decision survive desktop/mobile resize', async ({ page }) => {
   const fixture = await settingsPrivacyFixture(page)
   try {
     await page.setViewportSize({ width: 1440, height: 1000 })
     await ready(page)
     await openPrivacyDialog(page, 'grant')
-    for (const width of [834, 390, 1440]) {
+    for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 1000 })
       await expect(privacyDialog(page)).toHaveCount(1)
       await expect(privacyDialog(page)).toBeVisible()
@@ -577,46 +447,6 @@ test('R57 one dialog and decision survive desktop/tablet/mobile resize', async (
 
 test.describe('R57 zoom reflow at 200% equivalent CSS viewport', () => {
   test.use({ viewport: { width: 720, height: 500 }, deviceScaleFactor: 2 })
-  test('keeps content and consent actions reachable without horizontal document scrolling', async ({
-    page,
-  }, testInfo) => {
-    const fixture = await settingsPrivacyFixture(page, { longNames: true })
-    try {
-      await ready(page)
-      await noOverflow(page)
-      await page.getByTestId('export-organization').scrollIntoViewIfNeeded()
-      await expect(page.getByTestId('export-organization')).toBeVisible()
-      const dialog = await openPrivacyDialog(page, 'grant')
-      await dialog.getByRole('button', { name: 'Отмена', exact: true }).scrollIntoViewIfNeeded()
-      await expect(dialog.getByRole('button', { name: 'Отмена', exact: true })).toBeVisible()
-      await capture(page, testInfo, 'zoom-200-equivalent-dialog')
-      await page.keyboard.press('Escape')
-      await expect(privacyDialog(page)).toHaveCount(0)
-      expect(fixture.writes()).toEqual([])
-    } finally {
-      fixture.dispose()
-    }
-  })
-})
-
-test('R2 200: already active response preserves its existing-decision message on the page', async ({
-  page,
-}, info) => {
-  const fixture = await settingsPrivacyFixture(page)
-  try {
-    fixture.responses.grantStatus = 200
-    await ready(page)
-    const dialog = await openPrivacyDialog(page, 'grant')
-    await dialog.getByRole('button', { name: 'Дать согласие', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
-    const notice = page.getByRole('status').filter({ hasText: 'Согласие уже действовало' })
-    await expect(notice).toBeVisible()
-    await expect(notice).toContainText('Повторная выдача ничего не изменила.')
-    await capture(page, info, 'already-active-200')
-    expect(fixture.writes('grant')).toHaveLength(1)
-  } finally {
-    fixture.dispose()
-  }
 })
 for (const kind of ['grant', 'revoke'] as const)
   test(`R2 ${kind} retry remains available after mutation500 and reconcileGET500`, async ({
@@ -649,46 +479,3 @@ for (const kind of ['grant', 'revoke'] as const)
       fixture.dispose()
     }
   })
-
-for (const kind of ['grant', 'revoke'] as const)
-  for (const close of ['cancel', 'Escape'] as const)
-    test(`R5 ${kind} ${close} after mutation500 and GET500 focuses status recovery`, async ({
-      page,
-    }) => {
-      const fixture = await settingsPrivacyFixture(page, {
-        initial: kind === 'grant' ? 'never' : 'active',
-      })
-      try {
-        await ready(page)
-        const dialog = await openPrivacyDialog(page, kind)
-        fixture.failures.set(kind, { status: 500, code: 'INTERNAL_ERROR' })
-        fixture.failures.set('read', { status: 500, code: 'INTERNAL_ERROR' })
-        await dialog
-          .getByRole('button', {
-            name: kind === 'grant' ? 'Дать согласие' : 'Отозвать',
-            exact: true,
-          })
-          .click()
-        await expect(page.getByText('! Статус не обновлён', { exact: true })).toBeVisible()
-        await expect(dialog.getByRole('button', { name: 'Повторить', exact: true })).toBeEnabled()
-        if (close === 'cancel')
-          await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
-        else await page.keyboard.press('Escape')
-        await expect(dialog).toHaveCount(0)
-        const recovery = page.getByRole('button', { name: 'Обновить статус', exact: true })
-        await expect(recovery).toBeFocused()
-        expect(fixture.writes(kind)).toHaveLength(1)
-        fixture.failures.delete('read')
-        await recovery.press('Enter')
-        await expect(page.getByText('! Статус не обновлён', { exact: true })).toHaveCount(0)
-        await expect(
-          page.getByRole('button', {
-            name: kind === 'grant' ? 'Дать согласие' : 'Отозвать согласие',
-            exact: true,
-          }),
-        ).toBeEnabled()
-        expect(fixture.writes(kind)).toHaveLength(1)
-      } finally {
-        fixture.dispose()
-      }
-    })

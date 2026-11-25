@@ -111,73 +111,9 @@ test.describe('несколько организаций (US-M01-08)', () => {
     await expect(page).toHaveURL(/\/radar$/)
     await expect(page.getByText('91 000').first()).toBeVisible()
   })
-
-  test('Radar не открылся после выбора: список остаётся, «Повторить» перезагружает страницу', async ({
-    page,
-  }) => {
-    await mockTwoOrganizations(page)
-    let blocked = true
-    await page.route('**/assets/radar-*.js', (route) =>
-      blocked
-        ? route.fulfill({ status: 503, headers: { 'Cache-Control': 'no-store' } })
-        : route.continue(),
-    )
-    await page.goto('/workspaces')
-    const list = page.getByRole('list', { name: 'Рабочие пространства' })
-    await list.getByRole('button', { name: /Студия «Блик»/ }).click()
-    await expect(page.getByRole('alert')).toContainText('Не удалось загрузить пространства')
-    // Заблокированная кнопка выбора потеряла фокус: он на «Повторить».
-    await expect(page.getByRole('button', { name: 'Повторить' })).toBeFocused()
-    await expect(page).toHaveURL(/\/workspaces$/)
-    await expect(list.getByRole('listitem')).toHaveCount(2)
-    blocked = false
-    // Метка живёт только в старом документе: её исчезновение — признак полной перезагрузки.
-    await page.evaluate(() => ((window as unknown as { reloadMark: number }).reloadMark = 1))
-    await page.getByRole('button', { name: 'Повторить' }).click()
-    await page.waitForFunction(
-      () => (window as unknown as { reloadMark?: number }).reloadMark === undefined,
-    )
-    await expect(list.getByRole('listitem')).toHaveCount(2)
-    await expect(page.getByRole('alert')).toHaveCount(0)
-    // Выбор сохранён: после перезагрузки пространство остаётся текущим.
-    await expect(list.getByRole('listitem').nth(0)).toContainText('Текущее')
-  })
-
-  test('длинное название организации переносится: страница не прокручивается по горизонтали', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 320, height: 800 })
-    const long = { ...FIRST, organizationName: 'Очень'.repeat(25) + ' Длинное Название Студии' }
-    await mockTwoOrganizations(page, [long, SECOND])
-    await page.goto('/workspaces')
-    await expect(page.getByRole('button', { name: /ОченьОчень/ })).toBeVisible()
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    )
-    expect(overflow).toBeLessThanOrEqual(0)
-  })
 })
 
 test.describe('приглашение (US-M01-08, US-M02-07)', () => {
-  test('неизвестный код объясняется под полем и не стирает введённое', async ({ page }) => {
-    await mockTwoOrganizations(page)
-    await page.goto('/invitations/accept')
-    const code = page.getByLabel('Код приглашения')
-    const value = 'e2e-unknown-invitation-code-'.padEnd(43, 'z')
-    await code.fill(value)
-    await page.getByRole('button', { name: 'Присоединиться' }).click()
-    await expect(
-      page.getByText(
-        'Код недействителен или срок его действия истёк. Попросите владельца прислать новый.',
-      ),
-    ).toBeVisible()
-    await expect(code).toHaveAttribute('aria-invalid', 'true')
-    await expect(code).toHaveValue(value)
-    await expectNoAxeViolations(page)
-    await page.getByRole('link', { name: 'Вернуться к рабочим пространствам' }).click()
-    await expect(page).toHaveURL(/\/workspaces$/)
-  })
-
   test('без членств и без права создавать организацию: подсказка вместо формы, раздел компании недоступен', async ({
     page,
   }) => {

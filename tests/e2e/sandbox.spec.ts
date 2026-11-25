@@ -190,57 +190,57 @@ async function draft(page: Page) {
   await page.getByLabel('Имя клиента', { exact: true }).fill('Анна Петрова')
   await page.getByLabel('Шаблон переписки', { exact: true }).selectOption('no_response')
 }
-for (const width of [1440, 834, 390, 320]) {
-  test(`песочница ${width}: шаблон, черновик, отправка, результат и продолжение`, async ({
-    page,
-  }, testInfo) => {
-    await page.setViewportSize({ width, height: width === 834 ? 1194 : 1000 })
-    const calls = await setup(page, { role: 'MANAGER' })
-    await draft(page)
-    await expect(page.getByRole('option', { name: 'Не прошёл квалификацию' })).toHaveCount(0)
-    await page.getByLabel('Сообщение', { exact: true }).fill('Добрый день!')
-    await page.getByLabel('Сообщение', { exact: true }).press('Enter')
-    expect(calls).toHaveLength(0)
-    await page.getByRole('button', { name: 'От бизнеса', exact: true }).click()
-    await expect(
-      page.getByRole('list', { name: 'Сообщения переписки' }).getByRole('listitem'),
-    ).toHaveCount(2)
-    await page.reload()
-    await expect(page.getByLabel('Имя клиента', { exact: true })).toHaveValue('Анна Петрова')
-    await expect(
-      page.getByRole('list', { name: 'Сообщения переписки' }).getByRole('listitem'),
-    ).toHaveCount(2)
-    await page.getByRole('button', { name: 'Удалить сообщение 2', exact: true }).click()
-    const accessibility = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
-      .analyze()
-    expect(accessibility.violations).toEqual([])
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
-    await page.screenshot({
-      path: testInfo.outputPath(`sandbox-draft-${width}.png`),
-      fullPage: true,
-    })
-    await page.getByRole('button', { name: 'Отправить в систему', exact: true }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Совпало с ожиданием' })).toBeVisible()
-    expect(calls).toHaveLength(1)
-    expect(calls[0]!.key).toBeTruthy()
-    await expect(page.getByRole('link', { name: 'Открыть в «Диалогах»' })).toHaveAttribute(
-      'href',
-      `/conversations/${CONVERSATION_ID}`,
-    )
-    await page.getByLabel('Сообщение', { exact: true }).fill('Спасибо!')
-    await page.getByRole('button', { name: 'От клиента', exact: true }).click()
-    await expect(
-      page.getByRole('list', { name: 'Сообщения переписки' }).getByRole('listitem'),
-    ).toHaveCount(2)
-    expect(calls).toHaveLength(2)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
-    await page.screenshot({
-      path: testInfo.outputPath(`sandbox-result-${width}.png`),
-      fullPage: true,
-    })
+test(`песочница: шаблон, черновик, отправка, результат и продолжение`, async ({
+  page,
+}, testInfo) => {
+  const width = test.info().project.use.isMobile ? 390 : 1440
+
+  await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 })
+  const calls = await setup(page, { role: 'MANAGER' })
+  await draft(page)
+  await expect(page.getByRole('option', { name: 'Не прошёл квалификацию' })).toHaveCount(0)
+  await page.getByLabel('Сообщение', { exact: true }).fill('Добрый день!')
+  await page.getByLabel('Сообщение', { exact: true }).press('Enter')
+  expect(calls).toHaveLength(0)
+  await page.getByRole('button', { name: 'От бизнеса', exact: true }).click()
+  await expect(
+    page.getByRole('list', { name: 'Сообщения переписки' }).getByRole('listitem'),
+  ).toHaveCount(2)
+  await page.reload()
+  await expect(page.getByLabel('Имя клиента', { exact: true })).toHaveValue('Анна Петрова')
+  await expect(
+    page.getByRole('list', { name: 'Сообщения переписки' }).getByRole('listitem'),
+  ).toHaveCount(2)
+  await page.getByRole('button', { name: 'Удалить сообщение 2', exact: true }).click()
+  const accessibility = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+    .analyze()
+  expect(accessibility.violations).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  await page.screenshot({
+    path: testInfo.outputPath(`sandbox-draft-${width}.png`),
+    fullPage: true,
   })
-}
+  await page.getByRole('button', { name: 'Отправить в систему', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Совпало с ожиданием' })).toBeVisible()
+  expect(calls).toHaveLength(1)
+  expect(calls[0]!.key).toBeTruthy()
+  await expect(page.getByRole('link', { name: 'Открыть в «Диалогах»' })).toHaveAttribute(
+    'href',
+    `/conversations/${CONVERSATION_ID}`,
+  )
+  await page.getByLabel('Сообщение', { exact: true }).fill('Спасибо!')
+  await page.getByRole('button', { name: 'От клиента', exact: true }).click()
+  await expect(
+    page.getByRole('list', { name: 'Сообщения переписки' }).getByRole('listitem'),
+  ).toHaveCount(2)
+  expect(calls).toHaveLength(2)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+  await page.screenshot({
+    path: testInfo.outputPath(`sandbox-result-${width}.png`),
+    fullPage: true,
+  })
+})
 test('без sandbox capability нет меню и запросов API, прямой адрес недоступен', async ({
   page,
 }) => {

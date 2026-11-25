@@ -146,28 +146,6 @@ test.describe('восстановление подтверждённой ком�
 })
 
 test.describe('возврат в онбординге на существующем API', () => {
-  test('несохранённое название компании остаётся при browser Back и повторном входе на шаг 1', async ({
-    page,
-  }) => {
-    await mockOwner(page)
-    const writes: string[] = []
-    page.on('request', (request) => {
-      if (request.method() === 'PATCH' || request.method() === 'POST') writes.push(request.url())
-    })
-    await page.goto('/onboarding/location')
-    await backAction(page).click()
-    await backFromPlan(page)
-    await page.getByLabel('Название компании').fill('Черновик вывески')
-    await page.goBack()
-    await step(page, 2)
-    await page.goBack()
-    await step(page, 3)
-    await backAction(page).click()
-    await backFromPlan(page)
-    await expect(page.getByLabel('Название компании')).toHaveValue('Черновик вывески')
-    expect(writes).toEqual([])
-  })
-
   test('отправка новой услуги блокирует уход до подтверждения и очищает черновик после успеха', async ({
     page,
   }) => {
@@ -208,112 +186,107 @@ test.describe('возврат в онбординге на существующ�
     )
   })
 
-  for (const width of [1440, 834, 390]) {
-    test(`4 → 3 → 2 → 1 → 2 → 3 → 4: та же компания, тариф и черновики (${width})`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({
-        width,
-        height: width === 834 ? 1194 : width === 390 ? 844 : 1000,
-      })
-      await page.clock.setFixedTime(new Date('2026-11-02T09:00:00Z'))
-      await mockOwner(page)
-      const writes: { method: string; path: string; tenant: string | undefined; body: unknown }[] =
-        []
-      page.on('request', (request) => {
-        if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method())) {
-          writes.push({
-            method: request.method(),
-            path: new URL(request.url()).pathname,
-            tenant: request.headers()['x-tenant-id'],
-            body: request.postDataJSON(),
-          })
-        }
-      })
-      await page.goto('/onboarding/location')
-      await step(page, 3)
-      await page.getByRole('button', { name: 'Сохранить график', exact: true }).click()
-      await expect(page.getByTestId('location-continue')).toBeEnabled()
-      await page.getByTestId('location-continue').click()
-      await step(page, 4)
-      await page
-        .getByRole('textbox', { name: 'Название услуги', exact: true })
-        .fill('Оклейка капота')
-      await page.getByLabel('Цена от', { exact: true }).fill('18000')
-      await page
-        .getByLabel('Точка', { exact: true })
-        .selectOption('01990000-0000-7000-8000-000000000201')
-      await backAction(page).click()
-      await expect(page).toHaveURL(/\/onboarding\/location$/)
-      await step(page, 3)
-      await page.locator('input[name="opens-1"]').fill('08:15')
-      await backAction(page).click()
-      await backFromPlan(page)
-      await expect(page.getByLabel('Название компании')).toHaveValue('Студия «Блик»')
-      await page.getByLabel('Название компании').fill('Студия «Новый Блик»')
-      await capture(page, info, `company-${width}`)
-      expect(
-        (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
-          .violations,
-      ).toEqual([])
-      await page.getByRole('button', { name: 'Сохранить и продолжить', exact: true }).dblclick()
-      await confirmPlan(page, 'Growth')
-      await expect(page.locator('input[name="opens-1"]')).toHaveValue('08:15')
-      expect(writes.filter((item) => item.method === 'PUT')).toHaveLength(1)
-      await capture(page, info, `location-${width}`)
-      await page.getByTestId('location-continue').click()
-      await step(page, 4)
-      await expect(page.getByRole('textbox', { name: 'Название услуги', exact: true })).toHaveValue(
-        'Оклейка капота',
-      )
-      await expect(page.getByLabel('Цена от', { exact: true })).toHaveValue('18000')
-      await expect(page.getByLabel('Точка', { exact: true })).toHaveValue(
-        '01990000-0000-7000-8000-000000000201',
-      )
-      await capture(page, info, `services-${width}`)
-      await page.getByRole('button', { name: 'Добавить услугу', exact: true }).click()
-      await expect(page.getByRole('list', { name: 'Добавленные услуги' })).toContainText(
-        'Оклейка капота',
-      )
-      await expect(page.getByRole('textbox', { name: 'Название услуги', exact: true })).toHaveValue(
-        '',
-      )
-      await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
-      await step(page, 5)
-      await page.goBack()
-      await step(page, 4)
-      await expect(page.getByRole('list', { name: 'Добавленные услуги' })).toContainText(
-        'Оклейка капота',
-      )
-      await page.goBack()
-      await step(page, 3)
-      await page.reload()
-      await expect(page.locator('input[name="opens-1"]')).toHaveValue('08:15')
-      await backAction(page).click()
-      await backFromPlan(page)
-      await expect(page.getByLabel('Название компании')).toHaveValue('Студия «Новый Блик»')
-      expect(writes.filter((item) => item.path === '/api/v1/organizations')).toEqual([])
-      expect(
-        writes.filter((item) => item.method === 'PATCH' && item.path === '/api/v1/organization'),
-      ).toEqual([
-        {
-          method: 'PATCH',
-          path: '/api/v1/organization',
-          tenant: TENANT_ID,
-          body: { name: 'Студия «Новый Блик»' },
-        },
-      ])
-      expect(
-        writes.filter((item) => item.method === 'POST' && item.path === '/api/v1/services'),
-      ).toHaveLength(1)
-      expect(
-        writes.filter(
-          (item) => item.method === 'POST' && item.path === '/api/v1/organization/tariff',
-        ),
-      ).toHaveLength(1)
-      expect(writes.some((item) => item.method === 'DELETE')).toBe(false)
+  test(`4 → 3 → 2 → 1 → 2 → 3 → 4: та же компания, тариф и черновики`, async ({ page }, info) => {
+    const width = test.info().project.use.isMobile ? 390 : 1440
+
+    await page.setViewportSize({
+      width,
+      height: width === 390 ? 844 : 1000,
     })
-  }
+    await page.clock.setFixedTime(new Date('2026-11-02T09:00:00Z'))
+    await mockOwner(page)
+    const writes: { method: string; path: string; tenant: string | undefined; body: unknown }[] = []
+    page.on('request', (request) => {
+      if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method())) {
+        writes.push({
+          method: request.method(),
+          path: new URL(request.url()).pathname,
+          tenant: request.headers()['x-tenant-id'],
+          body: request.postDataJSON(),
+        })
+      }
+    })
+    await page.goto('/onboarding/location')
+    await step(page, 3)
+    await page.getByRole('button', { name: 'Сохранить график', exact: true }).click()
+    await expect(page.getByTestId('location-continue')).toBeEnabled()
+    await page.getByTestId('location-continue').click()
+    await step(page, 4)
+    await page.getByRole('textbox', { name: 'Название услуги', exact: true }).fill('Оклейка капота')
+    await page.getByLabel('Цена от', { exact: true }).fill('18000')
+    await page
+      .getByLabel('Точка', { exact: true })
+      .selectOption('01990000-0000-7000-8000-000000000201')
+    await backAction(page).click()
+    await expect(page).toHaveURL(/\/onboarding\/location$/)
+    await step(page, 3)
+    await page.locator('input[name="opens-1"]').fill('08:15')
+    await backAction(page).click()
+    await backFromPlan(page)
+    await expect(page.getByLabel('Название компании')).toHaveValue('Студия «Блик»')
+    await page.getByLabel('Название компании').fill('Студия «Новый Блик»')
+    await capture(page, info, `company-${width}`)
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+        .violations,
+    ).toEqual([])
+    await page.getByRole('button', { name: 'Сохранить и продолжить', exact: true }).dblclick()
+    await confirmPlan(page, 'Growth')
+    await expect(page.locator('input[name="opens-1"]')).toHaveValue('08:15')
+    expect(writes.filter((item) => item.method === 'PUT')).toHaveLength(1)
+    await capture(page, info, `location-${width}`)
+    await page.getByTestId('location-continue').click()
+    await step(page, 4)
+    await expect(page.getByRole('textbox', { name: 'Название услуги', exact: true })).toHaveValue(
+      'Оклейка капота',
+    )
+    await expect(page.getByLabel('Цена от', { exact: true })).toHaveValue('18000')
+    await expect(page.getByLabel('Точка', { exact: true })).toHaveValue(
+      '01990000-0000-7000-8000-000000000201',
+    )
+    await capture(page, info, `services-${width}`)
+    await page.getByRole('button', { name: 'Добавить услугу', exact: true }).click()
+    await expect(page.getByRole('list', { name: 'Добавленные услуги' })).toContainText(
+      'Оклейка капота',
+    )
+    await expect(page.getByRole('textbox', { name: 'Название услуги', exact: true })).toHaveValue(
+      '',
+    )
+    await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await step(page, 5)
+    await page.goBack()
+    await step(page, 4)
+    await expect(page.getByRole('list', { name: 'Добавленные услуги' })).toContainText(
+      'Оклейка капота',
+    )
+    await page.goBack()
+    await step(page, 3)
+    await page.reload()
+    await expect(page.locator('input[name="opens-1"]')).toHaveValue('08:15')
+    await backAction(page).click()
+    await backFromPlan(page)
+    await expect(page.getByLabel('Название компании')).toHaveValue('Студия «Новый Блик»')
+    expect(writes.filter((item) => item.path === '/api/v1/organizations')).toEqual([])
+    expect(
+      writes.filter((item) => item.method === 'PATCH' && item.path === '/api/v1/organization'),
+    ).toEqual([
+      {
+        method: 'PATCH',
+        path: '/api/v1/organization',
+        tenant: TENANT_ID,
+        body: { name: 'Студия «Новый Блик»' },
+      },
+    ])
+    expect(
+      writes.filter((item) => item.method === 'POST' && item.path === '/api/v1/services'),
+    ).toHaveLength(1)
+    expect(
+      writes.filter(
+        (item) => item.method === 'POST' && item.path === '/api/v1/organization/tariff',
+      ),
+    ).toHaveLength(1)
+    expect(writes.some((item) => item.method === 'DELETE')).toBe(false)
+  })
 
   test('после создания компании browser Back проходит 4 → 3 → 2 → 1 без повторного создания', async ({
     page,

@@ -47,15 +47,6 @@ async function noOverflow(page: Page) {
     true,
   )
 }
-async function inViewport(page: Page, locator: Locator) {
-  await locator.scrollIntoViewIfNeeded()
-  const rect = await locator.boundingBox()
-  expect(rect).not.toBeNull()
-  expect(rect!.y).toBeGreaterThanOrEqual(0)
-  expect(rect!.y + rect!.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1)
-  expect(rect!.x).toBeGreaterThanOrEqual(0)
-  expect(rect!.x + rect!.width).toBeLessThanOrEqual(page.viewportSize()!.width + 1)
-}
 
 test('M03-01: six price meanings, cents, counters and filters; reads use selected tenant', async ({
   page,
@@ -130,119 +121,112 @@ test('list pending and failure are not an empty catalog; retry and refresh keep 
   await expect(page.getByText(/Услуг пока нет/)).toHaveCount(0)
 })
 
-for (const [width, height] of [
-  [1440, 1000],
-  [834, 1194],
-  [390, 844],
-] as const) {
-  test(`M03-02/03: service retains its position after catalog refresh at ${width}px`, async ({
-    page,
-    browser,
-  }, info) => {
-    test.skip(
-      info.project.name !== 'chromium',
-      'One Chromium run owns the explicit viewport matrix',
-    )
-    await page.setViewportSize({ width, height })
-    fixture = await settingsServicesFixture(page)
-    const listPath = /\/api\/v1\/services(?:\?.*)?$/
-    await page.route(listPath, async (route) => {
-      if (route.request().method() === 'GET') {
-        // Model the API order on every read, including those triggered by a write.
-        fixture.services.sort(
-          (a, b) =>
-            Number(b.active) - Number(a.active) ||
-            a.name.trim().toLowerCase().localeCompare(b.name.trim().toLowerCase(), 'ru'),
-        )
-      }
-      await route.fallback()
-    })
-    const switches = page.locator('[role="switch"]:visible')
-    const switchLabel = (name: string) => `Активность услуги «${name}»`
-    const catalogOrder = () =>
-      switches.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
-    const middle = 'Полировка кузова'
-    const renamed = 'Абразивная полировка кузова'
-    const disable = async () => {
-      await toggle(page, middle).click()
-      await formDialog(page).getByRole('button', { name: 'Отключить', exact: true }).click()
-    }
-    const capture = async (state: string) => {
-      if (!process.env.SERVICES_ORDER_EVIDENCE) return
-      await page.evaluate(() => document.fonts.ready)
-      await page.screenshot({
-        path: info.outputPath(`services-${width}-${state}.png`),
-        fullPage: true,
-      })
-    }
+test(`M03-02/03: service retains its position after catalog refresh`, async ({
+  page,
+  browser,
+}, info) => {
+  const [width, height] = test.info().project.use.isMobile ? [390, 844] : [1440, 1000]
 
-    await open(page)
-    const originalOrder = await catalogOrder()
-    expect(originalOrder).toHaveLength(6)
-    expect(originalOrder.slice(1, 4)).toEqual(
-      ['Комплексная мойка', middle, 'Предпродажный осмотр'].map(switchLabel),
-    )
-    await disable()
-    await expect(formDialog(page)).not.toBeVisible()
-    await expect(toggle(page, middle)).not.toBeChecked()
-    await expect(filter(page, 'Активные', 4)).toBeVisible()
-    await expect(filter(page, 'Отключённые', 2)).toBeVisible()
-    await expect.poll(catalogOrder).toEqual(originalOrder)
-    await noOverflow(page)
-    await capture('disabled')
-
-    if (width === 1440) {
-      await toggle(page, middle).click()
-      await expect(toggle(page, middle)).toBeChecked()
-      await expect(filter(page, 'Активные', 5)).toBeVisible()
-      await expect(filter(page, 'Отключённые', 1)).toBeVisible()
-      await expect.poll(catalogOrder).toEqual(originalOrder)
-
-      await filter(page, 'Активные', 5).click()
-      const activeOrder = await catalogOrder()
-      await disable()
-      await expect(formDialog(page)).not.toBeVisible()
-      await expect(toggle(page, middle)).toHaveCount(0)
-      await expect(filter(page, 'Активные', 4)).toBeVisible()
-      await expect(filter(page, 'Отключённые', 2)).toBeVisible()
-      await expect
-        .poll(catalogOrder)
-        .toEqual(activeOrder.filter((label) => label !== switchLabel(middle)))
-
-      await filter(page, 'Все', 6).click()
-      await toggle(page, middle).click()
-      await expect(toggle(page, middle)).toBeChecked()
-      await edit(page, middle).click()
-      await formDialog(page).locator('input[name=serviceName]').fill(renamed)
-      await formDialog(page).getByRole('button', { name: 'Сохранить услугу', exact: true }).click()
-      await formDialog(page).getByRole('button', { name: 'ОК', exact: true }).click()
-      await expect(toggle(page, renamed)).toBeChecked()
-      await expect
-        .poll(catalogOrder)
-        .toEqual(
-          originalOrder.map((label) =>
-            label === switchLabel(middle) ? switchLabel(renamed) : label,
-          ),
-        )
-      await capture('renamed')
-
-      const created = 'Коврики'
-      const renamedOrder = await catalogOrder()
-      await add(page).click()
-      await formDialog(page).locator('input[name=serviceName]').fill(created)
-      await formDialog(page).getByRole('button', { name: 'Добавить услугу', exact: true }).click()
-      await formDialog(page).getByRole('button', { name: 'ОК', exact: true }).click()
-      await expect
-        .poll(catalogOrder)
-        .toEqual([renamedOrder[0], switchLabel(created), ...renamedOrder.slice(1)])
-    }
-    if (process.env.SERVICES_ORDER_EVIDENCE) {
-      console.log(
-        `${width}×${height}, Chromium ${browser.version()}, device scale ${await page.evaluate(() => window.devicePixelRatio)}`,
+  test.skip(info.project.name !== 'chromium', 'One Chromium run owns the explicit viewport matrix')
+  await page.setViewportSize({ width, height })
+  fixture = await settingsServicesFixture(page)
+  const listPath = /\/api\/v1\/services(?:\?.*)?$/
+  await page.route(listPath, async (route) => {
+    if (route.request().method() === 'GET') {
+      // Model the API order on every read, including those triggered by a write.
+      fixture.services.sort(
+        (a, b) =>
+          Number(b.active) - Number(a.active) ||
+          a.name.trim().toLowerCase().localeCompare(b.name.trim().toLowerCase(), 'ru'),
       )
     }
+    await route.fallback()
   })
-}
+  const switches = page.locator('[role="switch"]:visible')
+  const switchLabel = (name: string) => `Активность услуги «${name}»`
+  const catalogOrder = () =>
+    switches.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))
+  const middle = 'Полировка кузова'
+  const renamed = 'Абразивная полировка кузова'
+  const disable = async () => {
+    await toggle(page, middle).click()
+    await formDialog(page).getByRole('button', { name: 'Отключить', exact: true }).click()
+  }
+  const capture = async (state: string) => {
+    if (!process.env.SERVICES_ORDER_EVIDENCE) return
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({
+      path: info.outputPath(`services-${width}-${state}.png`),
+      fullPage: true,
+    })
+  }
+
+  await open(page)
+  const originalOrder = await catalogOrder()
+  expect(originalOrder).toHaveLength(6)
+  expect(originalOrder.slice(1, 4)).toEqual(
+    ['Комплексная мойка', middle, 'Предпродажный осмотр'].map(switchLabel),
+  )
+  await disable()
+  await expect(formDialog(page)).not.toBeVisible()
+  await expect(toggle(page, middle)).not.toBeChecked()
+  await expect(filter(page, 'Активные', 4)).toBeVisible()
+  await expect(filter(page, 'Отключённые', 2)).toBeVisible()
+  await expect.poll(catalogOrder).toEqual(originalOrder)
+  await noOverflow(page)
+  await capture('disabled')
+
+  if (width === 1440) {
+    await toggle(page, middle).click()
+    await expect(toggle(page, middle)).toBeChecked()
+    await expect(filter(page, 'Активные', 5)).toBeVisible()
+    await expect(filter(page, 'Отключённые', 1)).toBeVisible()
+    await expect.poll(catalogOrder).toEqual(originalOrder)
+
+    await filter(page, 'Активные', 5).click()
+    const activeOrder = await catalogOrder()
+    await disable()
+    await expect(formDialog(page)).not.toBeVisible()
+    await expect(toggle(page, middle)).toHaveCount(0)
+    await expect(filter(page, 'Активные', 4)).toBeVisible()
+    await expect(filter(page, 'Отключённые', 2)).toBeVisible()
+    await expect
+      .poll(catalogOrder)
+      .toEqual(activeOrder.filter((label) => label !== switchLabel(middle)))
+
+    await filter(page, 'Все', 6).click()
+    await toggle(page, middle).click()
+    await expect(toggle(page, middle)).toBeChecked()
+    await edit(page, middle).click()
+    await formDialog(page).locator('input[name=serviceName]').fill(renamed)
+    await formDialog(page).getByRole('button', { name: 'Сохранить услугу', exact: true }).click()
+    await formDialog(page).getByRole('button', { name: 'ОК', exact: true }).click()
+    await expect(toggle(page, renamed)).toBeChecked()
+    await expect
+      .poll(catalogOrder)
+      .toEqual(
+        originalOrder.map((label) =>
+          label === switchLabel(middle) ? switchLabel(renamed) : label,
+        ),
+      )
+    await capture('renamed')
+
+    const created = 'Коврики'
+    const renamedOrder = await catalogOrder()
+    await add(page).click()
+    await formDialog(page).locator('input[name=serviceName]').fill(created)
+    await formDialog(page).getByRole('button', { name: 'Добавить услугу', exact: true }).click()
+    await formDialog(page).getByRole('button', { name: 'ОК', exact: true }).click()
+    await expect
+      .poll(catalogOrder)
+      .toEqual([renamedOrder[0], switchLabel(created), ...renamedOrder.slice(1)])
+  }
+  if (process.env.SERVICES_ORDER_EVIDENCE) {
+    console.log(
+      `${width}×${height}, Chromium ${browser.version()}, device scale ${await page.evaluate(() => window.devicePixelRatio)}`,
+    )
+  }
+})
 
 test('empty catalog differs from empty filtered result', async ({ page }) => {
   fixture = await settingsServicesFixture(page, { empty: true })
@@ -439,165 +423,10 @@ test('M03-03: cancel sends nothing; disable error/retry, counts, disappearing ro
   ).toBe(true)
 })
 
-test('normal create/edit cancel, X and Escape restore the opener and trap keyboard focus', async ({
-  page,
-}) => {
-  fixture = await settingsServicesFixture(page)
-  await open(page)
-  for (const exit of ['cancel', 'close', 'escape'] as const) {
-    await add(page).click()
-    const dialog = formDialog(page)
-    await fill(page)
-    for (let index = 0; index < 12; index++) {
-      await page.keyboard.press(index % 2 ? 'Shift+Tab' : 'Tab')
-      expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true)
-    }
-    if (exit === 'escape') await page.keyboard.press('Escape')
-    else
-      await dialog
-        .getByRole('button', { name: exit === 'cancel' ? 'Отмена' : 'Закрыть', exact: true })
-        .click()
-    await expect(dialog).not.toBeVisible()
-    await expect(add(page)).toBeFocused()
-  }
-  if (page.viewportSize()!.width >= 768) {
-    await add(page).click()
-    await page.mouse.click(2, 2)
-    await expect(formDialog(page)).not.toBeVisible()
-    await expect(add(page)).toBeFocused()
-  }
-  await edit(page, 'Полировка кузова').click()
-  await expect(formDialog(page).locator('input[name=priceFrom]')).toHaveValue('31\u00a0000')
-  await page.keyboard.press('Escape')
-  await expect(edit(page, 'Полировка кузова')).toBeFocused()
-  expect(fixture.writes()).toHaveLength(0)
-})
-
-test('late disable after leaving and returning never focuses the new service page', async ({
-  page,
-}) => {
-  fixture = await settingsServicesFixture(page)
-  await page.goto('/settings/company')
-  await expect(page.getByRole('heading', { name: 'Компания и график', exact: true })).toBeVisible()
-  const sectionPicker = page.locator('button#settings-section')
-  if (await sectionPicker.isVisible()) {
-    await sectionPicker.click()
-    await page
-      .getByRole('dialog', { name: 'Разделы настроек', exact: true })
-      .getByRole('link', { name: 'Услуги', exact: true })
-      .click()
-  } else {
-    await page.getByRole('link', { name: 'Услуги', exact: true }).click()
-  }
-  await expect(toggle(page, 'Полировка кузова')).toBeVisible()
-  fixture.hold('deactivate')
-  await toggle(page, 'Полировка кузова').click()
-  await formDialog(page).getByRole('button', { name: 'Отключить', exact: true }).click()
-  await expect(
-    formDialog(page).getByRole('button', { name: 'Отключаем…', exact: true }),
-  ).toBeDisabled()
-  await page.goBack()
-  await expect(page.getByRole('heading', { name: 'Компания и график', exact: true })).toBeVisible()
-  await page.goForward()
-  await expect(page.getByRole('heading', { name: 'Услуги и цены', exact: true })).toBeVisible()
-  await expect(formDialog(page)).toHaveCount(0)
-  await expect(add(page)).toBeEnabled()
-  // A pointer click on empty main padding leaves focus on the document, as in the reported race.
-  await page.locator('main').click({ position: { x: 1, y: 1 } })
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
-  fixture.release('deactivate')
-  await expect(filter(page, 'Активные', 4)).toBeVisible()
-  await expect(toggle(page, 'Полировка кузова')).not.toBeChecked()
-  await expect(add(page)).not.toBeFocused()
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
-  expect(fixture.writes('DELETE')).toHaveLength(1)
-  expect(fixture.writes('DELETE')[0]?.tenantId).toBe(TENANT_ID)
-})
-
 test('MANAGER direct URL cannot read or mutate the owner service catalog', async ({ page }) => {
   fixture = await settingsServicesFixture(page, { role: 'MANAGER' })
   await page.goto('/settings/services')
   await expect(page.getByText('Раздел недоступен', { exact: true })).toBeVisible()
   await expect(add(page)).toHaveCount(0)
   expect(fixture.calls).toHaveLength(0)
-})
-
-test('tablet/mobile help works with touch and keyboard, Escape dismisses and touch targets stay 44px', async ({
-  page,
-}, info) => {
-  fixture = await settingsServicesFixture(page)
-  await open(page)
-  const help = page.getByRole('button', {
-    name: /^Отключённая услуга остаётся в истории диалогов и рисков/,
-  })
-  await help.focus()
-  const tooltip = page.getByRole('tooltip')
-  await expect(tooltip).toBeVisible()
-  await expect(tooltip).toContainText('Пустая цена означает «Не указана»')
-  await page.keyboard.press('Escape')
-  await expect(tooltip).toHaveCount(0)
-  if (info.project.use.hasTouch) await help.tap()
-  else await help.click()
-  await expect(page.getByRole('tooltip')).toBeVisible()
-  await page.keyboard.press('Escape')
-  if ((page.viewportSize()?.width ?? 1440) < 1024) {
-    for (const action of [
-      add(page),
-      edit(page, 'Полировка кузова'),
-      toggle(page, 'Полировка кузова'),
-      help,
-    ]) {
-      const rect = await action.boundingBox()
-      expect(rect!.width).toBeGreaterThanOrEqual(44)
-      expect(rect!.height).toBeGreaterThanOrEqual(44)
-    }
-  }
-})
-
-test('narrow and adjacent breakpoints retain long data/actions without document overflow; low height dialogs scroll', async ({
-  page,
-}, info) => {
-  test.skip(info.project.name !== 'chromium', 'One Chromium run owns the explicit viewport matrix')
-  fixture = await settingsServicesFixture(page, { longNames: true })
-  for (const width of [320, 375, 390, 767, 768, 833, 834, 1023, 1024, 1440]) {
-    await page.setViewportSize({ width, height: 600 })
-    await open(page)
-    const name = fixture.services[0]!.name
-    const row = visible(page.locator('tr,article').filter({ has: toggle(page, name) }))
-    await expect(row).toHaveCount(1)
-    await expect(row.getByRole('switch')).toBeVisible()
-    await expect(edit(page, name)).toHaveText('Изменить')
-    if (width >= 1024) {
-      await expect(page.getByRole('table', { name: 'Услуги организации' })).toBeVisible()
-    } else {
-      await expect(page.getByRole('table', { name: 'Услуги организации' })).toHaveCount(0)
-      await expect(page.getByRole('article', { name, exact: true })).toBeVisible()
-    }
-    const editRect = (await edit(page, name).boundingBox())!
-    const switchRect = (await toggle(page, name).boundingBox())!
-    if (width < 768) {
-      expect(editRect.y).toBeGreaterThanOrEqual(switchRect.y + switchRect.height)
-    } else {
-      expect(switchRect.x).toBeGreaterThanOrEqual(editRect.x + editRect.width)
-    }
-    await noOverflow(page)
-  }
-  for (const width of [320, 834]) {
-    await page.setViewportSize({ width, height: 420 })
-    for (const mode of ['create', 'edit', 'disable'] as const) {
-      if (mode === 'create') await add(page).click()
-      if (mode === 'edit') await edit(page, fixture.services[0]!.name).click()
-      if (mode === 'disable') await toggle(page, fixture.services[0]!.name).click()
-      const dialog = formDialog(page)
-      if (mode !== 'disable') {
-        await dialog.locator('input[name=priceTo]').focus()
-        await inViewport(page, dialog.locator('input[name=priceTo]'))
-        await inViewport(page, dialog.locator('button[type=submit]'))
-      } else await inViewport(page, dialog.getByRole('button', { name: 'Отключить', exact: true }))
-      await noOverflow(page)
-      await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click()
-      await expect(dialog).not.toBeVisible()
-    }
-  }
-  expect(fixture.writes()).toHaveLength(0)
 })

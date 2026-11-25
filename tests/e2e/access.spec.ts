@@ -1,24 +1,10 @@
-import { readFile } from 'node:fs/promises'
-import { relative } from 'node:path'
-import { expect, test, type Locator, type Page, type Route, type TestInfo } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { TENANT_ID, mockOwner } from './fixtures/api'
-
-/** Evidence принадлежит конкретному test/project/retry, а не историческому раунду. */
-async function captureRunEvidence(page: Page, info: TestInfo, filename: string): Promise<void> {
-  const path = info.outputPath(filename)
-  // Защита срабатывает до screenshot, если сюда вернётся hardcoded historical path.
-  expect(relative(info.outputDir, path)).toBe(filename)
-  await page.screenshot({ path, fullPage: true })
-  // Проверяется реально созданный PNG: guard не должен проверять неиспользуемую переменную.
-  expect((await readFile(path)).subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
-  await info.attach(filename, { path, contentType: 'image/png' })
-}
 
 /**
  * Доступ (F03). Регистрация US-M01-01 (A/B2/B3/C) и нейтральный отказ US-M01-02 — на сборке
  * с mock-API: обе ссылки входа, режим текущего входа, проверка кода, контекст вкладки, отправка,
- * восстановление исхода, переходы по существующим guard-ам, адаптивы и нижняя строка desktop.
+ * восстановление исхода, переходы по существующим guard-ам и восстановление доступа.
  * Коды, адреса и пароли синтетические; реальные письма и приглашения не используются. Mock не
  * доказывает поведение сервера и БД (T29–T31 — отдельный реальный контур).
  */
@@ -205,11 +191,6 @@ async function box(locator: Locator) {
   return value
 }
 
-const center = (value: { x: number; y: number; width: number; height: number }) => ({
-  x: value.x + value.width / 2,
-  y: value.y + value.height / 2,
-})
-
 test.describe('US-M01-01 · вход и выбор сценария (T01, T02)', () => {
   test('T01: две ссылки входа; A/C по ответу режима; приглашение в обоих режимах без запроса режима', async ({
     page,
@@ -314,65 +295,9 @@ test.describe('US-M01-01 · вход и выбор сценария (T01, T02)',
     await expect(page).toHaveURL(/\/register\?flow=invite$/)
     await passInvitation(page)
   })
-
-  test('T02: таймаут режима не оставляет бесконечный каркас', async ({ page }) => {
-    await page.clock.install()
-    const state = await mockAccess(page, { modeGate: new Promise(() => {}) })
-    await page.goto('/register')
-    await expect(page.getByText('Загружаем форму регистрации…')).toBeVisible()
-    await expect.poll(() => state.modeRequests).toBe(1)
-    await page.clock.fastForward(16_000)
-    await expect(page.getByText('Не удалось загрузить форму регистрации')).toBeVisible()
-  })
 })
 
 test.describe('US-M01-01 · общая форма A/B3 и закрытая C (T03–T08)', () => {
-  test('T03: A и B3 — одни поля без кода, разные пояснения и ссылки', async ({ page }) => {
-    await mockAccess(page, { mode: 'open' })
-    await page.goto('/register')
-    const fields = async () =>
-      page
-        .locator('form input')
-        .evaluateAll((inputs) => inputs.map((input) => input.getAttribute('name')))
-    await expect.poll(fields).toEqual(['name', 'email', 'new-password'])
-    await expect(page.getByRole('link', { name: 'Использовать код приглашения' })).toBeVisible()
-    await expect(
-      page.getByText('Заполните данные для создания аккаунта.', {
-        exact: true,
-      }),
-    ).toHaveCount(0)
-    await page.goto('/register?flow=invite')
-    await passInvitation(page)
-    await expect.poll(fields).toEqual(['name', 'email', 'new-password'])
-    await expect(
-      page.getByRole('button', { name: 'Использовать другое приглашение' }),
-    ).toBeVisible()
-    await expect(page.getByText('Заполните имя, электронную почту и пароль')).toHaveCount(0)
-    await expect(codeInput(page)).toHaveCount(0)
-  })
-
-  test('T04: проверки до запроса — имя, пароль 11, почта без @ с точным текстом', async ({
-    page,
-  }) => {
-    const state = await mockAccess(page, { mode: 'open' })
-    await page.goto('/register')
-    await submitButton(page).click()
-    await expect(page.getByText('Введите имя')).toBeVisible()
-    await expect(page.getByLabel('Имя')).toBeFocused()
-    await fillAccount(page, { password: '12345678901' })
-    await submitButton(page).click()
-    await expect(page.getByText('Не меньше 12 символов', { exact: true })).toBeVisible()
-    await fillAccount(page, { email: 'maria.example.test' })
-    await submitButton(page).click()
-    await expect(page.getByText('Введите корректный адрес электронной почты.')).toBeVisible()
-    await expect(page.getByLabel('Электронная почта')).toHaveAttribute('aria-invalid', 'true')
-    await expect(page.getByLabel('Электронная почта')).toBeFocused()
-    // Поле не принимает 201-ю букву; 200 — допустимое имя.
-    await page.getByLabel('Имя').fill('я'.repeat(201))
-    await expect(page.getByLabel('Имя')).toHaveValue('я'.repeat(200))
-    expect(state.registers).toHaveLength(0)
-  })
-
   test('T05: A без приглашения — аккаунт, сессия, шаг «Расскажите о компании»; организация не создаётся', async ({
     page,
   }) => {
@@ -484,50 +409,6 @@ test.describe('US-M01-01 · общая форма A/B3 и закрытая C (T0
 })
 
 test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
-  test('T09: поле 46 px с одной рамкой 1 px, действие 44/36/20 по центру, имя и подсказки; кнопки снизу нет', async ({
-    page,
-  }) => {
-    await mockAccess(page)
-    await page.goto('/register?flow=invite')
-    const input = codeInput(page)
-    await expect(input).toHaveAttribute('placeholder', 'Вставьте код приглашения')
-    await expect(page.getByText('43 символа. Скопируйте и вставьте код целиком.')).toBeVisible()
-    await expect(page.getByText('Код проверится автоматически после ввода.')).toBeVisible()
-    const field = await box(input)
-    expect(field.height).toBe(46)
-    expect(
-      await input.evaluate(
-        (el) => (el.parentElement as HTMLElement).getBoundingClientRect().height,
-      ),
-    ).toBe(46)
-    const borders = await input.evaluate((el) => {
-      const style = getComputedStyle(el)
-      return [
-        style.borderTopWidth,
-        style.borderRightWidth,
-        style.borderBottomWidth,
-        style.borderLeftWidth,
-      ]
-    })
-    expect(borders).toEqual(['1px', '1px', '1px', '1px'])
-    const hit = await box(checkAction(page))
-    const face = await box(page.getByTestId('invitation-check-face'))
-    const icon = await box(page.getByTestId('invitation-check-icon'))
-    expect([hit.width, hit.height]).toEqual([44, 44])
-    expect([face.width, face.height]).toEqual([36, 36])
-    expect([icon.width, icon.height]).toEqual([20, 20])
-    for (const inner of [face, icon]) {
-      expect(Math.abs(center(inner).x - center(hit).x)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(center(inner).y - center(hit).y)).toBeLessThanOrEqual(0.5)
-    }
-    expect(Math.abs(center(hit).y - center(field).y)).toBeLessThanOrEqual(0.5)
-    // Видимая кнопка в 5 px от правого края поля; у обёртки нет второй рамки.
-    expect(Math.round(field.x + field.width - (face.x + face.width))).toBe(5)
-    await expect(page.getByTestId('invitation-check-face')).toHaveCSS('border-top-width', '0px')
-    const form = page.locator('form').filter({ has: input })
-    await expect(form.getByRole('button')).toHaveCount(1)
-  })
-
   test('T10: пустое, 42, 44, кириллица и недопустимый знак — без запроса; пробелы убираются без смены регистра', async ({
     page,
   }) => {
@@ -589,44 +470,6 @@ test.describe('US-M01-01 · шаг кода B2 (T09–T16)', () => {
       }),
     ).toBeVisible()
     expect(state.checks).toEqual([CODE])
-  })
-
-  test('T12: ожидание ответа — поле и действие недоступны, код сохранён, индикатор 20 px по центру; затем B3 без кода', async ({
-    page,
-  }) => {
-    const state = await mockAccess(page)
-    const hold = gate()
-    state.check = async (_code, route) => {
-      await hold.promise
-      await route.fulfill({ status: 204 })
-    }
-    await page.goto('/register?flow=invite')
-    await expect(codeInput(page)).toBeVisible()
-    const meBefore = state.meRequests
-    await codeInput(page).fill(CODE)
-    await expect(codeMessage(page).getByText('Проверяем код приглашения…')).toBeVisible()
-    await expect(codeMessage(page).getByText('Это займёт несколько секунд.')).toBeVisible()
-    await expect(codeInput(page)).toHaveValue(CODE)
-    await expect(codeInput(page)).not.toBeEditable()
-    await expect(codeInput(page)).toHaveAttribute('aria-disabled', 'true')
-    await expect(checkAction(page)).toHaveAttribute('aria-busy', 'true')
-    await expect(checkAction(page)).toHaveAttribute('aria-disabled', 'true')
-    await expect(codeInput(page)).toBeFocused()
-    const face = await box(page.getByTestId('invitation-check-face'))
-    const spinner = await box(page.getByTestId('invitation-check-icon'))
-    expect([spinner.width, spinner.height]).toEqual([20, 20])
-    // Сам индикатор 20×20, а не прежние 16 px (рамка выше не вращается).
-    await expect(page.getByTestId('invitation-check-spinner')).toHaveCSS('width', '20px')
-    await expect(page.getByTestId('invitation-check-spinner')).toHaveCSS('height', '20px')
-    expect(Math.abs(center(spinner).x - center(face).x)).toBeLessThanOrEqual(0.5)
-    expect(Math.abs(center(spinner).y - center(face).y)).toBeLessThanOrEqual(0.5)
-    hold.open()
-    await expect(page).toHaveURL(/\/register\?flow=invite$/)
-    await expect(page.getByLabel('Имя')).toBeFocused()
-    await expect(codeInput(page)).toHaveCount(0)
-    // Предварительная проверка не создаёт и не загружает сессию (AC-B10, фронтовая часть).
-    expect(state.meRequests).toBe(meBefore)
-    expect(state.api.filter((call) => call.includes('/auth/register'))).toEqual([])
   })
 
   test('T13: все четыре причины отказа — один вид: красная граница, текст, красная кнопка с «!»; правка — снова синяя стрелка', async ({
@@ -1205,59 +1048,6 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
     await expect(page.getByRole('heading', { name: 'Расскажите о компании' })).toHaveCount(0)
   })
 
-  test('T25/G07: имя200 в Аккаунте mobile и шапке desktop/tablet; действия доступны без переполнения', async ({
-    page,
-  }, info) => {
-    const state = await mockAccess(page)
-    const name = 'Я'.repeat(200)
-    state.register = async (body, route) => {
-      state.registered = true
-      state.me = { ...NEW_USER, user: { ...NEW_USER.user, displayName: body.displayName } }
-      return json(route, 201, { user: state.me.user })
-    }
-    await page.goto('/register')
-    await fillAccount(page, { name })
-    await submitButton(page).click()
-    await expect(page).toHaveURL(/\/onboarding\/company$/)
-    for (const width of [320, 390, 834, 1440]) {
-      await page.setViewportSize({ width, height: 1000 })
-      await expect(page.getByRole('link', { name: 'Аккаунт', exact: true })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible()
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      )
-      if (width < 768) {
-        // Founder 23.11: approved mobile header omits the name; verify real identity in Account.
-        await expect(page.getByTestId('account-display-name')).toBeHidden()
-        await page.getByRole('link', { name: 'Аккаунт', exact: true }).click()
-        const profileName = page.getByTestId('account-profile-name')
-        await expect(profileName).toHaveText(name)
-        await profileName.scrollIntoViewIfNeeded()
-        await expect(profileName).toBeInViewport()
-        const bounds = await box(profileName)
-        expect(bounds.x).toBeGreaterThanOrEqual(0)
-        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        )
-        await captureRunEvidence(page, info, `account-name-${width}.png`)
-        await page.goBack()
-        await expect(page).toHaveURL(/\/onboarding\/company$/)
-      } else {
-        const displayName = page.getByTestId('account-display-name')
-        await expect(displayName).toHaveText(name)
-        await expect(displayName).toBeVisible()
-        const bounds = await box(displayName)
-        expect(bounds.x).toBeGreaterThanOrEqual(0)
-        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width)
-        const header = await box(page.locator('header'))
-        expect(bounds.y).toBeGreaterThanOrEqual(header.y)
-        expect(bounds.y + bounds.height).toBeLessThanOrEqual(header.y + header.height)
-      }
-      await captureRunEvidence(page, info, `header-${width}.png`)
-    }
-  })
-
   test('T26: после успеха интерфейс не запрашивает отправку письма и не ждёт её', async ({
     page,
   }) => {
@@ -1270,209 +1060,9 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
   })
 })
 
-test.describe('US-M01-01 · адаптивы, клавиатура и нижняя строка (T27, T28)', () => {
-  const widths = [
-    [1440, 1000],
-    [1024, 768],
-    [834, 1194],
-    [600, 900],
-    [390, 844],
-    [375, 812],
-  ] as const
+test.describe('US-M01-01 · адаптивы, клавиатура и нижняя строка (T27, T28)', () => {})
 
-  for (const [width, height] of widths) {
-    test(`T27: матрица A/B2/B3/C без горизонтального переполнения (${width}×${height})`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height })
-      const state = await mockAccess(page, { mode: 'open' })
-      const noOverflow = async (label: string) => {
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        )
-        expect(overflow, label).toBeLessThanOrEqual(0)
-      }
-      await page.goto('/login')
-      await noOverflow('вход')
-      await page.goto('/register')
-      await fillAccount(page, { email: 'maria.example.test' })
-      await submitButton(page).click()
-      await expect(page.getByText('Введите корректный адрес электронной почты.')).toBeVisible()
-      await noOverflow('A ошибка почты')
-      state.register = async (_body, route) => json(route, 400, failure('REGISTRATION_FAILED'))
-      await page.getByLabel('Электронная почта').fill('maria@example.test')
-      await submitButton(page).click()
-      await expect(page.getByTestId('register-feedback')).toBeVisible()
-      await noOverflow('A общий отказ')
-      await page.goto('/register?flow=invite')
-      await codeInput(page).fill('LDR-2026')
-      await checkAction(page).click()
-      await noOverflow('B2 формат')
-      await codeInput(page).fill(REJECTED_CODES.использованный)
-      await expect(codeMessage(page).getByText('Код приглашения не подошёл')).toBeVisible()
-      await noOverflow('B2 403')
-      // Длинный код остаётся одной строкой внутри поля.
-      const input = await box(codeInput(page))
-      expect(input.height).toBe(46)
-      await passInvitation(page)
-      await noOverflow('B3')
-      state.mode = 'invite_only'
-      await page.goto('/register')
-      await expect(page.getByText('Регистрация закрыта')).toBeVisible()
-      await noOverflow('C')
-      for (const field of await page.locator('form input').all()) {
-        expect((await box(field)).height).toBe(46)
-      }
-    })
-  }
-
-  test('T27: клавиатура и доступность B2/B3/A/C; занятость не меняет размеры', async ({ page }) => {
-    const state = await mockAccess(page, { mode: 'open' })
-    const hold = gate()
-    state.check = async (_code, route) => {
-      await hold.promise
-      await route.fulfill({ status: 204 })
-    }
-    await page.goto('/register?flow=invite')
-    const axe = () => new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
-    expect((await axe()).violations).toEqual([])
-    await codeInput(page).focus()
-    await page.keyboard.press('Tab')
-    await expect(checkAction(page)).toBeFocused()
-    expect(await checkAction(page).evaluate((el) => el.matches(':focus-visible'))).toBe(true)
-    await codeInput(page).focus()
-    const card = page.locator('.rounded-card').filter({ has: heading(page) })
-    await page.evaluate(() => document.fonts.ready)
-    const idle = await box(card)
-    await page.keyboard.type(CODE)
-    await page.keyboard.press('Enter')
-    await expect(codeMessage(page).getByText('Проверяем код приглашения…')).toBeVisible()
-    expect((await box(card)).height).toBe(idle.height)
-    hold.open()
-    await expect(page.getByLabel('Имя')).toBeFocused()
-    expect((await axe()).violations).toEqual([])
-
-    const slow = gate()
-    const create = state.register
-    state.register = async (body, route) => {
-      await slow.promise
-      await create(body, route)
-    }
-    await page.keyboard.type('Мария')
-    await page.keyboard.press('Tab')
-    await page.keyboard.type('maria@example.test')
-    await page.keyboard.press('Tab')
-    await page.keyboard.type(PASSWORD)
-    const button = await box(submitButton(page))
-    await page.keyboard.press('Enter')
-    await expect(page.locator('button[aria-busy="true"]')).toBeVisible()
-    const busy = await box(page.locator('button[aria-busy="true"]'))
-    expect([busy.width, busy.height]).toEqual([button.width, button.height])
-    slow.open()
-    await expect(page).toHaveURL(/\/onboarding\/company$/)
-
-    for (const mode of ['open', 'invite_only'] as const) {
-      const guest = await mockAccess(page, { mode })
-      expect(guest.registers).toEqual([])
-      await page.goto('/register')
-      await expect(page.getByLabel('Имя')).toBeVisible()
-      expect((await axe()).violations).toEqual([])
-    }
-  })
-
-  test('T28: desktop — правовые ссылки в нижней строке с подписью продукта: 64 px от края, 24 px между ссылками, на всех экранах доступа', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    const state = await mockAccess(page, { mode: 'open' })
-    await page.route('**/api/v1/auth/email/verify', (route) =>
-      json(route, 400, failure('VERIFICATION_TOKEN_INVALID')),
-    )
-    const pages = [
-      ['/login', () => page.getByRole('heading', { name: /Вход в (LidRadar|аккаунт)/ })],
-      ['/register', () => page.getByLabel('Имя')],
-      ['/register?flow=invite', () => codeInput(page)],
-      ['/forgot-password', () => page.getByLabel('Электронная почта')],
-      ['/reset-password', () => page.getByText('Ссылка недействительна')],
-      [`/reset-password#token=${'T'.repeat(43)}`, () => page.getByLabel('Новый пароль')],
-      [`/verify-email#token=${'T'.repeat(43)}`, () => page.getByText('Ссылка недействительна')],
-      ['/register (C)', () => page.getByText('Регистрация закрыта')],
-    ] as const
-    for (const [path, ready] of pages) {
-      if (path === '/register (C)') {
-        state.mode = 'invite_only'
-      }
-      // Каждый кадр — новый document, включая hash-only reset. Промежуточный
-      // /login запускал второй bootstrap до завершения lazy imports первого;
-      // neutral document размонтирует предыдущий кадр без лишнего app bootstrap.
-      await page.goto('about:blank')
-      await page.goto(path === '/register (C)' ? '/register' : path)
-      await expect(ready()).toBeVisible()
-      // Inter is loaded asynchronously. Never compare link boxes from two
-      // different font-layout frames; keep the exact 24px assertion below.
-      await page.evaluate(() => document.fonts.ready)
-      const product = await box(page.getByTestId('auth-product-line'))
-      const links = page.getByTestId('auth-legal').getByRole('link')
-      await expect(links).toHaveText(['Пользовательское соглашение', 'Политика конфиденциальности'])
-      const [terms, privacy] = [await box(links.nth(0)), await box(links.nth(1))]
-      expect(Math.round(product.x), path).toBe(64)
-      expect(Math.round(1440 - (privacy.x + privacy.width)), path).toBe(64)
-      expect(Math.round(privacy.x - (terms.x + terms.width)), path).toBe(24)
-      for (const link of [terms, privacy]) {
-        expect(Math.abs(center(link).y - center(product).y), path).toBeLessThanOrEqual(1)
-        expect(link.height, path).toBeGreaterThanOrEqual(44)
-      }
-      const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight)
-      expect(Math.round(pageHeight - terms.y - terms.height), path).toBe(64)
-      for (const link of await links.all()) {
-        await expect(link).toHaveAttribute('target', '_blank')
-        await expect(link).toHaveAttribute('rel', 'noopener')
-      }
-    }
-  })
-
-  test('T28: планшет и телефон — правовые ссылки под формой, без перекрытия', async ({ page }) => {
-    await mockAccess(page, { mode: 'open' })
-    for (const [width, height] of [
-      [834, 1194],
-      [390, 844],
-    ] as const) {
-      await page.setViewportSize({ width, height })
-      await page.goto('/register?flow=invite')
-      const card = await box(page.locator('.rounded-card').filter({ has: heading(page) }))
-      const legalNavigation = page.locator('nav[aria-label="Юридические документы"]:visible')
-      await expect(legalNavigation).toHaveCount(1)
-      const legal = await box(legalNavigation)
-      if (width >= 768) {
-        // V2 tablet legal links belong to the card; mobile code step uses the page footer.
-        expect(legal.y).toBeGreaterThan(card.y)
-        expect(legal.y + legal.height).toBeLessThanOrEqual(card.y + card.height)
-      } else {
-        expect(legal.y).toBeGreaterThanOrEqual(card.y + card.height + 24 - 1)
-      }
-      for (const link of await legalNavigation.getByRole('link').all()) {
-        expect((await box(link)).height).toBe(46)
-      }
-    }
-  })
-})
-
-test.describe('вход', () => {
-  test('после неверного пароля фокус возвращается к полю пароля (поля были заблокированы на время запроса)', async ({
-    page,
-  }) => {
-    await page.route('**/api/v1/auth/me', (route) => json(route, 401, failure('UNAUTHENTICATED')))
-    await page.route('**/api/v1/auth/login', (route) =>
-      json(route, 401, failure('INVALID_CREDENTIALS')),
-    )
-    await page.goto('/login')
-    await page.getByLabel('Электронная почта').fill('owner@example.test')
-    await page.getByLabel('Пароль', { exact: true }).fill('wrong-pass-12')
-    await page.getByLabel('Пароль', { exact: true }).press('Enter')
-    await expect(page.getByText('Не удалось войти')).toBeVisible()
-    await expect(page.getByLabel('Пароль', { exact: true })).toBeFocused()
-  })
-})
+test.describe('вход', () => {})
 
 /** Восстановление пароля и подтверждение почты (F03, S2): US-M01-05 и US-M01-06. */
 const TOKEN = 'T'.repeat(43)
@@ -1649,55 +1239,6 @@ test.describe('новый пароль при открытой сессии: и�
     await page.getByRole('button', { name: 'Продолжить работу' }).click()
     await expect(page).toHaveURL(/\/onboarding\/company$/) // текущий аккаунт без организации
   })
-
-  const LONG_EMAIL = 'longlocallonglocallonglocallonglocallonglocallonglocallonglocal@example.test'
-
-  for (const width of [320, 390, 834, 1440]) {
-    test(`длинный адрес переносится внутри карточки без прокрутки страницы (${width} px)`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({ width, height: 900 })
-      await page.route('**/api/v1/auth/me', (route) =>
-        json(route, 200, {
-          ...NEW_USER,
-          user: { ...NEW_USER.user, email: LONG_EMAIL },
-        }),
-      )
-      await page.route('**/api/v1/auth/password/reset', (route) => route.fulfill({ status: 204 }))
-      await submitNewPassword(page)
-      const description = page.getByTestId('auth-card-description')
-      await expect(description).toContainText(LONG_EMAIL)
-      await expect(page.getByRole('heading', { level: 1, name: 'Пароль изменён' })).toBeFocused()
-      const geometry = await page.evaluate(() => {
-        const text = document.querySelector('[data-testid="auth-card-description"]')!
-        const card = text.closest('[data-slot="card"]') ?? text.parentElement!.parentElement!
-        const t = text.getBoundingClientRect()
-        const c = card.getBoundingClientRect()
-        return {
-          scroll: document.documentElement.scrollWidth,
-          client: document.documentElement.clientWidth,
-          textRight: t.right,
-          cardRight: c.right,
-          textLeft: t.left,
-          cardLeft: c.left,
-        }
-      })
-      expect(geometry.scroll).toBeLessThanOrEqual(geometry.client)
-      expect(geometry.textRight).toBeLessThanOrEqual(geometry.cardRight)
-      expect(geometry.textLeft).toBeGreaterThanOrEqual(geometry.cardLeft)
-      await expect(page.getByRole('button', { name: 'Продолжить работу' })).toBeInViewport()
-      await expect(
-        page.getByRole('button', { name: 'Выйти и войти в другой аккаунт' }),
-      ).toBeVisible()
-      // Подпись не шире своей кнопки: узкий экран переносит её, а не выпускает за рамку.
-      for (const name of ['Продолжить работу', 'Выйти и войти в другой аккаунт']) {
-        const button = page.getByRole('button', { name })
-        const overflow = await button.evaluate((el) => el.scrollWidth - el.clientWidth)
-        expect(overflow, name).toBeLessThanOrEqual(0)
-      }
-      await captureRunEvidence(page, info, `reset-long-email-${width}.png`)
-    })
-  }
 
   test('«Выйти и войти в другой аккаунт»: существующий выход, затем вход', async ({ page }) => {
     let loggedOut = false

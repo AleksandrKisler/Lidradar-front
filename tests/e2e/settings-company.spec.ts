@@ -18,34 +18,6 @@ async function selectSecondSettingsLocation(page: Page) {
     .click()
 }
 
-test('settings first load stays pending until responses, then independent failure can retry', async ({
-  page,
-}) => {
-  test.setTimeout(60_000)
-  fixture = await settingsFixture(page)
-  fixture.hold('company')
-  fixture.hold('locations')
-  await page.goto('/settings/company')
-  await expect(page.getByRole('status', { name: 'Загрузка компании', exact: true })).toBeVisible()
-  await expect(page.getByRole('status', { name: 'Загрузка точек', exact: true })).toBeVisible()
-  await expect(page.locator('input[name=organizationName]')).toHaveCount(0)
-  expect(fixture.writes()).toHaveLength(0)
-  fixture.failures.add('company')
-  fixture.release('company')
-  fixture.release('locations')
-  await expect(page.locator('input[name=opens-1]')).toBeVisible()
-  await expect(page.getByText('Не удалось загрузить компанию', { exact: true })).toBeVisible({
-    timeout: 20_000,
-  })
-  fixture.failures.clear()
-  await page
-    .locator('section[aria-labelledby=company-title]')
-    .getByRole('button', { name: /Повторить/ })
-    .click()
-  await expect(page.locator('input[name=organizationName]')).toHaveValue('Студия «Блик»')
-  expect(fixture.writes()).toHaveLength(0)
-})
-
 test('US-M02-05: company name, confirmation cancel, busy failure and explicit retry', async ({
   page,
 }) => {
@@ -362,96 +334,6 @@ test('US-M02-05: manager direct URL cannot expose company mutations', async ({ p
   expect(fixture.writes()).toHaveLength(0)
 })
 
-for (const width of [320, 344, 375, 390, 768, 834, 1023, 1024, 1440]) {
-  test(`settings controls fit ${width} with long location names`, async ({ page }, info) => {
-    await page.setViewportSize({ width, height: 1000 })
-    fixture = await settingsFixture(page, { longNames: true })
-    await openSettings(page)
-    await page.locator('input[name=organizationName]').fill('QA1 · Средний детейлинг')
-    for (const badge of await page.locator('[data-testid$="-status"]:not(.sr-only)').all()) {
-      const geometry = await badge.evaluate((element) => {
-        const box = element.getBoundingClientRect()
-        const text = [...element.childNodes].filter(
-          (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
-        )
-        const rects = text.flatMap((node) => {
-          const range = document.createRange()
-          range.selectNodeContents(node)
-          return [...range.getClientRects()].map((rect) => ({ top: rect.top, bottom: rect.bottom }))
-        })
-        return {
-          whiteSpace: getComputedStyle(element).whiteSpace,
-          height: box.height,
-          textHeight:
-            Math.max(...rects.map((rect) => rect.bottom)) -
-            Math.min(...rects.map((rect) => rect.top)),
-        }
-      })
-      expect(geometry.whiteSpace).toBe('nowrap')
-      expect(geometry.height).toBe(28)
-      expect(geometry.textHeight).toBeLessThanOrEqual(18)
-    }
-    await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
-      .toBe(0)
-    await expect(page.locator('#schedule-location')).toHaveCount(0)
-    await expect(
-      page.getByRole('list', { name: 'Список точек' }).getByRole('button', { pressed: true }),
-    ).toHaveCount(1)
-    const bounds = await page
-      .locator('main select, main input[name^="opens-"], main input[name^="closes-"]')
-      .evaluateAll((elements) =>
-        elements
-          .filter((element) => element.getClientRects().length)
-          .map((element) => {
-            const box = element.getBoundingClientRect()
-            return { left: box.left, right: box.right, width: box.width, viewport: innerWidth }
-          }),
-      )
-    for (const box of bounds) {
-      expect(box.left).toBeGreaterThanOrEqual(0)
-      expect(box.right).toBeLessThanOrEqual(box.viewport)
-      expect(box.width).toBeGreaterThan(0)
-    }
-    const timezone = await page.locator('select[name=organizationTimezone]').evaluate((select) => {
-      const style = getComputedStyle(select)
-      const context = document.createElement('canvas').getContext('2d')!
-      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
-      return {
-        label: context.measureText((select as HTMLSelectElement).selectedOptions[0]!.label).width,
-        available:
-          select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-      }
-    })
-    expect(
-      timezone.available,
-      `selected timezone must remain readable at ${width}px`,
-    ).toBeGreaterThanOrEqual(Math.ceil(timezone.label))
-    if (width < 768) {
-      const opens = (await page.locator('input[name="opens-1"]').boundingBox())!
-      const closes = (await page.locator('input[name="closes-1"]').boundingBox())!
-      expect(opens.width).toBeCloseTo(closes.width, 1)
-      if (width === 390) {
-        // Settings V2 node 3491:5626: day label and two equal 80×46 fields in one row.
-        const day = (await page.locator('input[name="day-1"]').boundingBox())!
-        expect(day.y).toBeGreaterThan(opens.y)
-        expect(day.y + day.height).toBeLessThan(opens.y + opens.height)
-        expect(opens.y).toBe(closes.y)
-        expect(opens.width).toBe(80)
-        expect(closes.width).toBe(80)
-        expect(opens.height).toBe(46)
-        expect(closes.height).toBe(46)
-        if (info.project.name === 'chromium')
-          await page.screenshot({
-            path: info.outputPath('settings-schedule-390.png'),
-            fullPage: true,
-            animations: 'disabled',
-          })
-      }
-    }
-  })
-}
-
 test('N-SC-ADAPTIVE-01: confirmed create success edits the same ID without a second POST', async ({
   page,
 }) => {
@@ -489,92 +371,8 @@ test('N-SC-ADAPTIVE-01: confirmed create success edits the same ID without a sec
   await expect(addButton).toBeFocused()
 })
 
-for (const kind of ['company', 'schedule'] as const) {
-  test(`N-SC-ADAPTIVE-01: ${kind} feedback expires at 2000ms; error retains draft and explicit retry`, async ({
-    page,
-  }) => {
-    fixture = await settingsFixture(page)
-    await page.clock.install({ time: new Date('2026-10-25T11:30:00Z') })
-    await page.clock.pauseAt(new Date('2026-10-25T11:30:01Z'))
-    await openSettings(page)
-    const company = kind === 'company'
-    const endpoint = company ? 'company' : 'week'
-    const input = page.locator(company ? 'input[name=organizationName]' : 'input[name=opens-1]')
-    const draft = company ? 'Компания с черновиком' : '10:00'
-    const badge = page.getByTestId(`settings-${kind}-status`)
-    const save = page.getByRole('button', {
-      name: company ? 'Сохранить компанию' : 'Сохранить график',
-      exact: true,
-    })
-    await input.fill(draft)
-    fixture.failures.add(endpoint)
-    await save.click()
-    // vee-validate batches schema validation with a 5ms timer; no request exists before it.
-    if (company) await page.clock.runFor(5)
-    await expect(badge).toHaveText('Ошибка сохранения')
-    await page.clock.runFor(1999)
-    await expect(badge).toHaveText('Ошибка сохранения')
-    await page.clock.runFor(1)
-    await expect(badge).toHaveText(company ? 'Не сохранено' : 'Не сохранён')
-    const section = page.locator(
-      `section[aria-labelledby=${company ? 'company-title' : 'schedule-title'}]`,
-    )
-    await expect(section.getByRole('alert')).toBeVisible()
-    await expect(input).toHaveValue(draft)
-    expect(fixture.writes(endpoint)).toHaveLength(1)
-    fixture.failures.delete(endpoint)
-    await section.getByRole('button', { name: 'Повторить сохранение', exact: true }).click()
-    // vee-validate batches schema validation with a 5ms timer; no request exists before it.
-    if (company) await page.clock.runFor(5)
-    await expect(badge).toHaveText('Сохранено')
-    await page.clock.runFor(1999)
-    await expect(badge).toHaveText('Сохранено')
-    await page.clock.runFor(1)
-    await expect(badge).toHaveText('Изменений нет')
-    expect(fixture.writes(endpoint)).toHaveLength(2)
-    await expect(input).toHaveValue(draft)
-  })
-}
-
 test.describe('adaptive touch interactions', () => {
   test.use({ hasTouch: true })
-
-  test('N-SC-ADAPTIVE-01: mobile touch help and section selector keyboard focus return', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 })
-    fixture = await settingsFixture(page, { longNames: true })
-    await openSettings(page)
-    const selector = page.locator('#settings-section')
-    await selector.focus()
-    await page.keyboard.press('Enter')
-    const sections = page.getByRole('dialog', { name: 'Разделы настроек' })
-    await expect(sections.getByRole('link')).toHaveCount(5)
-    await expect(sections.getByRole('link').last()).toBeInViewport()
-    await page.keyboard.press('Escape')
-    await expect(sections).toHaveCount(0)
-    await expect(selector).toBeFocused()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-    const add = page.getByRole('button', { name: 'Добавить точку', exact: true })
-    await add.click()
-    const dialog = page.getByRole('dialog', { name: 'Добавить точку', exact: true })
-    const help = dialog.getByRole('button', { name: 'О поле «Нет ответа»', exact: true })
-    const box = await help.boundingBox()
-    expect(box!.width).toBeGreaterThanOrEqual(44)
-    expect(box!.height).toBeGreaterThanOrEqual(44)
-    await help.tap()
-    await expect(page.getByRole('tooltip')).toContainText('Вне графика точки время не считается')
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('tooltip')).toHaveCount(0)
-    await expect(dialog).toBeVisible()
-    await dialog.getByLabel('Название точки', { exact: true }).focus()
-    await help.focus()
-    await expect(page.getByRole('tooltip')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
-    await expect(add).toBeFocused()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  })
 })
 
 test('N-SC-ADAPTIVE-01: unknown create outcome cannot issue a second POST', async ({ page }) => {

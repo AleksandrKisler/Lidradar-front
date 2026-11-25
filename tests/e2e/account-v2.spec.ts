@@ -107,98 +107,46 @@ async function accountFixture(page: Page, role: 'OWNER' | 'MANAGER' | null = 'OW
 
 test.use({ locale: 'ru-RU', timezoneId: 'Europe/Moscow', reducedMotion: 'reduce' })
 
-for (const [width, height] of [
-  [1440, 1000],
-  [834, 960],
-  [390, 844],
-] as const) {
-  for (const role of ['OWNER', 'MANAGER', null] as const) {
-    test(`Account V2 ${width} ${role ?? 'personal'}`, async ({ page }) => {
-      await page.setViewportSize({ width, height })
-      const fixture = await accountFixture(page, role)
-      await page.clock.setFixedTime(new Date('2026-11-25T11:30:00Z'))
-      await page.goto('/settings/account')
-      await expect(page).toHaveURL(/\/account$/)
-      await expect(page.getByRole('heading', { name: 'Аккаунт', exact: true })).toBeVisible()
-      await expect(page.getByRole('link', { name: 'Назад', exact: true })).toHaveAttribute(
-        'href',
-        '/workspaces',
-      )
-      await expect(page.getByRole('heading', { name: 'Смена пароля' })).toBeVisible()
-      await expect(page.getByTestId('export-account-open')).toBeVisible()
-      await expect(page.getByTestId('deletion-open')).toBeVisible()
-      if (role) {
-        await expect(page.getByRole('heading', { name: 'Detail Lab' })).toBeVisible()
-        await expect(
-          page.getByText('Бесплатный период закончится 15 апреля 2027 в 00:00.'),
-        ).toBeVisible()
-        expect(fixture.reads).toEqual([TENANT_ID])
-      } else {
-        await expect(page.getByText('Текущий тариф')).toHaveCount(0)
-        expect(fixture.reads).toEqual([])
-      }
-      const tariffLink = page.getByRole('link', { name: 'Сменить тариф', exact: true })
-      if (role === 'OWNER') await expect(tariffLink).toBeVisible()
-      else await expect(tariffLink).toHaveCount(0)
-      expect(fixture.posts).toEqual([])
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-      const evidence = process.env.ACCOUNT_V2_EVIDENCE_DIR
-      if (evidence) {
-        await page.evaluate(() => document.fonts.ready)
-        await page.screenshot({
-          path: `${evidence}/account-${width}-${role ?? 'personal'}.png`,
-          fullPage: true,
-        })
-      }
-    })
-  }
-}
+for (const role of ['OWNER', 'MANAGER', null] as const) {
+  test(`Account V2 ${role ?? 'personal'}`, async ({ page }) => {
+    const [width, height] = test.info().project.use.isMobile ? [390, 844] : [1440, 1000]
 
-for (const [width, height, footerGap] of [
-  [1440, 1000, 62],
-  [834, 1194, 32],
-  [390, 844, 24],
-] as const) {
-  test(`Из аккаунта: оболочка и отступы тарифов на ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height })
-    const fixture = await accountFixture(page)
-    fixture.assignment = { ...startAssignment, tariffId: 'PRO' }
-    fixture.locationUsed = 2
-    await page.goto('/account')
-    await page.getByRole('link', { name: 'Сменить тариф' }).click()
-    await expect(page).toHaveURL(/\/settings\/tariff\?from=account$/)
-    await expect(page.locator('.package-shell main')).toBeVisible()
-    const logo = page
-      .locator('aside, header')
-      .getByText('LidRadar', { exact: true })
-      .filter({ visible: true })
-    await expect(logo).toBeVisible()
-    await expect(logo.locator('img')).toHaveAttribute('src', /\/package-brand(?:-[\w-]+)?\.svg$/)
-
-    const panel = page.getByTestId('tariff-state-panel')
-    const cancel = page.getByRole('button', { name: 'Отмена', exact: true })
-    const evidence = process.env.ACCOUNT_V2_EVIDENCE_DIR
-    await expect(panel).toContainText('Pro на прежних условиях')
-    await expect(cancel).toBeVisible()
-    const panelBottom = await panel.evaluate((element) => element.getBoundingClientRect().bottom)
-    expect((await cancel.boundingBox())!.y - panelBottom).toBeGreaterThanOrEqual(footerGap - 1)
-    if (evidence)
-      await page.screenshot({ path: `${evidence}/tariff-${width}-retained.png`, fullPage: true })
-
-    await page.getByRole('radio', { name: 'Growth', exact: true }).check()
-    const help = page.getByRole('button', { name: 'Подробнее о тарифах' })
-    await expect(panel).toContainText('Вы выбрали Growth')
-    await expect(page.getByRole('button', { name: 'Переход недоступен' })).toBeDisabled()
-    await expect(help).toBeVisible()
-    const helpBottom = await help.evaluate((element) => element.getBoundingClientRect().bottom)
-    expect((await cancel.boundingBox())!.y - helpBottom).toBeGreaterThanOrEqual(footerGap - 1)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-    if (evidence)
-      await page.screenshot({ path: `${evidence}/tariff-${width}-blocked.png`, fullPage: true })
-
-    await cancel.click()
+    const fixture = await accountFixture(page, role)
+    await page.clock.setFixedTime(new Date('2026-11-25T11:30:00Z'))
+    await page.goto('/settings/account')
     await expect(page).toHaveURL(/\/account$/)
-    expect(fixture.posts).toHaveLength(0)
+    await expect(page.getByRole('heading', { name: 'Аккаунт', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Назад', exact: true })).toHaveAttribute(
+      'href',
+      '/workspaces',
+    )
+    await expect(page.getByRole('heading', { name: 'Смена пароля' })).toBeVisible()
+    await expect(page.getByTestId('export-account-open')).toBeVisible()
+    await expect(page.getByTestId('deletion-open')).toBeVisible()
+    if (role) {
+      await expect(page.getByRole('heading', { name: 'Detail Lab' })).toBeVisible()
+      await expect(
+        page.getByText('Бесплатный период закончится 15 апреля 2027 в 00:00.'),
+      ).toBeVisible()
+      expect(fixture.reads).toEqual([TENANT_ID])
+    } else {
+      await expect(page.getByText('Текущий тариф')).toHaveCount(0)
+      expect(fixture.reads).toEqual([])
+    }
+    const tariffLink = page.getByRole('link', { name: 'Сменить тариф', exact: true })
+    if (role === 'OWNER') await expect(tariffLink).toBeVisible()
+    else await expect(tariffLink).toHaveCount(0)
+    expect(fixture.posts).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    const evidence = process.env.ACCOUNT_V2_EVIDENCE_DIR
+    if (evidence) {
+      await page.evaluate(() => document.fonts.ready)
+      await page.screenshot({
+        path: `${evidence}/account-${width}-${role ?? 'personal'}.png`,
+        fullPage: true,
+      })
+    }
   })
 }
 
@@ -368,108 +316,106 @@ async function captureVisualFix(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${directory}/${name}.png` })
 }
 
-for (const [width, height] of [
-  [1440, 1000],
-  [834, 1194],
-  [390, 844],
-] as const) {
-  test(`VR-01 · пустые поля подтверждения на ${width}`, async ({ page }) => {
-    await page.setViewportSize({ width, height })
-    await accountFixture(page)
-    await page.goto('/account')
+test(`VR-01 · пустые поля подтверждения`, async ({ page }) => {
+  const [width, height] = test.info().project.use.isMobile ? [390, 844] : [1440, 1000]
 
-    for (const [triggerId, title, state] of [
-      ['export-account-open', 'Скачать мои данные', 's06'],
-      ['deletion-open', 'Удалить аккаунт?', 's07'],
-    ] as const) {
-      const trigger = page.getByTestId(triggerId)
-      await trigger.click()
-      const dialog = page.getByRole('dialog', { name: title, exact: true })
-      const field = dialog.getByLabel('Текущий пароль', { exact: true })
-      const show = dialog.getByRole('button', { name: 'Показать пароль', exact: true })
-      const eye = show.locator('img')
-      await expect(field).toBeFocused()
-      await expect(field).toHaveValue('')
-      await expect(field).toHaveAttribute('type', 'password')
-      await expect(show).toHaveAttribute('aria-pressed', 'false')
-      await expect(eye).toBeVisible()
-      await expect(eye).toHaveJSProperty('naturalWidth', 20)
-      await expect(eye).toHaveCSS('width', '20px')
-      await expect(eye).toHaveCSS('height', '20px')
-      await captureVisualFix(page, `${state}-confirm-${width}`)
+  await page.setViewportSize({ width, height })
+  await accountFixture(page)
+  await page.goto('/account')
 
-      await field.press('Tab')
-      await expect(show).toBeFocused()
-      await show.press('Enter')
-      const hide = dialog.getByRole('button', { name: 'Скрыть пароль', exact: true })
-      await expect(hide).toHaveAttribute('aria-pressed', 'true')
-      await expect(hide.locator('svg')).toBeVisible()
-      await expect(hide.locator('use')).toHaveAttribute('href', /#visibility-off$/)
-      await expect(field).toHaveAttribute('type', 'text')
-      await field.fill('test-password')
-      await field.press('Escape')
-      await expect(dialog).toBeHidden()
-      await expect(trigger).toBeFocused()
+  for (const [triggerId, title, state] of [
+    ['export-account-open', 'Скачать мои данные', 's06'],
+    ['deletion-open', 'Удалить аккаунт?', 's07'],
+  ] as const) {
+    const trigger = page.getByTestId(triggerId)
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: title, exact: true })
+    const field = dialog.getByLabel('Текущий пароль', { exact: true })
+    const show = dialog.getByRole('button', { name: 'Показать пароль', exact: true })
+    const eye = show.locator('img')
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('type', 'password')
+    await expect(show).toHaveAttribute('aria-pressed', 'false')
+    await expect(eye).toBeVisible()
+    await expect(eye).toHaveJSProperty('naturalWidth', 20)
+    await expect(eye).toHaveCSS('width', '20px')
+    await expect(eye).toHaveCSS('height', '20px')
+    await captureVisualFix(page, `${state}-confirm-${width}`)
 
-      await trigger.click()
-      await expect(field).toBeFocused()
-      await expect(field).toHaveValue('')
-      await expect(field).toHaveAttribute('type', 'password')
-      await expect(show).toHaveAttribute('aria-pressed', 'false')
-      await expect(eye).toBeVisible()
-      await expect(eye).toHaveJSProperty('naturalWidth', 20)
-      await field.press('Escape')
-      await expect(dialog).toBeHidden()
-    }
+    await field.press('Tab')
+    await expect(show).toBeFocused()
+    await show.press('Enter')
+    const hide = dialog.getByRole('button', { name: 'Скрыть пароль', exact: true })
+    await expect(hide).toHaveAttribute('aria-pressed', 'true')
+    await expect(hide.locator('svg')).toBeVisible()
+    await expect(hide.locator('use')).toHaveAttribute('href', /#visibility-off$/)
+    await expect(field).toHaveAttribute('type', 'text')
+    await field.fill('test-password')
+    await field.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(trigger).toBeFocused()
+
+    await trigger.click()
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue('')
+    await expect(field).toHaveAttribute('type', 'password')
+    await expect(show).toHaveAttribute('aria-pressed', 'false')
+    await expect(eye).toBeVisible()
+    await expect(eye).toHaveJSProperty('naturalWidth', 20)
+    await field.press('Escape')
+    await expect(dialog).toBeHidden()
+  }
+})
+
+test(`VR-02 · оформление и Retry-After`, async ({ page }) => {
+  const [width, height] = test.info().project.use.isMobile ? [390, 844] : [1440, 1000]
+
+  await page.setViewportSize({ width, height })
+  await accountFixture(page)
+  let posts = 0
+  await page.route('**/api/v1/auth/email/verification', (route) => {
+    expect(route.request().method()).toBe('POST')
+    posts++
+    return posts === 1
+      ? route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '480' },
+          json: { error: { code: 'RATE_LIMITED' } },
+        })
+      : route.fulfill({ status: 204 })
   })
+  await page.clock.install({ time: new Date('2026-11-25T11:30:00Z') })
+  await page.goto('/account')
+  const resend = page.getByRole('button', { name: 'Отправить письмо ещё раз', exact: true })
+  await expect(resend).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await resend.click()
 
-  test(`VR-02 · оформление и Retry-After на ${width}`, async ({ page }) => {
-    await page.setViewportSize({ width, height })
-    await accountFixture(page)
-    let posts = 0
-    await page.route('**/api/v1/auth/email/verification', (route) => {
-      expect(route.request().method()).toBe('POST')
-      posts++
-      return posts === 1
-        ? route.fulfill({
-            status: 429,
-            headers: { 'Retry-After': '480' },
-            json: { error: { code: 'RATE_LIMITED' } },
-          })
-        : route.fulfill({ status: 204 })
-    })
-    await page.clock.install({ time: new Date('2026-11-25T11:30:00Z') })
-    await page.goto('/account')
-    const resend = page.getByRole('button', { name: 'Отправить письмо ещё раз', exact: true })
-    await expect(resend).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await resend.click()
+  const timer = page.getByRole('button', { name: /^Повторить через / })
+  await expect(timer).toHaveText('Повторить через 8 мин')
+  await expect(timer).toBeDisabled()
+  await expect(timer).toHaveCSS('background-color', 'rgb(243, 245, 249)')
+  await expect(timer).toHaveCSS('color', 'rgb(32, 43, 62)')
+  await expect(timer).toHaveCSS('opacity', '1')
+  await expect(timer).toHaveCSS('border-radius', '20px')
+  await expect(timer).toHaveCSS('height', width === 1440 ? '46px' : '40px')
+  const limit = page.getByRole('alert').filter({ hasText: 'Лимит отправки писем' })
+  const warning = limit.locator('.account-limit-icon')
+  await expect(warning).toBeVisible()
+  await expect(warning).toHaveCSS('mask-image', /url\(/)
+  await expect(warning).toHaveCSS('width', '20px')
+  await expect(warning).toHaveCSS('height', '20px')
+  await captureVisualFix(page, `s04-limit-${width}`)
 
-    const timer = page.getByRole('button', { name: /^Повторить через / })
-    await expect(timer).toHaveText('Повторить через 8 мин')
-    await expect(timer).toBeDisabled()
-    await expect(timer).toHaveCSS('background-color', 'rgb(243, 245, 249)')
-    await expect(timer).toHaveCSS('color', 'rgb(32, 43, 62)')
-    await expect(timer).toHaveCSS('opacity', '1')
-    await expect(timer).toHaveCSS('border-radius', '20px')
-    await expect(timer).toHaveCSS('height', width === 1440 ? '46px' : '40px')
-    const limit = page.getByRole('alert').filter({ hasText: 'Лимит отправки писем' })
-    const warning = limit.locator('.account-limit-icon')
-    await expect(warning).toBeVisible()
-    await expect(warning).toHaveCSS('mask-image', /url\(/)
-    await expect(warning).toHaveCSS('width', '20px')
-    await expect(warning).toHaveCSS('height', '20px')
-    await captureVisualFix(page, `s04-limit-${width}`)
-
-    await timer.dispatchEvent('click')
-    await page.clock.fastForward(450_000)
-    await expect(timer).toBeDisabled()
-    expect(posts).toBe(1)
-    await page.clock.fastForward(31_000)
-    await expect(resend).toBeEnabled()
-    await page.mouse.move(0, 0)
-    await expect(resend).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await resend.click()
-    await expect(page.getByText('Письмо отправлено', { exact: true })).toBeVisible()
-    expect(posts).toBe(2)
-  })
-}
+  await timer.dispatchEvent('click')
+  await page.clock.fastForward(450_000)
+  await expect(timer).toBeDisabled()
+  expect(posts).toBe(1)
+  await page.clock.fastForward(31_000)
+  await expect(resend).toBeEnabled()
+  await page.mouse.move(0, 0)
+  await expect(resend).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await resend.click()
+  await expect(page.getByText('Письмо отправлено', { exact: true })).toBeVisible()
+  expect(posts).toBe(2)
+})

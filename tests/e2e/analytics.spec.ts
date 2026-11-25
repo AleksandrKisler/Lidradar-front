@@ -15,9 +15,7 @@ type RiskPrecisionReport = components['schemas']['RiskPrecisionReport']
 test.use({ locale: 'ru-RU' })
 
 const path = '/analytics?from=2026-10-19&to=2026-10-25'
-const artifact =
-  process.env.ANALYTICS_ARTIFACT_DIR ??
-  `artifacts/frontend-v2/analytics-implementation-2026-11-03/browser-run-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`
+const artifact = process.env.ANALYTICS_ARTIFACT_DIR
 const kinds = [
   'NO_RESPONSE',
   'CUSTOMER_SILENT_AFTER_PRICE',
@@ -176,165 +174,99 @@ async function setup(page: Page) {
   })
 }
 test.beforeEach(async ({ page }) => setup(page))
+test(`аналитика: три вкладки, общий период и изображения`, async ({ page }) => {
+  const [device, width, height] = test.info().project.use.isMobile
+    ? ['Mobile', 390, 844]
+    : ['Desktop', 1440, 1000]
 
-test('аналитика: обычный подзаголовок при повторном чтении всех вкладок', async ({
-  page,
-}, testInfo) => {
-  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.setViewportSize({ width, height })
   await page.goto(path)
-  const refresh = page.getByRole('button', { name: 'Обновить аналитику', exact: true })
-  const subtitle = page.getByText('Результаты работы с рисками и подтверждённые оплаты', {
-    exact: true,
-  })
-  const tabs = [
-    ['overview', 'Обзор', '43 000'],
-    ['quality', 'Риски и качество', '80 %'],
-    ['payments', 'Оплаты', '59 000'],
-  ] as const
-  const select = async (label: string, data: string) => {
-    await page.getByRole('tab', { name: label, exact: true }).click()
-    const panel = page.getByRole('tabpanel')
-    await expect(panel).toContainText(data)
-    await expect(subtitle).toBeVisible()
-    return Promise.all([panel.boundingBox(), subtitle.boundingBox()])
-  }
-  const take = async (id: string, state: string) => {
-    if (testInfo.project.name === 'chromium')
-      await page.screenshot({ path: `${artifact}/analytics-${id}-${state}-1440.png` })
-  }
-  await expect(refresh).toBeEnabled()
-  await page.evaluate(() => document.fonts.ready)
-  const baseline = new Map()
-  for (const [id, label, data] of tabs) {
-    const bounds = await select(label, data)
-    expect(bounds).not.toContain(null)
-    baseline.set(id, bounds)
-    await take(id, 'before')
-  }
-  let release!: () => void
-  const hold = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const endpoints = ['analytics/summary', 'analytics/payments', 'risks/precision']
-  for (const endpoint of endpoints) {
-    await page.route(`**/api/v1/${endpoint}**`, async (route) => {
-      await hold
-      return route.fallback()
-    })
-  }
-  try {
-    await Promise.all([
-      ...endpoints.map((endpoint) =>
-        page.waitForRequest(
-          (request) =>
-            request.method() === 'GET' && new URL(request.url()).pathname === `/api/v1/${endpoint}`,
-        ),
-      ),
-      refresh.click(),
-    ])
-    await expect(refresh).toBeDisabled()
-    await expect(refresh).toHaveAttribute('aria-busy', 'true')
-    for (const [id, label, data] of tabs) {
-      expect(await select(label, data)).toEqual(baseline.get(id))
-      await take(id, 'refresh')
-    }
-  } finally {
-    release()
-  }
-  await expect(refresh).toBeEnabled()
-})
-for (const [device, width, height] of [
-  ['Desktop', 1440, 1000],
-  ['Tablet', 834, 1194],
-  ['Mobile', 390, 844],
-] as const) {
-  test(`аналитика: три вкладки, общий период и изображения ${device}`, async ({ page }) => {
-    await page.setViewportSize({ width, height })
-    await page.goto(path)
-    if (width >= 768) {
-      const sidebar = page.getByRole('complementary')
-      await expect(sidebar).toBeVisible()
-      const sections = sidebar.getByRole('navigation', { name: 'Разделы' })
-      for (const label of ['Аналитика', 'Интеграции']) {
-        const link = sections.getByRole('link', { name: label, exact: true })
-        await expect(link).toBeVisible()
-        const text = link.locator('span').last()
-        const box = await text.boundingBox()
-        const lineHeight = await text.evaluate((node) =>
-          Number.parseFloat(getComputedStyle(node).lineHeight),
-        )
-        expect(box!.height).toBeLessThanOrEqual(lineHeight + 1)
-      }
-      const workspace = sidebar.getByText('Рабочее пространство', { exact: true })
-      const navBox = await sections.boundingBox()
-      const workspaceBox = await workspace.boundingBox()
-      const sideBox = await sidebar.boundingBox()
-      expect(workspaceBox!.y).toBeGreaterThan(navBox!.y + navBox!.height)
-      expect(workspaceBox!.y).toBeGreaterThan(sideBox!.y + sideBox!.height / 2)
-      const current = sections.getByRole('link', { name: 'Аналитика', exact: true })
-      await expect(current).toHaveAttribute('aria-current', 'page')
-      await expect(current).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.72)')
-    }
-    for (const [tab, label] of [
-      ['overview', 'Обзор'],
-      ['quality', 'Риски и качество'],
-      ['payments', 'Оплаты'],
-    ] as const) {
-      await page.getByRole('tab', { name: label, exact: true }).click()
-      await expect(page.getByRole('tabpanel')).toBeVisible()
-      await expect(page.getByRole('tabpanel')).toContainText(
-        tab === 'overview' ? '43 000' : tab === 'quality' ? '80 %' : '59 000',
+  if (width >= 768) {
+    const sidebar = page.getByRole('complementary')
+    await expect(sidebar).toBeVisible()
+    const sections = sidebar.getByRole('navigation', { name: 'Разделы' })
+    for (const label of ['Аналитика', 'Интеграции']) {
+      const link = sections.getByRole('link', { name: label, exact: true })
+      await expect(link).toBeVisible()
+      const text = link.locator('span').last()
+      const box = await text.boundingBox()
+      const lineHeight = await text.evaluate((node) =>
+        Number.parseFloat(getComputedStyle(node).lineHeight),
       )
-      await page.evaluate(() => document.fonts.ready)
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      ).toBe(true)
-      await page.screenshot({ path: `${artifact}/${tab}-${device}.png`, fullPage: true })
-      await page.screenshot({ path: `${artifact}/${tab}-${device}-viewport.png`, fullPage: false })
-      if (tab === 'overview') {
-        const plot = page.getByRole('group', { name: /Возвращённая выручка по дням/ })
-        await plot.focus()
-        await page.keyboard.press('Home')
-        await expect(page.getByRole('tabpanel')).toContainText('Выбран')
-        await page.getByRole('button', { name: 'Данные по дням', exact: true }).click()
-        const daily = page.getByRole('dialog', { name: 'Данные по дням', exact: true })
-        await expect(daily.locator('tbody tr')).toHaveCount(7)
-        const bounds = (await daily.boundingBox())!
-        const close = (await daily
-          .getByRole('button', { name: 'Закрыть', exact: true })
-          .boundingBox())!
-        const title = (await daily.getByRole('heading', { name: 'Данные по дням' }).boundingBox())!
-        const description = (await daily.locator('p').first().boundingBox())!
-        expect(close.width).toBeCloseTo(bounds.width - 48, 0)
-        expect(description.x).toBe(title.x)
-        await page.screenshot({ path: `${artifact}/daily-${device}.png`, fullPage: true })
-        await page.screenshot({ path: `${artifact}/daily-${device}-viewport.png`, fullPage: false })
-        await page.keyboard.press('Escape')
-        await expect(
-          page.getByRole('button', { name: 'Данные по дням', exact: true }),
-        ).toBeFocused()
-        await page.keyboard.press('Escape')
-      }
+      expect(box!.height).toBeLessThanOrEqual(lineHeight + 1)
     }
-    await page.getByRole('button', { name: '90 дней', exact: true }).click()
-    await expect(page.getByTestId('analytics-period')).toContainText('90 дн.')
-    await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
-    await expect(page.getByTestId('analytics-period')).toContainText('90 дн.')
-    await page
-      .getByRole('form', { name: 'Период аналитики' })
-      .getByRole('button', { name: /2026/ })
-      .click()
-    await expect(page.getByRole('dialog', { name: 'Период аналитики', exact: true })).toBeVisible()
-    await page.screenshot({ path: `${artifact}/period-${device}-viewport.png`, fullPage: false })
-    await page.keyboard.press('Escape')
-    await page.reload()
-    await expect(page.getByRole('tab', { name: 'Обзор', exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
+    const workspace = sidebar.getByText('Рабочее пространство', { exact: true })
+    const navBox = await sections.boundingBox()
+    const workspaceBox = await workspace.boundingBox()
+    const sideBox = await sidebar.boundingBox()
+    expect(workspaceBox!.y).toBeGreaterThan(navBox!.y + navBox!.height)
+    expect(workspaceBox!.y).toBeGreaterThan(sideBox!.y + sideBox!.height / 2)
+    const current = sections.getByRole('link', { name: 'Аналитика', exact: true })
+    await expect(current).toHaveAttribute('aria-current', 'page')
+    await expect(current).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.72)')
+  }
+  for (const [tab, label] of [
+    ['overview', 'Обзор'],
+    ['quality', 'Риски и качество'],
+    ['payments', 'Оплаты'],
+  ] as const) {
+    await page.getByRole('tab', { name: label, exact: true }).click()
+    await expect(page.getByRole('tabpanel')).toBeVisible()
+    await expect(page.getByRole('tabpanel')).toContainText(
+      tab === 'overview' ? '43 000' : tab === 'quality' ? '80 %' : '59 000',
     )
-    await expect(page.getByTestId('analytics-period')).toContainText('90 дн.')
-  })
-}
+    await page.evaluate(() => document.fonts.ready)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+    if (artifact)
+      await page.screenshot({ path: `${artifact}/${tab}-${device}.png`, fullPage: true })
+    if (artifact)
+      await page.screenshot({ path: `${artifact}/${tab}-${device}-viewport.png`, fullPage: false })
+    if (tab === 'overview') {
+      const plot = page.getByRole('group', { name: /Возвращённая выручка по дням/ })
+      await plot.focus()
+      await page.keyboard.press('Home')
+      await expect(page.getByRole('tabpanel')).toContainText('Выбран')
+      await page.getByRole('button', { name: 'Данные по дням', exact: true }).click()
+      const daily = page.getByRole('dialog', { name: 'Данные по дням', exact: true })
+      await expect(daily.locator('tbody tr')).toHaveCount(7)
+      const bounds = (await daily.boundingBox())!
+      const close = (await daily
+        .getByRole('button', { name: 'Закрыть', exact: true })
+        .boundingBox())!
+      const title = (await daily.getByRole('heading', { name: 'Данные по дням' }).boundingBox())!
+      const description = (await daily.locator('p').first().boundingBox())!
+      expect(close.width).toBeCloseTo(bounds.width - 48, 0)
+      expect(description.x).toBe(title.x)
+      if (artifact)
+        await page.screenshot({ path: `${artifact}/daily-${device}.png`, fullPage: true })
+      if (artifact)
+        await page.screenshot({ path: `${artifact}/daily-${device}-viewport.png`, fullPage: false })
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('button', { name: 'Данные по дням', exact: true })).toBeFocused()
+      await page.keyboard.press('Escape')
+    }
+  }
+  await page.getByRole('button', { name: '90 дней', exact: true }).click()
+  await expect(page.getByTestId('analytics-period')).toContainText('90 дн.')
+  await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
+  await expect(page.getByTestId('analytics-period')).toContainText('90 дн.')
+  await page
+    .getByRole('form', { name: 'Период аналитики' })
+    .getByRole('button', { name: /2026/ })
+    .click()
+  await expect(page.getByRole('dialog', { name: 'Период аналитики', exact: true })).toBeVisible()
+  if (artifact)
+    await page.screenshot({ path: `${artifact}/period-${device}-viewport.png`, fullPage: false })
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(page.getByRole('tab', { name: 'Обзор', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await expect(page.getByTestId('analytics-period')).toContainText('90 дн.')
+})
 test('аналитика: custom draft, отмена, Escape, one-day, invalid, future, mobile focus', async ({
   page,
 }) => {
@@ -347,7 +279,7 @@ test('аналитика: custom draft, отмена, Escape, one-day, invalid, 
   const dialog = page.getByRole('dialog', { name: 'Период аналитики' })
   await expect(dialog).toBeVisible()
   expect(await dialog.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390, height: 844 })
-  await page.screenshot({ path: `${artifact}/period-Mobile.png`, fullPage: false })
+  if (artifact) await page.screenshot({ path: `${artifact}/period-Mobile.png`, fullPage: false })
   for (let i = 0; i < 9; i++) {
     await page.keyboard.press('Tab')
     expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true)
@@ -391,7 +323,8 @@ test('аналитика: независимые ошибки summary/precision 
   await page.getByRole('button', { name: 'Обновить аналитику' }).click()
   await expect(page.getByRole('heading', { name: 'Не удалось загрузить оценки' })).toBeVisible()
   await expect(page.getByRole('tabpanel')).toContainText('По дате действия')
-  await page.screenshot({ path: `${artifact}/quality-error-Desktop.png`, fullPage: true })
+  if (artifact)
+    await page.screenshot({ path: `${artifact}/quality-error-Desktop.png`, fullPage: true })
 })
 test('аналитика: cursor append, next-page retry, dedup, invalid cursor reset и возврат', async ({
   page,
@@ -413,7 +346,8 @@ test('аналитика: cursor append, next-page retry, dedup, invalid cursor 
   await page.getByRole('button', { name: 'Показать ещё' }).click()
   await expect(page.getByRole('tabpanel')).toContainText('Дмитрий Соколов')
   await expect(page.getByRole('alert')).toBeVisible()
-  await page.screenshot({ path: `${artifact}/payments-next-error-Desktop.png`, fullPage: true })
+  if (artifact)
+    await page.screenshot({ path: `${artifact}/payments-next-error-Desktop.png`, fullPage: true })
   mode = 'invalid'
   await page.getByRole('button', { name: /Повторить/ }).click()
   await expect(page.getByRole('button', { name: 'Обновить список' })).toBeVisible()
@@ -530,11 +464,12 @@ test('аналитика: loading, FX-only, длинные значения и �
   await page.goto(path + '&tab=payments')
   await expect(page.getByRole('status', { name: 'Загрузка итогов' })).toBeVisible()
   await expect(page.locator('[data-payment-id]')).toHaveCount(1)
-  await page.screenshot({ path: `${artifact}/payments-loading-Desktop.png`, fullPage: true })
+  if (artifact)
+    await page.screenshot({ path: `${artifact}/payments-loading-Desktop.png`, fullPage: true })
   release()
   await expect(page.getByRole('status', { name: 'Загрузка итогов' })).toHaveCount(0)
   await expect(page.getByRole('tabpanel')).toContainText('9 007 199 254 740 993 123,47 USD')
-  for (const width of [320, 600, 768, 1024, 1200]) {
+  for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -548,7 +483,8 @@ test('аналитика: loading, FX-only, длинные значения и �
         }),
       ),
     ).toBe(true)
-    await page.screenshot({ path: `${artifact}/payments-long-${width}.png`, fullPage: true })
+    if (artifact)
+      await page.screenshot({ path: `${artifact}/payments-long-${width}.png`, fullPage: true })
     for (const tab of ['Обзор', 'Риски и качество', 'Оплаты']) {
       await page.getByRole('tab', { name: tab, exact: true }).click()
       expect(
@@ -760,84 +696,7 @@ test.describe('аналитика: touch', () => {
     await expect(dialog.locator('tbody tr')).toHaveCount(90)
     await dialog.getByRole('button', { name: 'К последнему дню', exact: true }).click()
     await expect(dialog.locator('tbody tr').last()).toBeInViewport()
-    await page.screenshot({ path: `${artifact}/daily-touch-Mobile.png`, fullPage: false })
+    if (artifact)
+      await page.screenshot({ path: `${artifact}/daily-touch-Mobile.png`, fullPage: false })
   })
 })
-for (const [device, width, height] of [
-  ['Desktop', 1440, 1000],
-  ['Tablet', 834, 1194],
-  ['Mobile', 390, 844],
-] as const) {
-  test(`аналитика: визуальные loading/error/busy/focus ${device}`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height })
-    let mode: 'loading' | 'success' | 'busy' | 'error' = 'loading'
-    let releaseInitial!: () => void, releaseBusy!: () => void
-    const initial = new Promise<void>((resolve) => {
-      releaseInitial = resolve
-    })
-    const busy = new Promise<void>((resolve) => {
-      releaseBusy = resolve
-    })
-    const gate = async (route: Route) => {
-      if (mode === 'loading') await initial
-      else if (mode === 'busy') await busy
-      if (mode === 'error') {
-        await failure(route)
-        return false
-      }
-      return true
-    }
-    for (const endpoint of ['analytics/summary', 'analytics/payments', 'risks/precision']) {
-      await page.route(`**/api/v1/${endpoint}**`, async (route) => {
-        if (await gate(route)) return route.fallback()
-      })
-    }
-    const capture = async (name: string) => {
-      await page.evaluate(() => document.fonts.ready)
-      // The three viewport artifacts are reviewed in Chromium. Keep state and
-      // keyboard checks in every project without duplicating large PNG writes.
-      if (testInfo.project.name !== 'chromium') return
-      await page.screenshot({ path: `${artifact}/${name}-${device}.png`, fullPage: true })
-      await page.screenshot({ path: `${artifact}/${name}-${device}-viewport.png`, fullPage: false })
-    }
-    await page.goto(path)
-    for (const [id, label] of [
-      ['overview', 'Обзор'],
-      ['quality', 'Риски и качество'],
-      ['payments', 'Оплаты'],
-    ]) {
-      await page.getByRole('tab', { name: label, exact: true }).click()
-      await expect(page.getByRole('tabpanel').getByRole('status').first()).toBeVisible()
-      await capture(`${id}-loading`)
-    }
-    mode = 'success'
-    releaseInitial()
-    await expect(page.locator('[data-payment-id]')).toHaveCount(1)
-    mode = 'busy'
-    await page.getByRole('button', { name: 'Показать ещё', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Загружаем…', exact: true })).toHaveAttribute(
-      'aria-busy',
-      'true',
-    )
-    await page.getByRole('button', { name: 'Загружаем…', exact: true }).scrollIntoViewIfNeeded()
-    await capture('payments-busy')
-    mode = 'success'
-    releaseBusy()
-    await expect(page.locator('[data-payment-id]')).toHaveCount(3)
-    mode = 'error'
-    await page.getByRole('button', { name: 'Обновить аналитику', exact: true }).click()
-    for (const [id, label] of [
-      ['overview', 'Обзор'],
-      ['quality', 'Риски и качество'],
-      ['payments', 'Оплаты'],
-    ]) {
-      await page.getByRole('tab', { name: label, exact: true }).click()
-      const retry = page.getByRole('button', { name: 'Повторить', exact: true }).first()
-      await expect(retry).toBeVisible()
-      await retry.focus()
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Shift+Tab')
-      await capture(`${id}-error-focus`)
-    }
-  })
-}

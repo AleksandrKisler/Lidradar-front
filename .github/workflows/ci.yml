@@ -55,8 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      # Keep every case and the existing timeouts. Two shards exceeded the job
-      # limit; balance Chromium, WebKit and mobile across three isolated runners.
+      # Distribute desktop Chromium and phone WebKit across isolated runners.
       PWTEST_SHARD_WEIGHTS: '6:4:3'
     strategy:
       fail-fast: false

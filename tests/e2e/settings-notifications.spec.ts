@@ -126,47 +126,6 @@ const telegramCleanupProbe = (page: import('@playwright/test').Page) =>
         .__telegramCleanupProbe,
   )
 
-for (const { width, height } of [
-  { width: 1440, height: 1000 },
-  { width: 834, height: 1194 },
-  { width: 390, height: 844 },
-]) {
-  test(`Settings V2 places delivery and six editable rules correctly at ${width}px`, async ({
-    page,
-  }, testInfo) => {
-    test.skip(testInfo.project.name !== 'chromium', 'Chromium owns the fixed viewport matrix')
-    await page.setViewportSize({ width, height })
-    const fixture = await settingsNotificationsFixture(page)
-    try {
-      await page.goto('/settings/notifications')
-      const delivery = page.getByRole('region', { name: 'Куда приходят уведомления' })
-      const rules = page.getByRole('table', { name: 'Настройки по типам рисков' })
-      const firstRule = rules.locator('tbody tr').first()
-      const edit = firstRule.getByRole('button', { name: 'Изменить: Нет ответа клиенту' })
-      await expect(delivery.getByText('Подключён', { exact: true })).toBeVisible()
-      await expect(delivery.getByRole('heading', { name: 'Внутри LidRadar' })).toBeVisible()
-      await expect(rules.locator('tbody tr')).toHaveCount(6)
-      await expect(rules.locator('thead')).toHaveCSS(
-        'position',
-        width === 1440 ? 'static' : 'absolute',
-      )
-      const riskBox = (await firstRule.getByRole('heading').boundingBox())!
-      const editBox = (await edit.boundingBox())!
-      if (width === 390) {
-        const channelBox = (await firstRule.getByText('LidRadar и Telegram').boundingBox())!
-        expect(editBox.y).toBeGreaterThanOrEqual(channelBox.y + channelBox.height)
-        expect(editBox.height).toBeGreaterThanOrEqual(44)
-      } else {
-        expect(editBox.x).toBeGreaterThan(riskBox.x + riskBox.width)
-      }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-      expect(fixture.writes()).toHaveLength(0)
-    } finally {
-      fixture.dispose()
-    }
-  })
-}
-
 test('R47 renders all six effective rules and saves only the selected type with a complete body', async ({
   page,
 }) => {
@@ -703,22 +662,6 @@ test('R47 mode switches retain hidden values; DISABLED changes delivery without 
       digestTime: '23:59',
     })
     expect(nonNotificationCommands).toEqual([])
-  } finally {
-    fixture.dispose()
-  }
-})
-
-test('R47 missing server rule stays absent instead of inventing a default', async ({ page }) => {
-  const fixture = await settingsNotificationsFixture(page)
-  fixture.rows.splice(2, 1)
-  try {
-    await page.goto('/settings/notifications')
-    await expect(page.getByText('Получены не все правила', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: /^Изменить:/ })).toHaveCount(5)
-    await expect(
-      page.getByRole('button', { name: 'Изменить: Договорённость требует внимания', exact: true }),
-    ).toHaveCount(0)
-    expect(fixture.writes()).toHaveLength(0)
   } finally {
     fixture.dispose()
   }

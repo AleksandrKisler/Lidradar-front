@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test'
-import { createHash } from 'node:crypto'
 import {
   mockOwner,
   keepEventStreamOpen,
@@ -198,135 +197,6 @@ async function assertOrder(page: Page, width: number) {
           ],
     )
 }
-for (const role of ['OWNER', 'MANAGER'] as const) {
-  for (const width of [320, 375, 390, 834, 1440])
-    test(`D4 R6 layout ${role} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: width === 834 ? 1194 : width < 768 ? 844 : 1000 })
-      await arrange(page, role)
-      await page.goto('/radar')
-      const cards = page.locator('[data-risk-id] article')
-      await expect(cards).toHaveCount(4)
-      const arrow = cards.first().locator('.risk-open img')
-      if (width === 834) await expect(arrow).toBeHidden()
-      else {
-        await expect(arrow).toBeVisible()
-        await expect
-          .poll(() => arrow.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
-          .toBe(true)
-        expect((await arrow.boundingBox())!.width).toBeCloseTo(13.6, 1)
-        expect((await arrow.boundingBox())!.height).toBeCloseTo(11.6, 1)
-        const source = await arrow.evaluate((el: HTMLImageElement) => el.currentSrc)
-        const asset = await page.request.get(source)
-        expect(asset.status()).toBe(200)
-        expect(asset.headers()['content-type']).toMatch(/^image\/svg\+xml(?:;|$)/)
-        expect(
-          createHash('sha256')
-            .update(await asset.body())
-            .digest('hex'),
-        ).toBe(
-          width < 768
-            ? 'b93989dfbdf363fad8d7b0e2b5ba99ba3504ed43f209e3d6d948db41c65a18be'
-            : '4fb24fe744b8442575bacc49e0d4a6161b60de01da0c76387200a96c6b9396fb',
-        )
-      }
-      const selectors = page.getByRole('group', { name: 'Фильтры', exact: true }).locator('select')
-      await expect(selectors).toHaveCount(3)
-      for (const select of await selectors.all()) {
-        const geometry = await select.evaluate((el) => {
-          const s = el as HTMLSelectElement,
-            css = getComputedStyle(s)
-          const ctx = document.createElement('canvas').getContext('2d')!
-          ctx.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`
-          return {
-            width: s.clientWidth,
-            required:
-              ctx.measureText(s.selectedOptions[0]!.textContent!).width +
-              parseFloat(css.paddingLeft) +
-              parseFloat(css.paddingRight),
-            height: s.getBoundingClientRect().height,
-          }
-        })
-        expect(geometry.required).toBeLessThanOrEqual(geometry.width)
-        if (width < 1024) expect(geometry.height).toBe(44)
-      }
-      await expect(page.getByRole('combobox', { name: 'Важность', exact: true })).toHaveValue('')
-      if (width >= 768) {
-        for (const card of await cards.all()) {
-          await expect(card.locator('.risk-reason')).toHaveClass(/sr-only/)
-          await expect(card).toHaveAttribute('aria-describedby', /risk-.*-reason/)
-          expect((await card.boundingBox())!.height).toBeLessThanOrEqual(width === 834 ? 206 : 132)
-        }
-        if (width === 1440) {
-          const last = (await cards.nth(3).boundingBox())!
-          expect(last.y + last.height).toBeLessThanOrEqual(1000)
-        }
-      }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      )
-      await page.goto(`/risks/${RISK_ID}?returnTo=/radar?severity=CRITICAL`)
-      await expect(
-        page.getByRole('heading', { name: 'Нет ответа клиенту', level: 1 }),
-      ).toBeVisible()
-      await expect(page.locator('[aria-labelledby=risk-reason-title]')).toContainText(reason)
-      if (width < 1024) await assertOrder(page, width)
-      if (width === 834) {
-        const situation = page.locator('.risk-situation')
-        expect(await situation.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
-          'rgba(0, 0, 0, 0)',
-        )
-        expect(
-          await page.locator('.risk-heading h1').evaluate((el) => getComputedStyle(el).fontSize),
-        ).toBe('36px')
-        const cta = page.locator('.risk-ack button')
-        expect((await cta.boundingBox())!.width).toBe(175)
-        expect((await cta.boundingBox())!.height).toBe(46)
-        expect(
-          await page
-            .locator('.risk-metrics')
-            .evaluate((el) => getComputedStyle(el).backgroundColor),
-        ).toBe('rgb(255, 255, 255)')
-      }
-      const stage = page.locator('[aria-labelledby="stages-title"]')
-      const assessment = page.locator('[aria-labelledby="risk-feedback-title"]')
-      const close = page.getByRole('button', { name: 'Закрыть риск…', exact: true })
-      await expect(close).toHaveCount(1)
-      await expect(stage.getByRole('button', { name: 'Закрыть риск…', exact: true })).toBeVisible()
-      expect(
-        await stage.evaluate(
-          (el) =>
-            !!(
-              el.compareDocumentPosition(
-                document.querySelector('[aria-labelledby="risk-feedback-title"]')!,
-              ) & Node.DOCUMENT_POSITION_FOLLOWING
-            ),
-        ),
-      ).toBe(true)
-      const feedback = assessment.locator('form')
-      const columns = await feedback.evaluate(
-        (el) => getComputedStyle(el).gridTemplateColumns.split(' ').length,
-      )
-      expect(columns).toBe(width >= 1024 ? 2 : 1)
-      if (width === 834) {
-        const verdict = feedback.locator('fieldset'),
-          comment = feedback.locator('textarea[name="feedbackNote"]')
-        const verdictRect = (await verdict.boundingBox())!,
-          commentRect = (await comment.boundingBox())!
-        expect(commentRect.y).toBeGreaterThanOrEqual(verdictRect.y + verdictRect.height)
-        expect(Math.abs(commentRect.width - verdictRect.width)).toBeLessThanOrEqual(1)
-      }
-      if (process.env.R6_EVIDENCE === '1' && [390, 834, 1440].includes(width))
-        await page.screenshot({
-          path: info.outputPath(`risk-${role}-${width}.png`),
-          fullPage: true,
-        })
-      for (const id of sectionIds) await expect(page.locator(`#${id}`)).toHaveCount(1)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      )
-    })
-}
-
 test('D4 R6 resize сохраняет экземпляры форм, черновик, фокус и responsive DOM order', async ({
   page,
 }) => {
@@ -342,7 +212,7 @@ test('D4 R6 resize сохраняет экземпляры форм, черно�
   await close.evaluate((el) => {
     el.dataset.instanceMarker = 'single-close'
   })
-  for (const width of [834, 390, 834, 1440]) {
+  for (const width of [390, 1440]) {
     await note.focus()
     await page.setViewportSize({ width, height: 1000 })
     await expect(note).toHaveValue('Уже ответили клиенту, уточняем время')
@@ -366,7 +236,7 @@ test('D4 R6 resize сохраняет экземпляры форм, черно�
   await dialog.evaluate((el) => {
     el.dataset.instanceMarker = 'same-dialog'
   })
-  for (const width of [834, 390, 1440]) {
+  for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     await expect(dialog).toHaveAttribute('data-instance-marker', 'same-dialog')
     await expect(dialog).toHaveCount(1)

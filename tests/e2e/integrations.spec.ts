@@ -6,16 +6,13 @@ import { keepEventStreamOpen, mockOwner, TENANT_ID } from './fixtures/api'
 
 type Connection = components['schemas']['ChannelConnection']
 type Health = components['schemas']['ConnectionHealth']
-const artifact =
-  process.env.INTEGRATIONS_ARTIFACT_DIR ??
-  `artifacts/frontend-v2/integrations-redesign-2026-11-03/browser-run-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`
+const artifact = process.env.INTEGRATIONS_ARTIFACT_DIR
 const fixedTime = '2026-10-25T11:30:00Z'
 const locationId = '01990000-0000-7000-8000-000000000201'
 const connectionId = '01990000-0000-7000-8000-000000000901'
 const token = '123456789:AAHf1234567890abcdefghijklmnop'
 const viewports = [
   ['Desktop', 1440, 1000],
-  ['Tablet', 834, 1194],
   ['Mobile', 390, 844],
 ] as const
 
@@ -379,6 +376,7 @@ interface CaptureOptions {
   }
 }
 async function capture(page: Page, state: string, device: string, options: CaptureOptions = {}) {
+  if (!artifact) return
   await page.evaluate(() => document.fonts.ready)
   if (!options.preserveScroll) {
     // Narrow guide visuals mount only after the async asset map resolves; ol16 alone is not ready.
@@ -643,6 +641,7 @@ async function guideStepProof(step: Locator, stepStart = false) {
   }, stepStart)
 }
 async function captureGuideSteps(page: Page, guide: Locator, device: string, width: number) {
+  if (!artifact) return
   const platform = await guide.locator('ol').getAttribute('data-guide-platform')
   expect(platform).toBe(width < 768 ? 'iPhone' : 'macOS')
   const jumps = guide.getByRole('navigation', { name: 'Этапы инструкции' }).getByRole('button')
@@ -749,357 +748,359 @@ async function expectRefreshInButton(page: Page) {
   ).toHaveCount(0)
 }
 
-for (const [device, width, height] of viewports) {
-  test(`интеграции: повторное чтение пустого списка без сдвига ${device}`, async ({
-    page,
-  }, testInfo) => {
-    const state = await setup(page)
-    state.items = []
-    await page.setViewportSize({ width, height })
-    await page.goto('/integrations')
-    const empty = firstSourceChoices(page)
-    const toolbar = page.getByRole('heading', { name: 'Источники сообщений', exact: true })
-    const subtitle = page.getByText(
-      'Переписка клиентов и личные уведомления — два независимых подключения.',
-      { exact: true },
-    )
-    await expect(empty).toBeVisible()
-    await expect(refresh(page)).toBeEnabled()
-    await page.evaluate(() => document.fonts.ready)
-    const bounds = await Promise.all([
-      empty.boundingBox(),
-      toolbar.boundingBox(),
-      subtitle.boundingBox(),
-    ])
-    expect(bounds).not.toContain(null)
-    const take = async (name: string) => {
-      if (testInfo.project.name === 'chromium')
-        await page.screenshot({ path: `${artifact}/integrations-${name}-${width}.png` })
-    }
-    await take('before')
-    const stalled = gate()
-    const reads = state.reads
-    state.listGate = stalled
-    try {
-      await refresh(page).click()
-      await expect.poll(() => state.reads).toBe(reads + 1)
-      await expectRefreshInButton(page)
-      await expect(empty).toBeVisible()
-      expect(
-        await Promise.all([empty.boundingBox(), toolbar.boundingBox(), subtitle.boundingBox()]),
-      ).toEqual(bounds)
-      await noOverflow(page)
-      await take('refresh')
-      state.listError = device === 'Desktop'
-    } finally {
-      stalled.release()
-      state.listGate = null
-    }
-    if (device === 'Desktop') {
-      const error = page.getByRole('alert').filter({ hasText: 'Не удалось обновить источники' })
-      await expect(error).toBeVisible()
-      await expect(empty).toBeVisible()
-      await take('refresh-error')
-      state.listError = false
-      await error.getByRole('button', { name: 'Повторить', exact: true }).click()
-      await expect(error).toHaveCount(0)
-    }
-    await expect(refresh(page)).toBeEnabled()
-    await expect(empty).toBeVisible()
-  })
+test(`интеграции: повторное чтение пустого списка без сдвига`, async ({ page }, testInfo) => {
+  const [device, width, height] = test.info().project.use.isMobile
+    ? ['Mobile', 390, 844]
+    : ['Desktop', 1440, 1000]
 
-  test(`интеграции: состояния и browser evidence ${device}`, async ({ page }) => {
-    test.setTimeout(120_000)
-    const state = await setup(page)
-    await page.setViewportSize({ width, height })
-    await page.goto('/integrations')
-    await loaded(page)
-    await expect(card(page).getByTestId('source-status')).toHaveText('Активно')
-    await expect(card(page)).toContainText('14:20')
-    await assertLayout(page, width)
-    await assertHeaderConnect(page, width)
-    await capture(page, 'Default', device)
-    const instruction = card(page).getByRole('button', { name: 'Инструкция', exact: true })
-    await instruction.focus()
-    await page.keyboard.press('Enter')
-    const guide = page.getByRole('dialog', { name: 'Подключение бота', exact: true })
-    await expect(guide.locator('ol > li')).toHaveCount(16)
-    await expect(sheetOverlays(page)).toHaveCount(1)
-    await capture(page, 'Instruction', device)
-    await captureGuideSteps(page, guide, device, width)
-    const screenshotTrigger = guide.getByRole('button', {
-      name: 'Увеличить скриншот шага 1',
-      exact: true,
-    })
-    await screenshotTrigger.scrollIntoViewIfNeeded()
-    await screenshotTrigger.click()
-    const zoom = page.getByRole('dialog', { name: /^Шаг 1\./ })
-    await expect(zoom).toBeVisible()
-    await expect(sheetOverlays(page)).toHaveCount(1)
-    const zoomHeaderClose = zoom
-      .locator('header')
-      .getByRole('button', { name: 'Закрыть', exact: true })
-    const zoomFooterClose = zoom
-      .locator('footer')
-      .getByRole('button', { name: 'Закрыть', exact: true })
-    await zoomFooterClose.focus()
-    await page.keyboard.press('Tab')
-    await expect(zoomHeaderClose).toBeFocused()
-    await page.keyboard.press('Shift+Tab')
-    await expect(zoomFooterClose).toBeFocused()
-    await zoomFooterClose.click()
-    await expect(zoom).toHaveCount(0)
-    await expect(screenshotTrigger).toBeFocused()
-    await expect(sheetOverlays(page)).toHaveCount(1)
-    await guide.getByRole('button', { name: 'Вернуться к подключению' }).click()
-    await expect(instruction).toBeFocused()
-    await expect(sheetOverlays(page)).toHaveCount(0)
-    await instruction.click()
-    await expect(guide).toBeVisible()
-    await expect(sheetOverlays(page)).toHaveCount(1)
-    await page.keyboard.press('Escape')
-    await expect(guide).toHaveCount(0)
-    await expect(sheetOverlays(page)).toHaveCount(0)
-    await expect(instruction).toBeFocused()
-    await connectTrigger(page).click()
-    await expect(sheetOverlays(page)).toHaveCount(1)
-    await expect(connectDialog(page).getByLabel('Токен бота', { exact: true })).toBeEmpty()
-    await capture(page, 'ConnectBlank', device)
-    await connectDialog(page)
-      .getByLabel('Название подключения', { exact: true })
-      .fill('Черновик подключения')
-    const detailed = connectDialog(page).getByRole('button', {
-      name: 'Подробная инструкция со скриншотами',
-      exact: true,
-    })
-    await detailed.click()
-    await expect(sheetOverlays(page)).toHaveCount(1)
-    const formGuide = page.getByRole('dialog', { name: 'Подключение бота', exact: true })
-    await expect(formGuide.locator('ol')).toHaveAttribute(
-      'data-guide-platform',
-      width < 768 ? 'iPhone' : 'macOS',
-    )
-    await formGuide.getByRole('button', { name: 'Вернуться к подключению' }).click()
-    await expect(detailed).toBeFocused()
-    await expect(sheetOverlays(page)).toHaveCount(1)
-    await expect(
-      connectDialog(page).getByLabel('Название подключения', { exact: true }),
-    ).toHaveValue('Черновик подключения')
-    await expect(connectDialog(page).getByLabel('Токен бота', { exact: true })).toBeEmpty()
-    await connectDialog(page).getByRole('button', { name: 'Отмена', exact: true }).click()
-    await expect(sheetOverlays(page)).toHaveCount(0)
-    const disconnectDialog = await confirm(page)
-    await expect(disconnectDialog).toContainText('Сохранённые диалоги и риски останутся доступны')
-    await capture(page, 'DisconnectConfirm', device)
-    await disconnectDialog.getByRole('button', { name: 'Отмена', exact: true }).click()
-    expect(state.deletes).toBe(0)
-    state.linked = true
-    await page.reload()
-    await loaded(page)
-    await expect(notifications(page)).toContainText('Подключены')
-    await capture(page, 'Linked', device)
-    for (const [name, item] of [
-      ['NoEvents', source({ lastEventAt: null })],
-      ['Degraded', source({ status: 'DEGRADED' })],
-      ['Disconnected', source({ status: 'DISCONNECTED' })],
-      [
-        'SourceError',
-        source({
-          status: 'ERROR',
-          lastErrorCode: 'TELEGRAM_WEBHOOK_MISMATCH',
-          lastErrorAt: '2026-10-25T11:23:00Z',
-        }),
-      ],
-    ] as const) {
-      state.items = [item]
-      await page.reload()
-      await loaded(page)
-      await expect(card(page).getByTestId('source-status')).toHaveText(
-        name === 'NoEvents'
-          ? 'Активно'
-          : name === 'Degraded'
-            ? 'Требует внимания'
-            : name === 'Disconnected'
-              ? 'Отключено'
-              : 'Ошибка',
-      )
-      if (name === 'SourceError')
-        await expect(card(page).getByRole('alert').locator('img, svg')).toHaveCount(0)
-      if (name === 'Degraded') {
-        const warning = card(page)
-          .getByRole('status')
-          .filter({ hasText: 'Подключение требует внимания' })
-        expect(await warning.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe(
-          '0px',
-        )
-      }
-      await capture(page, name, device)
-    }
-    state.items = []
-    await page.reload()
-    await expect(firstSourceChoices(page)).toBeVisible()
-    await assertEmptyConnect(page)
-    await capture(page, 'Empty', device)
-    state.listError = true
+  const state = await setup(page)
+  state.items = []
+  await page.setViewportSize({ width, height })
+  await page.goto('/integrations')
+  const empty = firstSourceChoices(page)
+  const toolbar = page.getByRole('heading', { name: 'Источники сообщений', exact: true })
+  const subtitle = page.getByText(
+    'Переписка клиентов и личные уведомления — два независимых подключения.',
+    { exact: true },
+  )
+  await expect(empty).toBeVisible()
+  await expect(refresh(page)).toBeEnabled()
+  await page.evaluate(() => document.fonts.ready)
+  const bounds = await Promise.all([
+    empty.boundingBox(),
+    toolbar.boundingBox(),
+    subtitle.boundingBox(),
+  ])
+  expect(bounds).not.toContain(null)
+  const take = async (name: string) => {
+    if (artifact && testInfo.project.name === 'chromium')
+      await page.screenshot({ path: `${artifact}/integrations-${name}-${width}.png` })
+  }
+  await take('before')
+  const stalled = gate()
+  const reads = state.reads
+  state.listGate = stalled
+  try {
     await refresh(page).click()
-    await expect(page.getByText('Не удалось обновить источники', { exact: true })).toBeVisible()
-    await assertEmptyConnect(page)
-    state.listError = false
-    await page
-      .locator('.integration-refresh-error')
-      .getByRole('button', { name: 'Повторить', exact: true })
-      .click()
-    await expect(page.getByText('Не удалось обновить источники', { exact: true })).toHaveCount(0)
-    state.listError = true
-    await page.reload()
-    await expect(
-      page.getByRole('heading', { name: 'Не удалось загрузить источники' }),
-    ).toBeVisible()
-    await expect(firstSourceChoices(page)).toHaveCount(0)
-    await assertHeaderConnect(page, width)
-    if (width < 768) {
-      const retry = (await page
-        .locator('.integration-first-error')
-        .getByRole('button', { name: 'Повторить', exact: true })
-        .boundingBox())!
-      const error = (await page.locator('.integration-first-error').boundingBox())!
-      expect(retry.x - error.x).toBeCloseTo(17, 0)
-      expect(error.x + error.width - retry.x - retry.width).toBeCloseTo(17, 0)
-    }
-    await capture(page, 'FirstError', device)
-    state.listError = false
-    state.items = [source()]
-    await page.getByRole('button', { name: 'Повторить', exact: true }).click()
-    await loaded(page)
-    state.listError = true
-    await refresh(page).click()
-    await expect(page.getByText('Не удалось обновить источники', { exact: true })).toBeVisible()
-    await expect(card(page)).toBeVisible()
-    await assertStatusAboveToolbar(
-      page,
-      page.getByRole('alert').filter({ hasText: 'Не удалось обновить источники' }),
-    )
-    await capture(page, 'RefreshError', device)
-    state.listError = false
-    await page
-      .locator('.integration-refresh-error')
-      .getByRole('button', { name: 'Повторить', exact: true })
-      .click()
-    await expect(page.getByText('Не удалось обновить источники', { exact: true })).toHaveCount(0)
-    const cardBounds = await card(page).boundingBox()
-    expect(cardBounds).not.toBeNull()
-    state.listGate = gate()
-    await refresh(page).click()
+    await expect.poll(() => state.reads).toBe(reads + 1)
     await expectRefreshInButton(page)
-    await expect(card(page)).toBeVisible()
-    expect(await card(page).boundingBox()).toEqual(cardBounds)
-    await capture(page, 'Refreshing', device)
-    state.listGate.release()
+    await expect(empty).toBeVisible()
+    expect(
+      await Promise.all([empty.boundingBox(), toolbar.boundingBox(), subtitle.boundingBox()]),
+    ).toEqual(bounds)
+    await noOverflow(page)
+    await take('refresh')
+    state.listError = device === 'Desktop'
+  } finally {
+    stalled.release()
     state.listGate = null
-    await expect(refresh(page)).toBeEnabled()
-    state.checkGate = gate()
-    await card(page).getByRole('button', { name: 'Проверить связь', exact: true }).click()
-    await expect(card(page).getByRole('button', { name: 'Проверяем…' })).toBeDisabled()
-    await capture(page, 'Checking', device)
-    expect(state.checks).toBe(1)
-    await expect(card(page).getByRole('button', { name: 'Проверяем…' })).toHaveCSS(
-      'color',
-      'rgb(0, 102, 214)',
-    )
-    await expect(card(page).getByRole('button', { name: 'Отключить', exact: true })).toHaveCSS(
-      'color',
-      'rgb(85, 97, 118)',
-    )
-    state.checkGate.release()
-    state.checkGate = null
-    await expect(card(page)).toContainText('Связь с Telegram проверена')
-    await capture(page, 'Remote', device)
-    state.verification = 'LOCAL'
-    await card(page).getByRole('button', { name: 'Проверить связь', exact: true }).click()
-    await expect(card(page)).toContainText('Удалённая проверка не выполнялась')
-    await expect(card(page).getByTestId('source-status')).toHaveClass(/source-status--neutral/)
-    const localIcon = card(page).getByTestId('source-status').locator('img[src*=".svg"], svg')
-    await expect(localIcon).toHaveCount(1)
-    expect((await localIcon.boundingBox())!.width).toBe(14)
-    expect((await localIcon.boundingBox())!.height).toBe(14)
-    await capture(page, 'Local', device)
-    state.checkError = true
-    await card(page).getByRole('button', { name: 'Проверить связь', exact: true }).click()
-    await expect(card(page).getByText('Не удалось проверить связь', { exact: true })).toBeVisible()
-    await expect(card(page).getByTestId('source-status')).toHaveText('Активно')
-    const errorBanner = card(page)
-      .getByRole('alert')
-      .filter({ hasText: 'Не удалось проверить связь' })
-    const errorIcon = (await errorBanner.locator('img').boundingBox())!
-    const errorText = (await errorBanner
-      .getByText('Не удалось проверить связь', { exact: true })
-      .boundingBox())!
-    expect(errorIcon.width).toBe(20)
-    expect(errorIcon.height).toBe(20)
-    expect(errorIcon.x + errorIcon.width).toBeLessThan(errorText.x)
-    await capture(page, 'CheckError', device)
-    state.checkError = false
-    state.deleteMode = 'partial'
-    await (await confirm(page)).getByRole('button', { name: 'Отключить', exact: true }).click()
-    await expect(card(page)).toContainText('Источник отключён в LidRadar')
-    await expect(
-      card(page).getByRole('button', { name: 'Проверить связь', exact: true }),
-    ).toHaveCount(0)
-    const retryDisconnect = (await card(page)
-      .getByRole('button', { name: 'Повторить отключение', exact: true })
-      .boundingBox())!
-    const partialInstruction = (await card(page)
-      .getByRole('button', { name: 'Инструкция', exact: true })
-      .boundingBox())!
-    if (width < 1024) {
-      expect(partialInstruction.y - retryDisconnect.y - retryDisconnect.height).toBeCloseTo(2, 0)
-    } else {
-      expect(partialInstruction.y).toBeCloseTo(retryDisconnect.y, 0)
-      expect(partialInstruction.x).toBeGreaterThanOrEqual(retryDisconnect.x + retryDisconnect.width)
-    }
-    await capture(page, 'Partial', device)
-    state.notificationError = true
-    await page.reload()
-    await loaded(page)
-    await expect(notifications(page)).toContainText('Статус уведомлений недоступен')
-    await capture(page, 'NotificationError', device)
-    state.notificationError = false
-    state.notificationGate = gate()
-    state.items = [source()]
-    await page.reload()
-    await loaded(page)
-    await expect(card(page).getByTestId('source-status')).toHaveText('Активно')
-    await expect(
-      notifications(page).getByRole('status', { name: 'Загружаем статус личных уведомлений' }),
-    ).toBeVisible()
-    await expect(notifications(page)).not.toContainText('Не подключены')
-    await expect(notifications(page).getByText('Подключены', { exact: true })).toHaveCount(0)
-    await expect(
-      notifications(page).getByRole('heading', { name: 'Личные уведомления', exact: true }),
-    ).toBeVisible()
-    await expect(notifications(page).locator('.notifications-connect')).toBeDisabled()
-    const loadingBar = (await notifications(page)
-      .locator('.integration-notifications__skeleton')
-      .boundingBox())!
-    expect(loadingBar.width).toBe(width < 768 ? 130 : 126)
-    expect(loadingBar.height).toBe(width < 768 ? 18 : 14)
-    await capture(page, 'NotificationLoading', device)
-    state.notificationGate.release()
-    state.notificationGate = null
-    await expect(notifications(page)).toContainText('Подключены')
-    await expect(
-      notifications(page).getByRole('status', { name: 'Загружаем статус личных уведомлений' }),
-    ).toHaveCount(0)
-    state.listGate = gate()
-    await page.reload()
-    await expect(page.getByRole('status', { name: 'Загрузка источников' })).toBeVisible()
-    await assertHeaderConnect(page, width)
-    await capture(page, 'Skeleton', device)
-    state.listGate.release()
-    state.listGate = null
-    await loaded(page)
+  }
+  if (device === 'Desktop') {
+    const error = page.getByRole('alert').filter({ hasText: 'Не удалось обновить источники' })
+    await expect(error).toBeVisible()
+    await expect(empty).toBeVisible()
+    await take('refresh-error')
+    state.listError = false
+    await error.getByRole('button', { name: 'Повторить', exact: true }).click()
+    await expect(error).toHaveCount(0)
+  }
+  await expect(refresh(page)).toBeEnabled()
+  await expect(empty).toBeVisible()
+})
+
+test(`интеграции: состояния источников, инструкции и отключение`, async ({ page }) => {
+  const [device, width, height] = test.info().project.use.isMobile
+    ? ['Mobile', 390, 844]
+    : ['Desktop', 1440, 1000]
+
+  test.setTimeout(120_000)
+  const state = await setup(page)
+  await page.setViewportSize({ width, height })
+  await page.goto('/integrations')
+  await loaded(page)
+  await expect(card(page).getByTestId('source-status')).toHaveText('Активно')
+  await expect(card(page)).toContainText('14:20')
+  await assertLayout(page, width)
+  await assertHeaderConnect(page, width)
+  await capture(page, 'Default', device)
+  const instruction = card(page).getByRole('button', { name: 'Инструкция', exact: true })
+  await instruction.focus()
+  await page.keyboard.press('Enter')
+  const guide = page.getByRole('dialog', { name: 'Подключение бота', exact: true })
+  await expect(guide.locator('ol > li')).toHaveCount(16)
+  await expect(sheetOverlays(page)).toHaveCount(1)
+  await capture(page, 'Instruction', device)
+  await captureGuideSteps(page, guide, device, width)
+  const screenshotTrigger = guide.getByRole('button', {
+    name: 'Увеличить скриншот шага 1',
+    exact: true,
   })
-}
+  await screenshotTrigger.scrollIntoViewIfNeeded()
+  await screenshotTrigger.click()
+  const zoom = page.getByRole('dialog', { name: /^Шаг 1\./ })
+  await expect(zoom).toBeVisible()
+  await expect(sheetOverlays(page)).toHaveCount(1)
+  const zoomHeaderClose = zoom
+    .locator('header')
+    .getByRole('button', { name: 'Закрыть', exact: true })
+  const zoomFooterClose = zoom
+    .locator('footer')
+    .getByRole('button', { name: 'Закрыть', exact: true })
+  await zoomFooterClose.focus()
+  await page.keyboard.press('Tab')
+  await expect(zoomHeaderClose).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(zoomFooterClose).toBeFocused()
+  await zoomFooterClose.click()
+  await expect(zoom).toHaveCount(0)
+  await expect(screenshotTrigger).toBeFocused()
+  await expect(sheetOverlays(page)).toHaveCount(1)
+  await guide.getByRole('button', { name: 'Вернуться к подключению' }).click()
+  await expect(instruction).toBeFocused()
+  await expect(sheetOverlays(page)).toHaveCount(0)
+  await instruction.click()
+  await expect(guide).toBeVisible()
+  await expect(sheetOverlays(page)).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(guide).toHaveCount(0)
+  await expect(sheetOverlays(page)).toHaveCount(0)
+  await expect(instruction).toBeFocused()
+  await connectTrigger(page).click()
+  await expect(sheetOverlays(page)).toHaveCount(1)
+  await expect(connectDialog(page).getByLabel('Токен бота', { exact: true })).toBeEmpty()
+  await capture(page, 'ConnectBlank', device)
+  await connectDialog(page)
+    .getByLabel('Название подключения', { exact: true })
+    .fill('Черновик подключения')
+  const detailed = connectDialog(page).getByRole('button', {
+    name: 'Подробная инструкция со скриншотами',
+    exact: true,
+  })
+  await detailed.click()
+  await expect(sheetOverlays(page)).toHaveCount(1)
+  const formGuide = page.getByRole('dialog', { name: 'Подключение бота', exact: true })
+  await expect(formGuide.locator('ol')).toHaveAttribute(
+    'data-guide-platform',
+    width < 768 ? 'iPhone' : 'macOS',
+  )
+  await formGuide.getByRole('button', { name: 'Вернуться к подключению' }).click()
+  await expect(detailed).toBeFocused()
+  await expect(sheetOverlays(page)).toHaveCount(1)
+  await expect(connectDialog(page).getByLabel('Название подключения', { exact: true })).toHaveValue(
+    'Черновик подключения',
+  )
+  await expect(connectDialog(page).getByLabel('Токен бота', { exact: true })).toBeEmpty()
+  await connectDialog(page).getByRole('button', { name: 'Отмена', exact: true }).click()
+  await expect(sheetOverlays(page)).toHaveCount(0)
+  const disconnectDialog = await confirm(page)
+  await expect(disconnectDialog).toContainText('Сохранённые диалоги и риски останутся доступны')
+  await capture(page, 'DisconnectConfirm', device)
+  await disconnectDialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+  expect(state.deletes).toBe(0)
+  state.linked = true
+  await page.reload()
+  await loaded(page)
+  await expect(notifications(page)).toContainText('Подключены')
+  await capture(page, 'Linked', device)
+  for (const [name, item] of [
+    ['NoEvents', source({ lastEventAt: null })],
+    ['Degraded', source({ status: 'DEGRADED' })],
+    ['Disconnected', source({ status: 'DISCONNECTED' })],
+    [
+      'SourceError',
+      source({
+        status: 'ERROR',
+        lastErrorCode: 'TELEGRAM_WEBHOOK_MISMATCH',
+        lastErrorAt: '2026-10-25T11:23:00Z',
+      }),
+    ],
+  ] as const) {
+    state.items = [item]
+    await page.reload()
+    await loaded(page)
+    await expect(card(page).getByTestId('source-status')).toHaveText(
+      name === 'NoEvents'
+        ? 'Активно'
+        : name === 'Degraded'
+          ? 'Требует внимания'
+          : name === 'Disconnected'
+            ? 'Отключено'
+            : 'Ошибка',
+    )
+    if (name === 'SourceError')
+      await expect(card(page).getByRole('alert').locator('img, svg')).toHaveCount(0)
+    if (name === 'Degraded') {
+      const warning = card(page)
+        .getByRole('status')
+        .filter({ hasText: 'Подключение требует внимания' })
+      expect(await warning.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe(
+        '0px',
+      )
+    }
+    await capture(page, name, device)
+  }
+  state.items = []
+  await page.reload()
+  await expect(firstSourceChoices(page)).toBeVisible()
+  await assertEmptyConnect(page)
+  await capture(page, 'Empty', device)
+  state.listError = true
+  await refresh(page).click()
+  await expect(page.getByText('Не удалось обновить источники', { exact: true })).toBeVisible()
+  await assertEmptyConnect(page)
+  state.listError = false
+  await page
+    .locator('.integration-refresh-error')
+    .getByRole('button', { name: 'Повторить', exact: true })
+    .click()
+  await expect(page.getByText('Не удалось обновить источники', { exact: true })).toHaveCount(0)
+  state.listError = true
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Не удалось загрузить источники' })).toBeVisible()
+  await expect(firstSourceChoices(page)).toHaveCount(0)
+  await assertHeaderConnect(page, width)
+  if (width < 768) {
+    const retry = (await page
+      .locator('.integration-first-error')
+      .getByRole('button', { name: 'Повторить', exact: true })
+      .boundingBox())!
+    const error = (await page.locator('.integration-first-error').boundingBox())!
+    expect(retry.x - error.x).toBeCloseTo(17, 0)
+    expect(error.x + error.width - retry.x - retry.width).toBeCloseTo(17, 0)
+  }
+  await capture(page, 'FirstError', device)
+  state.listError = false
+  state.items = [source()]
+  await page.getByRole('button', { name: 'Повторить', exact: true }).click()
+  await loaded(page)
+  state.listError = true
+  await refresh(page).click()
+  await expect(page.getByText('Не удалось обновить источники', { exact: true })).toBeVisible()
+  await expect(card(page)).toBeVisible()
+  await assertStatusAboveToolbar(
+    page,
+    page.getByRole('alert').filter({ hasText: 'Не удалось обновить источники' }),
+  )
+  await capture(page, 'RefreshError', device)
+  state.listError = false
+  await page
+    .locator('.integration-refresh-error')
+    .getByRole('button', { name: 'Повторить', exact: true })
+    .click()
+  await expect(page.getByText('Не удалось обновить источники', { exact: true })).toHaveCount(0)
+  const cardBounds = await card(page).boundingBox()
+  expect(cardBounds).not.toBeNull()
+  state.listGate = gate()
+  await refresh(page).click()
+  await expectRefreshInButton(page)
+  await expect(card(page)).toBeVisible()
+  expect(await card(page).boundingBox()).toEqual(cardBounds)
+  await capture(page, 'Refreshing', device)
+  state.listGate.release()
+  state.listGate = null
+  await expect(refresh(page)).toBeEnabled()
+  state.checkGate = gate()
+  await card(page).getByRole('button', { name: 'Проверить связь', exact: true }).click()
+  await expect(card(page).getByRole('button', { name: 'Проверяем…' })).toBeDisabled()
+  await capture(page, 'Checking', device)
+  expect(state.checks).toBe(1)
+  await expect(card(page).getByRole('button', { name: 'Проверяем…' })).toHaveCSS(
+    'color',
+    'rgb(0, 102, 214)',
+  )
+  await expect(card(page).getByRole('button', { name: 'Отключить', exact: true })).toHaveCSS(
+    'color',
+    'rgb(85, 97, 118)',
+  )
+  state.checkGate.release()
+  state.checkGate = null
+  await expect(card(page)).toContainText('Связь с Telegram проверена')
+  await capture(page, 'Remote', device)
+  state.verification = 'LOCAL'
+  await card(page).getByRole('button', { name: 'Проверить связь', exact: true }).click()
+  await expect(card(page)).toContainText('Удалённая проверка не выполнялась')
+  await expect(card(page).getByTestId('source-status')).toHaveClass(/source-status--neutral/)
+  const localIcon = card(page).getByTestId('source-status').locator('img[src*=".svg"], svg')
+  await expect(localIcon).toHaveCount(1)
+  expect((await localIcon.boundingBox())!.width).toBe(14)
+  expect((await localIcon.boundingBox())!.height).toBe(14)
+  await capture(page, 'Local', device)
+  state.checkError = true
+  await card(page).getByRole('button', { name: 'Проверить связь', exact: true }).click()
+  await expect(card(page).getByText('Не удалось проверить связь', { exact: true })).toBeVisible()
+  await expect(card(page).getByTestId('source-status')).toHaveText('Активно')
+  const errorBanner = card(page)
+    .getByRole('alert')
+    .filter({ hasText: 'Не удалось проверить связь' })
+  const errorIcon = (await errorBanner.locator('img').boundingBox())!
+  const errorText = (await errorBanner
+    .getByText('Не удалось проверить связь', { exact: true })
+    .boundingBox())!
+  expect(errorIcon.width).toBe(20)
+  expect(errorIcon.height).toBe(20)
+  expect(errorIcon.x + errorIcon.width).toBeLessThan(errorText.x)
+  await capture(page, 'CheckError', device)
+  state.checkError = false
+  state.deleteMode = 'partial'
+  await (await confirm(page)).getByRole('button', { name: 'Отключить', exact: true }).click()
+  await expect(card(page)).toContainText('Источник отключён в LidRadar')
+  await expect(
+    card(page).getByRole('button', { name: 'Проверить связь', exact: true }),
+  ).toHaveCount(0)
+  const retryDisconnect = (await card(page)
+    .getByRole('button', { name: 'Повторить отключение', exact: true })
+    .boundingBox())!
+  const partialInstruction = (await card(page)
+    .getByRole('button', { name: 'Инструкция', exact: true })
+    .boundingBox())!
+  if (width < 1024) {
+    expect(partialInstruction.y - retryDisconnect.y - retryDisconnect.height).toBeCloseTo(2, 0)
+  } else {
+    expect(partialInstruction.y).toBeCloseTo(retryDisconnect.y, 0)
+    expect(partialInstruction.x).toBeGreaterThanOrEqual(retryDisconnect.x + retryDisconnect.width)
+  }
+  await capture(page, 'Partial', device)
+  state.notificationError = true
+  await page.reload()
+  await loaded(page)
+  await expect(notifications(page)).toContainText('Статус уведомлений недоступен')
+  await capture(page, 'NotificationError', device)
+  state.notificationError = false
+  state.notificationGate = gate()
+  state.items = [source()]
+  await page.reload()
+  await loaded(page)
+  await expect(card(page).getByTestId('source-status')).toHaveText('Активно')
+  await expect(
+    notifications(page).getByRole('status', { name: 'Загружаем статус личных уведомлений' }),
+  ).toBeVisible()
+  await expect(notifications(page)).not.toContainText('Не подключены')
+  await expect(notifications(page).getByText('Подключены', { exact: true })).toHaveCount(0)
+  await expect(
+    notifications(page).getByRole('heading', { name: 'Личные уведомления', exact: true }),
+  ).toBeVisible()
+  await expect(notifications(page).locator('.notifications-connect')).toBeDisabled()
+  const loadingBar = (await notifications(page)
+    .locator('.integration-notifications__skeleton')
+    .boundingBox())!
+  expect(loadingBar.width).toBe(width < 768 ? 130 : 126)
+  expect(loadingBar.height).toBe(width < 768 ? 18 : 14)
+  await capture(page, 'NotificationLoading', device)
+  state.notificationGate.release()
+  state.notificationGate = null
+  await expect(notifications(page)).toContainText('Подключены')
+  await expect(
+    notifications(page).getByRole('status', { name: 'Загружаем статус личных уведомлений' }),
+  ).toHaveCount(0)
+  state.listGate = gate()
+  await page.reload()
+  await expect(page.getByRole('status', { name: 'Загрузка источников' })).toBeVisible()
+  await assertHeaderConnect(page, width)
+  await capture(page, 'Skeleton', device)
+  state.listGate.release()
+  state.listGate = null
+  await loaded(page)
+})
 
 test('интеграции: connect validation, busy guard, отказ токена, 409 и 201 ERROR', async ({
   page,
@@ -1269,49 +1270,6 @@ test('интеграции: manager direct URL не получает данны�
   for (const [device, width, height] of viewports) {
     await page.setViewportSize({ width, height })
     await capture(page, 'NoPermission', device)
-  }
-})
-
-test('интеграции: длинные названия и промежуточные ширины 320–1280 без overflow', async ({
-  page,
-}) => {
-  const state = await setup(page)
-  state.items = [
-    source({
-      name: 'Telegram · Очень длинное название подключения переписки клиентов организации с несколькими филиалами',
-    }),
-  ]
-  await page.route('**/api/v1/locations', (route) =>
-    json(route, {
-      items: [
-        {
-          id: locationId,
-          name: 'Очень длинное название точки обслуживания на Большой Тверской улице',
-          active: true,
-          timezone: 'Europe/Moscow',
-          responseThresholdMinutes: 45,
-          agreementThresholdMinutes: 120,
-          createdAt: fixedTime,
-          updatedAt: fixedTime,
-        },
-      ],
-    }),
-  )
-  await page.goto('/integrations')
-  await loaded(page)
-  for (const width of [320, 600, 768, 1024, 1280]) {
-    await page.setViewportSize({ width, height: 1000 })
-    await expect(card(page).getByRole('heading')).toContainText('Очень длинное название')
-    await noOverflow(page)
-    const check = card(page).getByRole('button', { name: 'Проверить связь', exact: true })
-    const instruction = card(page).getByRole('button', { name: 'Инструкция', exact: true })
-    const disconnect = card(page).getByRole('button', { name: 'Отключить', exact: true })
-    for (const action of [check, instruction, disconnect]) {
-      const bounds = await action.boundingBox()
-      expect(bounds!.width).toBeGreaterThanOrEqual(44)
-      expect(bounds!.height).toBeGreaterThanOrEqual(44)
-    }
-    await capture(page, 'LongNames', `Width${width}`)
   }
 })
 

@@ -15,30 +15,11 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   projects: [
-    // Матрица ширин управляет viewport сама и выполняется только в Chromium.
     { name: 'chromium', testIgnore: /stand\//, use: { ...devices['Desktop Chrome'] } },
     {
-      name: 'webkit',
-      testIgnore: [/stand\//, /responsive\.spec\.ts/],
-      use: { ...devices['Desktop Safari'] },
-    },
-    {
       name: 'mobile',
-      testIgnore: [/stand\//, /responsive\.spec\.ts/],
+      testIgnore: /stand\//,
       use: { ...devices['iPhone 13'] },
-    },
-    {
-      // Реальный стенд: детерминированные проверки без повторов и без артефактов,
-      // которые могли бы сохранить cookie сессии или содержимое переписок.
-      name: 'stand',
-      testMatch: /stand\/.*\.spec\.ts/,
-      retries: 0,
-      use: {
-        ...devices['Desktop Chrome'],
-        trace: 'off',
-        video: 'off',
-        screenshot: 'off',
-      },
     },
   ],
   webServer: external

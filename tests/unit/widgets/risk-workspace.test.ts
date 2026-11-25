@@ -70,7 +70,10 @@ function stubApi(detail: () => unknown | Error) {
   return fetchMock
 }
 
-async function mountWorkspace(role: AuthMeResponse['memberships'][number]['role'] = 'OWNER') {
+async function mountWorkspace(
+  role: AuthMeResponse['memberships'][number]['role'] = 'OWNER',
+  manageOpportunity = true,
+) {
   setActivePinia(createPinia())
   vi.mocked(fetchMe).mockResolvedValue({
     canCreateOrganization: false,
@@ -87,6 +90,13 @@ async function mountWorkspace(role: AuthMeResponse['memberships'][number]['role'
     memberships: [{ tenantId: 'tenant-a', organizationName: 'A', role }],
   })
   await useSessionStore().bootstrap()
+  if (!manageOpportunity) {
+    const session = useSessionStore(),
+      can = session.can.bind(session)
+    vi.spyOn(session, 'can').mockImplementation(
+      (permission) => permission !== 'opportunity.manage' && can(permission),
+    )
+  }
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = mount(RiskWorkspace, {
     props: { tenantId: 'tenant-a', riskId: 'risk-1' },
@@ -107,6 +117,49 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('RiskWorkspace', () => {
+  it.each(['OWNER', 'MANAGER'] as const)(
+    'единственная команда закрытия внутри этапа до оценки: %s',
+    async (role) => {
+      stubApi(() => riskDetailFixture)
+      const wrapper = await mountWorkspace(role)
+      const stage = wrapper.get('[aria-labelledby="stages-title"]')
+      expect(
+        stage.findAll('button').filter((button) => button.text() === 'Закрыть риск…'),
+      ).toHaveLength(1)
+      expect(
+        wrapper.findAll('button').filter((button) => button.text() === 'Закрыть риск…'),
+      ).toHaveLength(1)
+      expect(
+        stage.element.compareDocumentPosition(
+          wrapper.get('[aria-labelledby="risk-feedback-title"]').element,
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+      wrapper.unmount()
+    },
+  )
+
+  it.each(['missing opportunity', 'no stage permission'])(
+    'закрытие сохраняется независимо от этапа: %s',
+    async (state) => {
+      stubApi(() =>
+        state === 'missing opportunity'
+          ? {
+              ...riskDetailFixture,
+              risk: { ...riskDetailFixture.risk, opportunityId: null },
+              opportunity: null,
+            }
+          : riskDetailFixture,
+      )
+      const wrapper = await mountWorkspace('MANAGER', state !== 'no stage permission')
+      const stage = wrapper.get('[aria-labelledby="stages-title"]')
+      expect(
+        stage.findAll('button').filter((button) => button.text() === 'Закрыть риск…'),
+      ).toHaveLength(1)
+      expect(stage.find('select').exists()).toBe(false)
+      wrapper.unmount()
+    },
+  )
+
   it('после reload закрытого риска позволяет повторить только сохранённое действие', async () => {
     const key = 'b9b0c437-e0e6-43f4-ab75-7d037df4b0cf'
     writePendingCommand(JSON.stringify(['u', 'tenant-a', 'action', 'risk-1']), {

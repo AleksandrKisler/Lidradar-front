@@ -60,6 +60,41 @@ afterEach(() => {
 })
 
 describe('Обзор аналитики по согласованным макетам', () => {
+  it('подпись единицы графика использует валюту отчёта и обновляется без подстановки RUB или конвертации', async () => {
+    const wrapper = mount(RevenueChart, {
+      props: { series: [day(0, '123.45')], currency: 'USD' },
+    })
+    wrappers.push(wrapper)
+    expect(wrapper.get('.chart-unit').text()).toBe('По дням · USD')
+    expect(wrapper.get('[data-testid="recovered-total"]').text()).toContain('123,45')
+    expect(wrapper.text()).not.toContain('RUB')
+    await wrapper.setProps({ currency: 'EUR' })
+    expect(wrapper.get('.chart-unit').text()).toBe('По дням · EUR')
+    expect(wrapper.get('[data-testid="recovered-total"]').text()).toContain('123,45')
+    await wrapper.setProps({ currency: '—', series: [] })
+    expect(wrapper.get('.chart-unit').text()).toBe('По дням · —')
+    expect(wrapper.text()).not.toContain('RUB')
+  })
+
+  it('ошибка сводки сохраняет единый revenue-блок и четыре неизвестных KPI вместо фиктивных нулей', () => {
+    const wrapper = mount(OverviewPanel, {
+      props: { currency: 'RUB' },
+      slots: { state: '<p role="alert">Не удалось загрузить сводку<button>Повторить</button></p>' },
+    })
+    wrappers.push(wrapper)
+    expect(wrapper.findAll('.revenue-layout > section')).toHaveLength(2)
+    expect(wrapper.findAll('.overview-risks .metric-label').map((node) => node.text())).toEqual([
+      'Найдено',
+      'С действием',
+      'Закрыто',
+      'Ложных',
+    ])
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
+    expect(wrapper.text()).not.toMatch(/0|₽/)
+    expect(wrapper.findAll('.activity-group')).toHaveLength(3)
+    expect(wrapper.findAll('.estimates-grid dt')).toHaveLength(3)
+  })
+
   it('отделяет возвращённые деньги от всех подтверждённых оплат, исходов и оценок', () => {
     const wrapper = render(OverviewPanel, data())
     expect(wrapper.get('[data-testid="recovered-total"]').text()).toBe('43 000 ₽')
@@ -77,10 +112,11 @@ describe('Обзор аналитики по согласованным маке
     summary.risks = { ...summary.risks, detected: 2, acted: 5, resolved: 4 }
     const wrapper = render(OverviewPanel, summary)
     const counters = wrapper.findAll('[role="listitem"]')
-    expect(counters).toHaveLength(3)
-    expect(counters[0]!.text()).toContain('Найдено рисков2')
+    expect(counters).toHaveLength(4)
+    expect(counters[0]!.text()).toContain('Найдено2')
     expect(counters[1]!.text()).toContain('С действием5')
-    expect(counters[2]!.text()).toContain('Закрыто рисков4')
+    expect(counters[2]!.text()).toContain('Закрыто4')
+    expect(counters[3]!.text()).toContain('Ложных2')
     expect(wrapper.text()).toContain('Это независимые показатели.')
     expect(wrapper.text()).not.toContain('%')
   })
@@ -119,8 +155,8 @@ describe('Обзор аналитики по согласованным маке
     expect(wrapper.get('[data-testid="recovered-total"]').text()).toBe('0 ₽')
     expect(wrapper.get('[data-testid="confirmed-total"]').text()).toBe('16 000,50 ₽')
     expect(wrapper.text()).toContain('За период подтверждённой возвращённой выручки нет.')
-    expect(wrapper.text()).toContain('Без связи с риском10 000,25 ₽ · 1 оплата')
-    expect(wrapper.text()).toContain('Связь не определена6 000,25 ₽ · 2 оплаты')
+    expect(wrapper.text()).toContain('Без связи с риском10 000,25 ₽1 оплата')
+    expect(wrapper.text()).toContain('Связь не определена6 000,25 ₽2 оплаты')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -137,6 +173,46 @@ describe('Обзор аналитики по согласованным маке
     )
   })
 
+  it('на узком графике сохраняет семь дат по центрам своих дней без сдвига крайних подписей к соседям', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe() {
+          this.callback(
+            [{ contentRect: { width: 460 } } as ResizeObserverEntry],
+            {} as ResizeObserver,
+          )
+        }
+        disconnect() {}
+      },
+    )
+    try {
+      const wrapper = render(OverviewPanel, data())
+      await flushPromises()
+      const days = wrapper.findAll('[data-day-index]')
+      expect(days).toHaveLength(7)
+      const labels = days.map((day) => day.get('text'))
+      expect(labels.map((label) => label.text())).toEqual([
+        '19 окт.',
+        '20 окт.',
+        '21 окт.',
+        '22 окт.',
+        '23 окт.',
+        '24 окт.',
+        '25 окт.',
+      ])
+      expect(labels.every((label) => label.attributes('text-anchor') === 'middle')).toBe(true)
+      const positions = labels.map((label) => Number(label.attributes('x')))
+      for (let index = 1; index < positions.length; index++)
+        expect(positions[index]! - positions[index - 1]!).toBeGreaterThan(50)
+      await wrapper.get('[role="group"]').trigger('keydown', { key: 'End' })
+      expect(wrapper.get('[aria-live="polite"]').text()).toContain('25 октября 2026')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('выбирает нулевой и ненулевой день клавиатурой, поддерживает Home/End и Escape', async () => {
     const wrapper = render(OverviewPanel, data())
     const chart = wrapper.get('[role="group"]')
@@ -150,9 +226,7 @@ describe('Обзор аналитики по согласованным маке
     await chart.trigger('keydown', { key: 'ArrowLeft' })
     expect(wrapper.get('[aria-live="polite"]').text()).toContain('24 октября 2026')
     await chart.trigger('keydown', { key: 'Escape' })
-    expect(wrapper.get('[aria-live="polite"]').text()).toBe(
-      'Подтверждённые оплаты после работы с риском · RUB',
-    )
+    expect(wrapper.get('[aria-live="polite"]').text()).toBe('2 оплаты после работы с риском · RUB')
   })
 
   it('выбирает день нажатием без hover и сохраняет его после обновления той же series', async () => {

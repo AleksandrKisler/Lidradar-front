@@ -77,3 +77,10 @@ export function isSectionCurrent(to: string, linkActive: boolean, routeName: unk
     (to === '/settings' && (name === 'settings' || name.startsWith('settings-')))
   )
 }
+
+/** Принятые V2 разделы пакета; остальные сохраняют собственный эталон. */
+export function usesV2Shell(routeName: unknown): boolean {
+  return ['analytics', 'radar', 'risk', 'conversations', 'conversation', 'integrations'].includes(
+    String(routeName),
+  )
+}

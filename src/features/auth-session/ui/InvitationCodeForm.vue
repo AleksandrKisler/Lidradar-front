@@ -12,6 +12,7 @@
  */
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import { UiIcon, UiInput, UiSpinner } from '@/shared/ui'
+import invitationArrow from './assets/invitation-arrow.svg?no-inline'
 import { INVITATION_CODE_MESSAGES } from '../model/schemas'
 import type { InvitationCodeStatus } from '../model/use-registration-flow'
 
@@ -128,7 +129,7 @@ onMounted(() => {
         </span>
       </span>
     </div>
-    <p class="text-xs leading-[18px] text-secondary">Загружаем форму…</p>
+    <p class="text-base leading-[22px] text-secondary">Загружаем форму…</p>
   </div>
   <form v-else class="flex flex-col gap-2" novalidate @submit.prevent="onSubmit">
     <label :for="id" class="text-base leading-5 font-medium text-ink">Код приглашения</label>
@@ -178,14 +179,15 @@ onMounted(() => {
           <!-- Неподвижная рамка 20×20: индикатор вращается внутри, размер и центр не меняются. -->
           <span class="flex size-5 items-center justify-center" data-testid="invitation-check-icon">
             <UiSpinner v-if="checking" class="size-5" data-testid="invitation-check-spinner" />
-            <UiIcon v-else :name="rejected ? 'priority-high' : 'arrow-forward'" class="size-5" />
+            <UiIcon v-else-if="rejected" name="priority-high" class="size-5" />
+            <img v-else :src="invitationArrow" alt="" />
           </span>
         </span>
       </button>
     </div>
     <div
       :id="messageId"
-      :class="['text-xs leading-[18px]', messageTone[message.tone]]"
+      :class="['invitation-code-message', messageTone[message.tone]]"
       data-testid="invitation-code-message"
     >
       <p v-for="line in message.lines" :key="line">{{ line }}</p>
@@ -193,3 +195,22 @@ onMounted(() => {
     <p class="sr-only" role="status">{{ announcement }}</p>
   </form>
 </template>
+
+<style scoped>
+.invitation-code-message {
+  min-height: 44px;
+  font-size: 15px;
+  line-height: 22px;
+}
+@media (max-width: 767px) {
+  .invitation-code-message {
+    min-height: 88px;
+    font-size: 16px;
+  }
+}
+@media (max-width: 359px) {
+  .invitation-code-message {
+    min-height: 88px;
+  }
+}
+</style>

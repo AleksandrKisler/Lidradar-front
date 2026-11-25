@@ -13,13 +13,13 @@ const label = computed(() => severityLabel(props.severity))
 const classes = computed(() => {
   switch (props.severity) {
     case 'CRITICAL':
-      return 'bg-sev-critical-bg text-sev-critical'
+      return 'text-sev-critical'
     case 'HIGH':
-      return 'bg-sev-high-bg text-sev-high'
+      return 'text-sev-high'
     case 'MEDIUM':
-      return 'bg-sev-medium-bg text-sev-medium'
+      return 'text-sev-medium'
     default:
-      return 'bg-sev-low-bg text-sev-low'
+      return 'text-sev-low'
   }
 })
 </script>
@@ -27,7 +27,7 @@ const classes = computed(() => {
 <template>
   <span
     :class="[
-      'inline-flex h-7 items-center gap-1 rounded-full px-3 text-meta font-medium whitespace-nowrap',
+      'inline-flex min-h-[22px] items-center gap-1 text-[15px] leading-[22px] font-semibold whitespace-nowrap',
       classes,
     ]"
   >

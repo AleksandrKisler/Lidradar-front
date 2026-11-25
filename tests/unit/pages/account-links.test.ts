@@ -256,7 +256,7 @@ describe('страницы по ссылкам: красный признак о
   it('ссылку без токена объясняет спокойно, отклонённую сервером — красной надписью и рамкой', async () => {
     const quiet = await mountAt(ResetPasswordPage, '/reset-password')
     expect(quiet.wrapper.html()).not.toContain('border-danger/25')
-    expect(quiet.wrapper.get('p.text-meta').classes()).toContain('text-secondary')
+    expect(quiet.wrapper.get('[data-testid="auth-eyebrow"]').classes()).toContain('text-ink')
     quiet.wrapper.unmount()
 
     vi.mocked(resetPassword).mockRejectedValue(apiError(400, 'RESET_TOKEN_INVALID'))
@@ -266,7 +266,7 @@ describe('страницы по ссылкам: красный признак о
     await rejected.wrapper.get('form').trigger('submit')
     await settle()
     expect(rejected.wrapper.html()).toContain('border-danger/25')
-    expect(rejected.wrapper.get('p.text-meta').classes()).toContain('text-danger')
+    expect(rejected.wrapper.get('[data-testid="auth-eyebrow"]').classes()).toContain('text-danger')
     expect(rejected.wrapper.get('h1').text()).toBe('Ссылка недействительна')
     rejected.wrapper.unmount()
   })

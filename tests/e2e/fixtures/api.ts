@@ -800,6 +800,84 @@ export async function mockOwner(page: Page, options: OwnerMockOptions = {}): Pro
    */
   const telegramLink: TelegramLinkState = { linked: false, linkedAt: null, tokenIssued: false }
   telegramLinks.set(page, telegramLink)
+  // Synthetic V2 tariff fixtures; Growth2 is the approved target, not stage evidence.
+  const tariffCatalog = [
+    {
+      id: 'START',
+      monthlyPriceMinor: 99000,
+      sourceLimit: 2,
+      locationLimit: 1,
+      seatLimit: 2,
+      conversationThreshold: 500,
+      messageThreshold: 6000,
+    },
+    {
+      id: 'GROWTH',
+      monthlyPriceMinor: 199000,
+      sourceLimit: 4,
+      locationLimit: 2,
+      seatLimit: 5,
+      conversationThreshold: 1000,
+      messageThreshold: 20000,
+    },
+    {
+      id: 'PRO',
+      monthlyPriceMinor: 349000,
+      sourceLimit: 8,
+      locationLimit: 3,
+      seatLimit: 10,
+      conversationThreshold: 2000,
+      messageThreshold: 40000,
+    },
+  ].map((item) => ({ ...item, status: 'BETA', termsVersion: '2026-11-18.r8', currency: 'RUB' }))
+  let tariffAssignment: {
+    tenantId: string
+    tariffId: string
+    termsVersion: string
+    revision: number
+    selectedBy: string
+    selectedAt: string
+  } | null = null
+  await page.route('**/api/v1/organization/tariffs', (route) =>
+    json(route, 200, { items: tariffCatalog }),
+  )
+  await page.route('**/api/v1/organization/tariff', (route) => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON() as {
+        tariffId: string
+        termsVersion: string
+        expectedRevision: number
+      }
+      if (body.expectedRevision !== (tariffAssignment?.revision ?? 0))
+        return json(route, 409, errorBody('CONFLICT'))
+      if (
+        !tariffCatalog.some(
+          (plan) => plan.id === body.tariffId && plan.termsVersion === body.termsVersion,
+        )
+      )
+        return json(route, 409, errorBody('TARIFF_TERMS_CHANGED'))
+      tariffAssignment = {
+        tenantId: TENANT_ID,
+        tariffId: body.tariffId,
+        termsVersion: body.termsVersion,
+        revision: body.expectedRevision + 1,
+        selectedBy: user.id,
+        selectedAt: new Date().toISOString(),
+      }
+      return json(route, 200, tariffAssignment)
+    }
+    const plan = tariffCatalog.find((item) => item.id === tariffAssignment?.tariffId)
+    return json(route, 200, {
+      required: false,
+      assignment: tariffAssignment,
+      sourceUsed: connections.filter((item) => item.status !== 'DISCONNECTED').length,
+      sourceLimit: plan?.sourceLimit ?? null,
+      locationUsed: setup.locations.filter((item) => item.active).length,
+      locationLimit: plan?.locationLimit ?? null,
+      seatUsed: 1,
+      seatLimit: plan?.seatLimit ?? null,
+    })
+  })
   const onboardingStatus = () => {
     const withSchedule = setup.locations.filter(
       (item) => item.active && item.businessHours.length === 7,
@@ -819,6 +897,7 @@ export async function mockOwner(page: Page, options: OwnerMockOptions = {}): Pro
       nextStep,
       steps: [
         { key: 'ORGANIZATION', required: true, done: true },
+        { key: 'TARIFF', required: false, done: tariffAssignment !== null },
         { key: 'LOCATION', required: true, done: locationDone },
         { key: 'SERVICES', required: true, done: activeServices > 0 },
         { key: 'CHANNEL', required: true, done: live > 0 },

@@ -6,7 +6,7 @@
  */
 import { computed, ref } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
-import { UiButton, UiErrorState, UiPageIntro } from '@/shared/ui'
+import { UiButton, UiErrorState, UiPageIntro, UiIcon } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { useOrganizationQuery } from '@/entities/organization'
 import { useLocationsQuery } from '@/entities/location'
@@ -34,16 +34,17 @@ const locationName = (locationId: string | null) =>
 </script>
 
 <template>
-  <div>
+  <div class="services-page">
     <UiPageIntro
       wide
+      class="mb-4! gap-1.5! md:mb-6! md:gap-2!"
       title="Добавьте основные услуги"
-      :description="'Цены нужны для оценки потенциальной выручки.\nЕсли сумма неизвестна, мы не будем её придумывать.'"
+      description="Цены из каталога помогут оценить потенциальную выручку студии."
     />
 
     <section
       aria-labelledby="catalog-title"
-      class="rounded-card border border-line bg-paper px-5 pt-3 pb-1 md:px-6"
+      class="rounded-[20px] border border-line bg-paper p-4 md:rounded-card md:px-6 md:py-5"
     >
       <div
         v-if="loading"
@@ -54,16 +55,17 @@ const locationName = (locationId: string | null) =>
         <div class="h-3 w-[322px] max-w-full rounded-full bg-line md:mr-28 md:w-[238px]" />
         <div class="h-3 w-[216px] rounded-full bg-line md:hidden" />
       </div>
-      <div
-        v-else
-        class="flex flex-col gap-1 pb-3.5 md:flex-row md:items-baseline md:justify-between md:gap-4"
-      >
-        <h2 id="catalog-title" class="text-field leading-6 font-semibold text-ink">
-          Каталог услуг
+      <div v-else class="mb-2 md:mb-3">
+        <h2 id="catalog-title" class="text-xl leading-[26px] font-semibold text-ink">
+          Каталог {{ organization.data.value?.name ?? 'услуг' }}
         </h2>
-        <p class="text-sm leading-5 text-secondary">
-          Для начала достаточно двух-трёх основных услуг.
-        </p>
+      </div>
+      <div
+        v-if="!loading && !services.isError.value"
+        class="hidden grid-cols-[minmax(0,410fr)_minmax(0,160fr)_minmax(0,222fr)] border-b border-line pb-2 text-[15px] leading-[22px] md:grid"
+        aria-hidden="true"
+      >
+        <span>Услуга</span><span>Точка</span><span class="text-right">Цена</span>
       </div>
       <div
         v-if="loading"
@@ -84,21 +86,22 @@ const locationName = (locationId: string | null) =>
       />
       <ul
         v-else-if="active.length"
-        class="border-t border-hairline"
+        class="border-t border-hairline md:border-0"
         aria-label="Добавленные услуги"
       >
         <li
           v-for="service in active"
           :key="service.id"
-          class="flex flex-col gap-1 border-t border-hairline py-4 first:border-t-0 md:grid md:grid-cols-[minmax(0,1fr)_108px_150px] md:items-center md:gap-0"
+          class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-t border-hairline py-1 first:border-t-0 md:mt-2 md:min-h-[30px] md:grid-cols-[minmax(0,410fr)_minmax(0,160fr)_minmax(0,222fr)] md:items-center md:gap-0 md:py-0"
         >
-          <span class="text-base leading-[22px] font-medium break-words text-ink">{{
-            service.name
-          }}</span>
-          <span class="text-sm leading-5 text-secondary">{{
-            locationName(service.locationId)
-          }}</span>
-          <span class="text-field leading-6 font-medium text-ink tabular-nums md:text-right">
+          <span
+            class="col-span-2 text-base leading-[22px] font-medium break-words text-ink md:col-span-1"
+            >{{ service.name }}</span
+          >
+          <span class="text-sm leading-5 text-secondary"
+            ><span class="md:hidden">Точка · </span>{{ locationName(service.locationId) }}</span
+          >
+          <span class="text-right text-base leading-[22px] font-semibold text-ink tabular-nums">
             {{ formatPriceRange(service.priceFrom, service.priceTo, service.currency) }}
           </span>
         </li>
@@ -110,7 +113,7 @@ const locationName = (locationId: string | null) =>
 
     <section
       aria-labelledby="new-service-title"
-      class="mt-4 rounded-card border border-line bg-paper px-5 pt-4 pb-4 md:px-6"
+      class="mt-4 rounded-[20px] border border-line bg-paper p-4 md:mt-6 md:rounded-card md:px-6 md:py-5"
     >
       <div
         v-if="loading"
@@ -120,14 +123,10 @@ const locationName = (locationId: string | null) =>
         <div class="h-3 w-[120px] rounded-full bg-line md:w-[98px]" />
         <div class="h-3 w-40 rounded-full bg-line md:mr-[61px] md:w-[130px]" />
       </div>
-      <div
-        v-else
-        class="mb-3 flex flex-col gap-1 md:flex-row md:items-baseline md:justify-between md:gap-4"
-      >
-        <h2 id="new-service-title" class="text-field leading-6 font-semibold text-ink">
-          Добавить услугу
+      <div v-else class="mb-4">
+        <h2 id="new-service-title" class="text-xl leading-[26px] font-semibold text-ink">
+          Новая услуга
         </h2>
-        <p class="text-meta leading-[18px] text-secondary">Название — до 200 символов</p>
       </div>
       <div v-if="loading" class="flex flex-col gap-4" aria-hidden="true">
         <div class="grid gap-4 md:grid-cols-[420px_minmax(0,1fr)]">
@@ -170,40 +169,34 @@ const locationName = (locationId: string | null) =>
       />
     </section>
 
-    <div class="mt-3 px-1 md:pr-0 md:pl-6">
-      <p class="text-note leading-5 font-medium text-ink">Диапазон не подменяет точную сумму</p>
-      <p class="mt-1 text-note text-secondary">
-        Например, 50 000–90 000 ₽ не превращается автоматически в 70 000 ₽. В риске появится сумма,
-        только когда для неё есть надёжное основание.
+    <div
+      class="onboarding-actions mt-8 flex flex-col gap-3 md:flex-row md:items-center md:justify-between"
+    >
+      <p class="text-sm leading-[22px] font-medium text-secondary max-md:hidden">
+        Далее: Источник сообщений
       </p>
-      <p class="mt-4 text-sm leading-5 text-secondary">
-        Настройки можно изменить позже в разделе «Настройки».
-      </p>
-    </div>
-    <div class="mt-4 flex flex-wrap items-center gap-3 md:flex-nowrap">
-      <UiButton
-        variant="secondary"
-        :disabled="saving"
-        class="md:w-[100px]"
-        @click="router.push({ name: 'onboarding-location' })"
-      >
-        Назад
-      </UiButton>
-      <p class="ml-auto text-sm leading-5 text-secondary md:mr-3">Далее: Источник сообщений</p>
-      <div
-        v-if="loading"
-        class="flex h-input items-center justify-center rounded-button bg-line px-6 text-field leading-5 font-medium text-muted max-md:flex-1 md:w-[180px]"
-      >
-        Продолжить
+      <div class="flex w-full items-center justify-end gap-3 md:w-auto">
+        <UiButton
+          variant="secondary"
+          :disabled="saving"
+          class="max-md:hidden md:w-[92px]"
+          @click="router.push({ name: 'onboarding-location' })"
+          >Назад</UiButton
+        >
+        <div
+          v-if="loading"
+          class="flex h-input w-full items-center justify-center rounded-button bg-panel px-3 text-field font-semibold text-ink md:w-[149px]"
+        >
+          Продолжить
+        </div>
+        <UiButton
+          v-else
+          :disabled="saving"
+          class="w-full px-3! md:w-auto"
+          @click="router.push({ name: 'onboarding-channel' })"
+          >Продолжить<UiIcon name="arrow-forward" class="size-5"
+        /></UiButton>
       </div>
-      <UiButton
-        v-else
-        :disabled="saving"
-        class="flex-1 md:w-[180px] md:flex-none"
-        @click="router.push({ name: 'onboarding-channel' })"
-      >
-        Продолжить
-      </UiButton>
     </div>
   </div>
 </template>

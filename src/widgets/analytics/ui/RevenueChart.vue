@@ -2,13 +2,15 @@
 /** All day details come from the loaded summary series, including zero days. */
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { formatAmount, formatCalendarDate, formatMoney, plural } from '@/shared/lib'
-import { UiButton, UiCard, UiGlyph, UiDialog } from '@/shared/ui'
+import { UiButton, UiCard, UiDialog } from '@/shared/ui'
+import arrow from './assets/arrow.svg?no-inline'
 import { buildChart, type AnalyticsDailyPoint, type AnalyticsPeriod } from '@/entities/report'
 
 const props = defineProps<{
   series: AnalyticsDailyPoint[]
   currency: string
   period?: AnalyticsPeriod
+  paymentCount?: number | undefined
   total?: string
 }>()
 const chart = computed(() => buildChart(props.series, (point) => point.confirmedRecovered))
@@ -57,11 +59,16 @@ const left = computed(() =>
   Math.min(88, Math.max(42, String(Math.floor(top.value)).length * 7 + 12)),
 )
 const slot = computed(() => (width.value - left.value) / Math.max(props.series.length, 1))
-const barWidth = computed(() => Math.max(1, slot.value - Math.min(4, slot.value * 0.12)))
+const barWidth = computed(() => Math.max(1, Math.min(36, slot.value * 0.45)))
 const x = (index: number) => left.value + index * slot.value + (slot.value - barWidth.value) / 2
 const y = (value: number) => 182 - (value / top.value) * 150
 const labelIndexes = computed(
-  () => new Set([0, Math.floor((props.series.length - 1) / 2), props.series.length - 1]),
+  () =>
+    new Set(
+      props.series.length <= 7
+        ? props.series.map((_, index) => index)
+        : [0, Math.floor((props.series.length - 1) / 2), props.series.length - 1],
+    ),
 )
 const firstDate = computed(() => props.period?.fromDate ?? props.series[0]?.date)
 const lastDate = computed(() => props.period?.toDate ?? props.series.at(-1)?.date)
@@ -148,18 +155,30 @@ function lastDay() {
 
 <template>
   <UiCard as="section" :padded="false" class="revenue" aria-label="Возвращённая выручка">
-    <h3><UiGlyph name="banknote" class="size-[18px] text-muted" />Возвращённая выручка</h3>
-    <p :id="selectedId" class="description" aria-live="polite">
-      <template v-if="selected"
-        >{{ dateLabel(selected.date) }} ·
-        {{ formatMoney(selected.confirmedRecovered, currency) ?? '—' }} · возвращено и
-        подтверждено</template
-      >
-      <template v-else-if="chart.empty"
-        >За период подтверждённой возвращённой выручки нет. · {{ currency }}</template
-      >
-      <template v-else>Подтверждённые оплаты после работы с риском · {{ currency }}</template>
+    <h3>Возвращённая выручка</h3>
+    <p class="revenue-total" data-testid="recovered-total">
+      {{ formatMoney(total, currency) ?? '—' }}
     </p>
+    <div class="chart-meta">
+      <p :id="selectedId" class="description" aria-live="polite">
+        <template v-if="selected"
+          >{{ dateLabel(selected.date) }} ·
+          {{ formatMoney(selected.confirmedRecovered, currency) ?? '—' }} · возвращено и
+          подтверждено</template
+        >
+        <template v-else-if="chart.empty"
+          >За период подтверждённой возвращённой выручки нет. · {{ currency }}</template
+        >
+        <template v-else
+          ><span v-if="paymentCount !== undefined"
+            >{{ paymentCount }} {{ plural(paymentCount, 'оплата', 'оплаты', 'оплат') }} после работы
+            с риском</span
+          ><span v-else>Подтверждённые оплаты после работы с риском</span> ·
+          {{ currency }}</template
+        >
+      </p>
+      <p class="chart-unit">По дням · {{ currency }}</p>
+    </div>
     <div
       ref="plot"
       class="plot"
@@ -191,7 +210,7 @@ function lastDay() {
             v-if="labelIndexes.has(index)"
             :x="x(index) + barWidth / 2"
             y="210"
-            :text-anchor="index === 0 ? 'start' : index === series.length - 1 ? 'end' : 'middle'"
+            text-anchor="middle"
             class="axis"
           >
             {{ shortDate(bar.date) }}
@@ -206,7 +225,7 @@ function lastDay() {
       </p>
       <p v-else>{{ chartRange }} · по дням</p>
       <button ref="daysTrigger" type="button" class="days-button" @click="openDays">
-        Данные по дням
+        Данные по дням <span class="arrow-slot"><img :src="arrow" alt="" /></span>
       </button>
     </div>
     <UiDialog
@@ -253,9 +272,6 @@ function lastDay() {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
-  padding: 24px;
-  border-color: var(--color-analytics-line);
 }
 h3 {
   display: flex;
@@ -265,15 +281,28 @@ h3 {
   font-weight: 600;
   line-height: 28px;
 }
+.chart-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.chart-meta .description {
+  flex: 1;
+  min-width: 0;
+}
+.chart-unit {
+  flex-shrink: 0;
+  color: var(--color-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: right;
+}
 .description {
   min-height: 20px;
   color: var(--color-secondary);
-  font-size: 14px;
-  line-height: 20px;
 }
 .plot {
   min-width: 0;
-  height: 220px;
   cursor: crosshair;
 }
 .plot svg {
@@ -308,13 +337,7 @@ h3 {
   line-height: 18px;
 }
 .days-button {
-  min-height: 46px;
-  padding: 12px 16px;
   border-radius: var(--radius-button);
-  font-size: 17px;
-  font-weight: 500;
-  line-height: 22px;
-  color: var(--color-secondary);
   cursor: pointer;
 }
 .days-button:hover {
@@ -362,9 +385,6 @@ tbody::before {
   overflow-wrap: anywhere;
 }
 @media (max-width: 599px) {
-  .revenue {
-    padding: 16px;
-  }
   .chart-footer {
     align-items: stretch;
     flex-direction: column;
@@ -376,5 +396,56 @@ tbody::before {
   .days-button {
     width: 100%;
   }
+}
+.revenue {
+  gap: 8px;
+  padding: 20px;
+  border: 0;
+  border-radius: 24px;
+  box-shadow: 0 4px 16px #3c587d0d;
+}
+.revenue-total {
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 600;
+  color: var(--color-link, var(--color-brand));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.description {
+  font-size: 13px;
+  line-height: 19px;
+}
+.plot,
+.plot svg {
+  height: 180px;
+}
+.chart-footer > p {
+  display: none;
+}
+.days-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  min-height: 40px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-link, var(--color-brand));
+  font-weight: 600;
+}
+.bar {
+  rx: 8px;
+}
+.arrow-slot {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.arrow-slot img {
+  flex-shrink: 0;
 }
 </style>

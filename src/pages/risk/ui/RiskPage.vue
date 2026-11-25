@@ -26,6 +26,7 @@ const riskId = computed(() => {
 
 const backTarget = computed<RouteLocationRaw>(() => {
   const analytics = sanitizeReturnPath(route.query.returnTo)
+  if (analytics && /^\/radar(?:[?#]|$)/.test(analytics)) return analytics
   if (session.can('analytics.read') && analytics && /^\/analytics(?:[?#]|$)/.test(analytics))
     return analytics
   const back: unknown = window.history.state?.back
@@ -37,11 +38,12 @@ const fromAnalytics = computed(
 </script>
 
 <template>
-  <div class="flex flex-col gap-5">
+  <div class="vnext flex flex-col gap-5">
     <RiskWorkspace
       v-if="riskId && session.tenantId"
       :tenant-id="session.tenantId"
       :risk-id="riskId"
+      :return-path="route.fullPath"
       :back-to="backTarget"
       :back-label="fromAnalytics ? 'К аналитике' : 'К рискам'"
     />
@@ -72,3 +74,9 @@ const fromAnalytics = computed(
     </template>
   </div>
 </template>
+
+<style scoped>
+.vnext {
+  --color-muted: #556176;
+}
+</style>

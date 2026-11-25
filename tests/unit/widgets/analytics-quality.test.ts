@@ -81,6 +81,32 @@ const mountPrecision = (value: RiskPrecisionReport) =>
   mount(PrecisionTable, { props: { report: value, timeZone: 'Europe/Moscow' } })
 
 describe('Риски и качество · US-M13-01/03/04', () => {
+  it('ошибка precision оставляет риски и её собственную V2 оболочку; ошибка summary не удаляет precision', async () => {
+    const wrapper = mount(RiskQualityPanel, {
+      props: { summary, precisionError: true, timeZone: 'Europe/Moscow' },
+      slots: {
+        'precision-state': '<p role="alert">Ошибка оценок<button>Повторить оценки</button></p>',
+        'summary-state': '<p role="alert">Ошибка рисков<button>Повторить риски</button></p>',
+      },
+    })
+    expect(wrapper.get('[aria-label="Сводка событий рисков"]').text()).toContain('8')
+    expect(wrapper.findAll('.risk-precision .quality-type')).toHaveLength(6)
+    expect(
+      wrapper.get('[aria-label="Точность по оценкам команды"] [role="alert"]').text(),
+    ).toContain('Повторить оценки')
+    await wrapper.setProps({
+      summary: undefined,
+      summaryError: true,
+      precisionError: false,
+      report: report([item({ totalRisks: 10 })]),
+    })
+    expect(wrapper.findAll('.risk-events .quality-type')).toHaveLength(6)
+    expect(wrapper.find('[aria-label="Сводка точности"]').exists()).toBe(true)
+    expect(wrapper.get('.risk-events [role="alert"]').text()).toContain('Повторить риски')
+    expect(wrapper.find('.risk-events .metric-value').text()).toBe('—')
+    wrapper.unmount()
+  })
+
   it('показывает все шесть типов в согласованном порядке и сохраняет события по старым рискам', () => {
     const wrapper = mount(RiskTypeTable, {
       props: { rows: [risk('BOOKING_NOT_CONFIRMED', 3), { ...risk('NO_RESPONSE'), acted: 8 }] },

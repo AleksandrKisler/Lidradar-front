@@ -6,6 +6,7 @@ import { routes } from '@/app/router/routes'
 describe('шаги начала работы', () => {
   it('серверный шаг ведёт на свой маршрут, завершение — на итог', () => {
     expect(routeForStep('ORGANIZATION')).toBe('onboarding-company')
+    expect(routeForStep('TARIFF')).toBe('onboarding-plan')
     expect(routeForStep('LOCATION')).toBe('onboarding-location')
     expect(routeForStep('SERVICES')).toBe('onboarding-services')
     expect(routeForStep('CHANNEL')).toBe('onboarding-channel')
@@ -15,6 +16,7 @@ describe('шаги начала работы', () => {
 
   it('маршруты онбординга и настроек объявлены с нужными правами', () => {
     const router = createRouter({ history: createMemoryHistory(), routes })
+    expect(router.resolve('/onboarding/plan').meta.onboardingStep).toBe('TARIFF')
     expect(router.resolve('/onboarding/location').meta.permission).toBe('location.manage')
     expect(router.resolve('/onboarding/services').meta.onboardingStep).toBe('SERVICES')
     expect(router.resolve('/settings/company').meta.permission).toBe('organization.manage')

@@ -15,6 +15,7 @@ export type Tone = 'neutral' | 'brand' | 'success' | 'danger' | 'warning' | 'inf
 
 const providerLabels: Record<ConnectorProvider, string> = {
   CONNECTED_BUSINESS_BOT: 'Telegram · бизнес-бот',
+  VK_COMMUNITY: 'VK · сообщество',
   GENERIC_WEBHOOK: 'Webhook',
   IMPORT: 'Импорт истории',
   TEST: 'Тестовый источник',

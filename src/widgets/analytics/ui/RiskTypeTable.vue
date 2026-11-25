@@ -35,6 +35,9 @@ const metrics = [
 
 <template>
   <div class="risk-types" role="list" aria-label="Риски по типам">
+    <div class="risk-table-header" aria-hidden="true">
+      <span>Тип риска</span><span v-for="[, label] in metrics" :key="label">{{ label }}</span>
+    </div>
     <article v-for="row in types" :key="row.riskType" role="listitem" class="risk-type">
       <h3>{{ riskTypeLabel(row.riskType) }}</h3>
       <dl>
@@ -100,8 +103,58 @@ dd {
   .risk-types {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+@media (min-width: 640px) {
+  .risk-types {
+    display: block;
+  }
+  .risk-table-header,
   .risk-type {
-    min-height: 210px;
+    display: grid;
+    grid-template-columns: minmax(0, 2.4fr) repeat(4, minmax(0, 1fr));
+    align-items: center;
+    gap: 8px;
+  }
+  .risk-table-header {
+    padding: 12px;
+    border-radius: 8px;
+    background: #f3f5f9;
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .risk-table-header span:not(:first-child) {
+    text-align: right;
+  }
+  .risk-type {
+    min-height: 44px;
+    padding: 12px;
+    border: 0;
+    border-bottom: 1px solid var(--color-line);
+    border-radius: 0;
+    background: transparent;
+  }
+  h3 {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+  }
+  dl,
+  dl > div {
+    display: contents;
+  }
+  dt {
+    display: none;
+  }
+  dd {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
+  }
+}
+@media (max-width: 639px) {
+  .risk-table-header {
+    display: none;
   }
 }
 </style>

@@ -44,6 +44,7 @@ export interface ConversationRowViewModel {
   id: string
   contactName: string
   initials: string
+  providerLabel: string | null
   channelName: string
   locationId: string | null
   status: ConversationStatus
@@ -64,6 +65,12 @@ export function toConversationRow(item: ConversationListItem): ConversationRowVi
     id: item.conversation.id,
     contactName,
     initials: contactInitials(contactName),
+    providerLabel:
+      item.channel.provider === 'VK_COMMUNITY'
+        ? 'VK'
+        : item.channel.provider === 'CONNECTED_BUSINESS_BOT'
+          ? 'Telegram'
+          : null,
     channelName: item.channel.name,
     locationId: item.conversation.locationId,
     status: item.conversation.status,

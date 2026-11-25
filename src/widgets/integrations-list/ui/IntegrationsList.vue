@@ -1,12 +1,18 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useQueryClient } from '@tanstack/vue-query'
+import { useQueryClient, useQuery } from '@tanstack/vue-query'
 import { UiButton, UiSkeleton, UiSpinner } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
+import { fetchOrganizationTariff } from '@/entities/organization'
+import { tenantScope } from '@/shared/api'
 import { useLocationsQuery } from '@/entities/location'
 import { integrationKeys, useConnectionsQuery } from '@/entities/integration'
-import { ConnectChannelDialog } from '@/features/connect-channel'
+import {
+  ConnectChannelDialog,
+  VKConnectionDialog,
+  takeIntegrationDraft,
+} from '@/features/connect-channel'
 import IntegrationCard from './IntegrationCard.vue'
 import IntegrationNotifications from './IntegrationNotifications.vue'
 import maxDisabled from './assets/max-disabled.svg?no-inline'
@@ -21,10 +27,56 @@ const permitted = computed(
   () => session.tenantId === props.tenantId && session.can('integration.manage'),
 )
 const tenant = () => (permitted.value ? props.tenantId : null)
-const connections = useConnectionsQuery(tenant)
+const connections = useConnectionsQuery(tenant, { pollVK: true })
 const locations = useLocationsQuery(tenant)
 const queryClient = useQueryClient()
 const dialogOpen = ref(false)
+const restoredDraft = ref(takeIntegrationDraft(session, props.tenantId))
+const vkOpen = ref(false)
+watch(
+  vkOpen,
+  (value) => {
+    if (!value) restoredDraft.value = null
+  },
+  { flush: 'sync' },
+)
+const tariff = useQuery({
+  queryKey: computed(() => [...tenantScope(props.tenantId), 'tariff']),
+  queryFn: ({ signal }) => fetchOrganizationTariff(props.tenantId, signal),
+  enabled: permitted,
+  staleTime: 0,
+})
+const live = computed(() => items.value.filter((x) => x.status !== 'DISCONNECTED'))
+const tariffName = computed(
+  () =>
+    (({ START: 'Start', GROWTH: 'Growth', PRO: 'Pro' }) as Record<string, string>)[
+      tariff.data.value?.assignment?.tariffId ?? ''
+    ] ??
+    tariff.data.value?.assignment?.tariffId ??
+    'Тариф',
+)
+const full = computed(
+  () =>
+    tariff.data.value?.sourceLimit != null &&
+    tariff.data.value.sourceUsed >= tariff.data.value.sourceLimit,
+)
+const summary = computed(
+  () =>
+    `${tariffName.value} · Занято ${tariff.data.value?.sourceUsed ?? '—'} из ${tariff.data.value?.sourceLimit ?? '—'} · ${live.value.filter((x) => x.provider === 'CONNECTED_BUSINESS_BOT').length} Telegram и ${live.value.filter((x) => x.provider === 'VK_COMMUNITY').length} VK`,
+)
+onMounted(async () => {
+  if (restoredDraft.value) {
+    await Promise.allSettled([connections.refetch(), tariff.refetch()])
+    vkOpen.value = true
+  }
+})
+function openVK() {
+  restoredDraft.value = takeIntegrationDraft(session, props.tenantId) ?? restoredDraft.value
+  vkOpen.value = true
+}
+async function refreshUsage() {
+  await tariff.refetch()
+}
 const refreshing = ref(false)
 const hasData = computed(() => connections.data.value !== undefined)
 const items = computed(() =>
@@ -42,6 +94,7 @@ async function refresh() {
   try {
     await Promise.allSettled([
       connections.refetch(),
+      tariff.refetch(),
       queryClient.invalidateQueries({
         queryKey: integrationKeys.list(scope),
         predicate: (query) => query.queryKey.at(-1) === 'health',
@@ -101,10 +154,15 @@ async function refresh() {
     </div>
     <section aria-labelledby="integrations-title" class="integrations-section">
       <div class="integrations-toolbar">
-        <h2 id="integrations-title">Источники сообщений</h2>
-        <UiButton v-if="permitted && (items.length > 0 || !hasData)" @click="dialogOpen = true"
-          >Подключить Telegram</UiButton
-        >
+        <div>
+          <h2 id="integrations-title">Источники сообщений</h2>
+          <p v-if="permitted" class="source-summary">{{ summary }}</p>
+        </div>
+        <div class="connect-actions">
+          <UiButton v-if="permitted && (items.length > 0 || !hasData)" @click="dialogOpen = true"
+            >Подключить Telegram</UiButton
+          ><UiButton v-if="permitted" variant="secondary" @click="openVK">Подключить VK</UiButton>
+        </div>
       </div>
       <div class="integrations-layout">
         <div class="integrations-primary">
@@ -168,7 +226,7 @@ async function refresh() {
           <template v-else>
             <div v-if="!items.length" class="integration-empty">
               <h3>Подключите первый источник</h3>
-              <p>LidRadar будет получать новые сообщения клиентов из Telegram.</p>
+              <p>LidRadar будет получать новые сообщения клиентов из Telegram и VK.</p>
               <UiButton @click="dialogOpen = true"
                 ><img :src="telegramConnect" width="20" height="20" alt="" />Подключить
                 Telegram</UiButton
@@ -182,13 +240,14 @@ async function refresh() {
                 :connection="connection"
                 :location-name="locationName(connection.locationId)"
                 :time-zone="timeZone"
+                @changed="refreshUsage"
               />
             </ul>
           </template>
           <section v-if="permitted" class="integration-max" aria-label="MAX — интеграция в работе">
-            <div class="flex items-center gap-3">
+            <div class="max-heading">
               <span class="max-mark"><img :src="maxDisabled" width="22" height="22" alt="" /></span>
-              <div class="min-w-0 flex-1">
+              <div class="max-name">
                 <h3>MAX</h3>
                 <p class="max-type">Источник переписки</p>
               </div>
@@ -196,25 +255,33 @@ async function refresh() {
             </div>
             <p>Интеграция с MAX в работе. Подключение переписки станет доступно позже.</p>
           </section>
-          <IntegrationNotifications :tenant-id="tenantId" :time-zone="timeZone" />
         </div>
-        <aside class="integration-help" aria-label="Справка об источниках">
-          <h3>Как поступают сообщения</h3>
-          <p>
-            Lidradar получает новые сообщения из телеграм-чатов, подчиняясь правилам автоматизации.
-          </p>
-          <hr />
-          <h3>Проверьте на новом сообщении</h3>
-          <p>
-            Отправьте сообщение в доступный боту чат и обновите экран. В карточке появится время
-            последнего события.
-          </p>
-          <hr />
-          <h3>История остаётся</h3>
-          <p>Отключение источника не удаляет сохранённые диалоги и риски.</p>
-        </aside>
+        <div class="integrations-bottom">
+          <IntegrationNotifications :tenant-id="tenantId" :time-zone="timeZone" />
+          <aside class="integration-help" aria-label="Справка об источниках">
+            <h3>Как проверить получение сообщений</h3>
+            <p>
+              В Telegram отправьте сообщение в чат, доступный боту. В VK напишите сообществу и
+              ответьте от его имени. Затем обновите источники.
+            </p>
+            <hr />
+            <p>При отключении источника сохранённые диалоги и риски остаются доступны.</p>
+          </aside>
+        </div>
       </div>
     </section>
+    <VKConnectionDialog
+      v-if="permitted"
+      v-model:open="vkOpen"
+      :tenant-id="tenantId"
+      :locations="locations.data.value ?? []"
+      :summary="summary"
+      :tariff-name="tariffName"
+      :full="full"
+      :reading="tariff.isFetching.value || locations.isPending.value || tariff.isError.value"
+      :initial-draft="restoredDraft"
+      @refresh="refreshUsage"
+    />
     <ConnectChannelDialog
       v-if="permitted"
       v-model:open="dialogOpen"
@@ -222,6 +289,7 @@ async function refresh() {
       :tenant-id="tenantId"
       :locations="locations.data.value ?? []"
       :loading="locations.isPending.value"
+      @connected="refreshUsage"
     />
   </div>
 </template>
@@ -416,17 +484,10 @@ async function refresh() {
   line-height: 18px;
   color: var(--color-secondary);
 }
-:global(body:has(.integrations-page)) {
-  background: #eff1f5;
-  --color-muted: var(--color-secondary);
-}
 .refresh-manual {
   position: absolute;
   left: 30px;
   top: 0;
-}
-:global(#main:has(> .integrations-page)) {
-  gap: 24px;
 }
 @media (min-width: 1280px) {
   .integrations-layout {
@@ -434,9 +495,6 @@ async function refresh() {
   }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
-  :global(#main:has(> .integrations-page)) {
-    padding-top: 32px;
-  }
   .integrations-heading h1 {
     font-size: 32px;
     line-height: 40px;
@@ -702,5 +760,263 @@ async function refresh() {
     width: 100%;
     height: 36px;
   }
+}
+</style>
+
+<style scoped>
+.integrations-page {
+  gap: 16px;
+}
+.integrations-heading h1 {
+  font-size: 44px;
+  line-height: 54px;
+}
+.integrations-heading p {
+  font-size: 16px;
+  line-height: 22px;
+}
+.integrations-toolbar h2 {
+  font-size: 28px;
+  line-height: 34px;
+}
+.source-summary {
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-secondary);
+}
+.connect-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.connect-actions :deep(button) {
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 20px;
+}
+.connect-actions :deep(button:first-child) {
+  width: 216px;
+}
+.connect-actions :deep(button:last-child) {
+  width: 170px;
+}
+.integrations-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.integrations-primary {
+  width: 100%;
+}
+.integrations-cards,
+.integrations-bottom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  width: 100%;
+}
+.integration-max,
+.integration-help {
+  border: 0;
+  border-radius: 24px;
+  background: var(--color-paper);
+  box-shadow: 0 4px 16px rgb(60 88 125 / 5%);
+}
+.integration-help {
+  gap: 13px;
+}
+.integration-help h3,
+.integration-max h3 {
+  font-size: 22px;
+  line-height: 28px;
+}
+.integration-help p {
+  font-size: 15px;
+  line-height: 22px;
+}
+.integration-help p:first-of-type {
+  font-size: 16px;
+}
+.integration-max {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  padding: 24px;
+  gap: 3px 16px;
+}
+.max-heading,
+.max-name {
+  display: contents;
+}
+.integration-max .max-type {
+  display: none;
+}
+.integration-max > p {
+  grid-column: 2;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+.max-status {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
+  padding: 0;
+  background: none;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.integration-max h3 {
+  grid-column: 2;
+  margin: 0;
+}
+.integration-max .max-mark {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  background: var(--color-line);
+}
+@media (max-width: 1023px) {
+  .integration-max {
+    display: flex;
+    gap: 8px;
+  }
+  .max-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .max-name {
+    display: block;
+    min-width: 0;
+    flex: 1;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .source-summary {
+    margin-top: 3px;
+  }
+  .integration-max,
+  .integration-help {
+    padding: 20px;
+    gap: 14px;
+  }
+  .integration-max {
+    gap: 8px;
+  }
+  .integrations-cards,
+  .integrations-bottom {
+    gap: 16px;
+  }
+  .integrations-heading {
+    display: grid;
+    grid-template-rows: 48px auto;
+    row-gap: 4px;
+  }
+  .integrations-heading > div {
+    display: contents;
+  }
+  .integrations-heading h1 {
+    align-self: center;
+    font-size: 36px;
+    line-height: 44px;
+  }
+  .integrations-heading p {
+    margin-top: 0;
+  }
+  .integration-refresh {
+    align-self: start;
+  }
+  .integrations-toolbar {
+    gap: 16px;
+  }
+  .integrations-toolbar > div:first-child {
+    min-width: 0;
+  }
+  .connect-actions {
+    gap: 12px;
+  }
+  .connect-actions :deep(button:first-child) {
+    width: 216px;
+  }
+  .connect-actions :deep(button:last-child) {
+    width: 154px;
+  }
+}
+@media (max-width: 767px) {
+  .integrations-page,
+  .integrations-section,
+  .integrations-layout,
+  .integrations-primary {
+    gap: 18px;
+  }
+  .source-summary {
+    margin-top: 3px;
+  }
+  .integrations-cards,
+  .integrations-bottom {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .integrations-heading {
+    grid-template-rows: 48px auto;
+    gap: 4px 12px;
+  }
+  .integrations-heading h1 {
+    align-self: center;
+    font-size: 32px;
+    line-height: 40px;
+  }
+  .integration-refresh {
+    align-self: start;
+  }
+  .integrations-toolbar h2 {
+    font-size: 28px;
+    line-height: 34px;
+  }
+  .connect-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .connect-actions :deep(button) {
+    width: 100% !important;
+  }
+  .integration-max {
+    padding: 16px;
+    gap: 8px;
+  }
+  .integration-max h3 {
+    margin: 0;
+  }
+  .integration-max > p {
+    padding: 0;
+    margin: 0;
+  }
+  .integration-help {
+    padding: 16px;
+    gap: 14px;
+  }
+  .integration-help h3 {
+    font-size: 22px;
+    line-height: 28px;
+  }
+}
+</style>
+
+<style scoped>
+.source-summary,
+.integrations-heading p,
+.integration-help p,
+.integration-max > p {
+  color: #556176;
+}
+.integration-max h3 {
+  color: var(--color-ink);
+}
+.connect-actions :deep(button:last-child) {
+  border-color: #748298;
 }
 </style>

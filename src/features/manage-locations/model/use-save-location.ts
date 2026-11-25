@@ -13,7 +13,7 @@ import {
   type Location,
   type UpdateLocationRequest,
 } from '@/entities/location'
-import { organizationKeys } from '@/entities/organization'
+import { organizationKeys, onboardingTariffKeys } from '@/entities/organization'
 
 export type SaveLocationInput = { tenantId: string } & (
   | { kind: 'create'; body: CreateLocationRequest }
@@ -29,6 +29,7 @@ export function useSaveLocation() {
         : updateLocation(input.tenantId, input.locationId, input.body),
     onSuccess: async (_location, input) => {
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: onboardingTariffKeys.current(input.tenantId) }),
         queryClient.invalidateQueries({ queryKey: locationKeys.list(input.tenantId) }),
         queryClient.invalidateQueries({ queryKey: organizationKeys.onboarding(input.tenantId) }),
       ])

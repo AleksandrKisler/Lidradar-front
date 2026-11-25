@@ -6,11 +6,14 @@
  */
 import { ref } from 'vue'
 import UiIcon from './UiIcon.vue'
+import lockIcon from './assets/vnext/lock.svg?no-inline'
 
 defineOptions({ inheritAttrs: false })
 
 withDefaults(
   defineProps<{
+    /** Static lock indicator used by the approved guest forms. */
+    indicatorOnly?: boolean | undefined
     id?: string | undefined
     invalid?: boolean | undefined
     describedBy?: string | undefined
@@ -18,6 +21,7 @@ withDefaults(
     autocomplete?: 'current-password' | 'new-password' | undefined
   }>(),
   {
+    indicatorOnly: false,
     id: undefined,
     invalid: false,
     describedBy: undefined,
@@ -43,11 +47,19 @@ const revealed = ref(false)
       :aria-invalid="invalid || undefined"
       :aria-describedby="describedBy"
       :class="[
-        'h-input w-full rounded-field border bg-paper pr-12 pl-3.5 text-field text-ink disabled:cursor-not-allowed disabled:opacity-70',
+        'ui-input h-input w-full rounded-field border bg-paper pr-12 pl-3.5 text-field text-ink disabled:cursor-not-allowed disabled:opacity-70',
         invalid ? 'border-danger' : 'border-line hover:border-muted/60',
       ]"
     />
+    <span
+      v-if="indicatorOnly"
+      class="absolute inset-y-0 right-3 flex w-5 items-center justify-center"
+      aria-hidden="true"
+    >
+      <img :src="lockIcon" alt="" />
+    </span>
     <button
+      v-else
       type="button"
       class="absolute inset-y-0 right-0 my-auto flex size-[46px] items-center justify-center rounded-field text-muted hover:text-ink"
       :aria-pressed="revealed"

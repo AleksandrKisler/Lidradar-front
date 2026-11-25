@@ -94,3 +94,33 @@ export function exportOrganizationData(tenantId: string): Promise<DownloadedFile
     }),
   )
 }
+
+/** Публичный каталог и подтверждённая сервером редакция бесплатных условий. */
+export function fetchTariffCatalog(tenantId: string, signal?: AbortSignal) {
+  return unwrap(
+    apiClient.GET('/api/v1/organization/tariffs', {
+      params: { header: { 'X-Tenant-ID': tenantId } },
+      ...(signal ? { signal } : {}),
+    }),
+  )
+}
+export function fetchOrganizationTariff(tenantId: string, signal?: AbortSignal) {
+  return unwrap(
+    apiClient.GET('/api/v1/organization/tariff', {
+      params: { header: { 'X-Tenant-ID': tenantId } },
+      ...(signal ? { signal } : {}),
+    }),
+  )
+}
+export function selectOrganizationTariff(
+  tenantId: string,
+  body: import('@/shared/api').Schema<'SelectTariff'>,
+  key: string,
+) {
+  return unwrap(
+    apiClient.POST('/api/v1/organization/tariff', {
+      params: { header: { 'X-Tenant-ID': tenantId, 'Idempotency-Key': key } },
+      body,
+    }),
+  )
+}

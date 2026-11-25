@@ -192,10 +192,55 @@ describe('аналитика · журнал оплат', () => {
     expect(wrapper.text()).toContain('Подтверждённых оплат за период нет.')
     expect(wrapper.find('button').exists()).toBe(false)
     expect(wrapper.find('[data-payment-id]').exists()).toBe(false)
+    expect(wrapper.get('.payments-header').text()).toContain('Клиент')
   })
 })
 
 describe('аналитика · панель оплат', () => {
+  it('ошибка первой страницы сохраняет итоги и единственный доступный повтор журнала', async () => {
+    const ctx = await context()
+    const wrapper = mount(PaymentsPanel, {
+      props: { ...baseProps, summary, journalError: true },
+      slots: {
+        'payments-state': '<p role="alert">Журнал недоступен<button>Повторить журнал</button></p>',
+      },
+      global: ctx.global,
+    })
+    unmounts.push(() => wrapper.unmount())
+    expect(wrapper.findAll('.payment-metric-value').map((node) => node.text())).toEqual([
+      '73 500,46 ₽',
+      '49 500,05 ₽',
+    ])
+    expect(wrapper.get('.payment-journal .payments-header').text()).toContain('Сумма')
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
+    expect(wrapper.get('[role="alert"] button').text()).toBe('Повторить журнал')
+    expect(wrapper.find('[data-payment-id], .payment-row').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Подтверждённых оплат за период нет')
+  })
+
+  it('ошибки независимых источников сохраняют V2 регионы и успешные соседние данные', async () => {
+    const ctx = await context()
+    const wrapper = mount(PaymentsPanel, {
+      props: { ...baseProps, summaryError: true, currency: 'RUB' },
+      slots: {
+        'summary-state': '<p role="alert">Ошибка итогов<button>Повторить итоги</button></p>',
+      },
+      global: ctx.global,
+    })
+    unmounts.push(() => wrapper.unmount())
+    expect(wrapper.findAll('.payment-total')).toHaveLength(2)
+    expect(wrapper.findAll('[data-payment-id]')).toHaveLength(1)
+    expect(wrapper.get('[role="alert"]').text()).toContain('Повторить итоги')
+    await wrapper.setProps({ summary, summaryError: false, journalError: true })
+    expect(wrapper.findAll('.payment-metric-value').map((node) => node.text())).toEqual([
+      '73 500,46 ₽',
+      '49 500,05 ₽',
+    ])
+    expect(wrapper.get('.payment-journal .payments-header').text()).toContain('Клиент')
+    expect(wrapper.find('[data-payment-id]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Подтверждённых оплат за период нет')
+  })
+
   it('итоги за весь период не пересчитываются по загруженной странице', async () => {
     const ctx = await context()
     const wrapper = mount(PaymentsPanel, { props: { ...baseProps, summary }, global: ctx.global })

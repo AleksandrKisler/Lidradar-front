@@ -38,31 +38,31 @@ const recorded = computed(() => rows.value.filter((entry) => entry.kind === 'act
 <template>
   <div class="flex flex-col gap-4">
     <div class="flex items-center justify-between gap-4">
-      <h2 id="risk-history-title" class="text-[17px] leading-6 font-semibold text-ink">История</h2>
-      <p class="text-sm leading-5 text-muted">
+      <h2 id="risk-history-title" class="text-[22px] leading-7 font-semibold text-ink">История</h2>
+      <p class="text-[15px] leading-[22px] text-muted">
         {{ rows.length }} {{ plural(rows.length, 'событие', 'события', 'событий') }}
       </p>
     </div>
     <div
-      class="flex flex-col gap-1 rounded-field bg-canvas px-4 py-3 text-sm leading-5"
+      class="flex flex-col gap-1 rounded-field bg-canvas px-4 py-3 text-[15px] leading-[22px]"
       role="group"
       aria-labelledby="risk-last-outcome-title"
     >
       <p id="risk-last-outcome-title" class="text-muted">Последний исход сделки</p>
       <template v-if="lastOutcome">
-        <p class="font-medium text-ink">{{ lastOutcome.title }}</p>
+        <p class="font-semibold text-ink">{{ lastOutcome.title }}</p>
         <time :datetime="lastOutcome.createdAt" class="text-muted"
           >{{ formatDay(lastOutcome.createdAt, timeZone) }},
           {{ formatTime(lastOutcome.createdAt, timeZone) }}</time
         >
       </template>
-      <p v-else class="font-medium text-ink">Исход не записан</p>
+      <p v-else class="font-semibold text-ink">Исход не записан</p>
     </div>
     <ol class="flex flex-col divide-y divide-line" aria-label="История">
       <li
         v-for="entry in rows"
         :key="`${entry.kind}-${entry.id}`"
-        class="flex gap-4 py-4 text-sm leading-5 first:pt-0"
+        class="flex gap-4 py-4 text-[15px] leading-[22px] first:pt-0"
       >
         <time
           :datetime="entry.createdAt"
@@ -71,12 +71,12 @@ const recorded = computed(() => rows.value.filter((entry) => entry.kind === 'act
           }}{{ formatTime(entry.createdAt, timeZone) }}</time
         >
         <div class="flex min-w-0 flex-col gap-1">
-          <p class="font-medium text-ink">{{ entry.title }}</p>
+          <p class="font-semibold text-ink">{{ entry.title }}</p>
           <p class="text-muted">{{ entry.detail }}</p>
         </div>
       </li>
     </ol>
-    <p v-if="!recorded" class="-mt-4 text-sm leading-5 text-muted">Действий пока нет.</p>
+    <p v-if="!recorded" class="-mt-4 text-[15px] leading-[22px] text-muted">Действий пока нет.</p>
     <p class="text-xs leading-[18px] text-muted">
       Здесь показаны этапы и действия, доступные в карточке. Прежние исходы и заметки отсюда не
       читаются.

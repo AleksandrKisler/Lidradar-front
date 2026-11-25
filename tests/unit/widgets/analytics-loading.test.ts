@@ -30,9 +30,10 @@ describe('утверждённая композиция загрузки ана�
       'Оценки сделок',
     ])
     expect(wrapper.findAll('.overview-risks .metric-label').map((node) => node.text())).toEqual([
-      'Найдено рисков',
+      'Найдено',
       'С действием',
-      'Закрыто рисков',
+      'Закрыто',
+      'Ложных',
     ])
     expect(wrapper.findAll('.attribution dt').map((node) => node.text())).toEqual([
       'После работы с риском',
@@ -59,7 +60,7 @@ describe('утверждённая композиция загрузки ана�
       'Известная оценка сделок с риском',
     ])
     expect(wrapper.text()).toContain('Исход «Оплачено» сам по себе не подтверждает выручку.')
-    expect(wrapper.text()).toContain('Это независимые показатели.')
+    expect(wrapper.text()).toContain('Показатели независимы:')
     expect(wrapper.text()).toContain('Сделка с несколькими рисками учитывается один раз.')
     expect(wrapper.get('button').attributes('disabled')).toBeDefined()
     expect(wrapper.get('button').text()).toBe('Данные по дням')
@@ -67,10 +68,11 @@ describe('утверждённая композиция загрузки ана�
     wrapper.unmount()
   })
 
-  it('сводка событий сохраняет 4 KPI и 6 типов в утверждённом порядке без внешней карточки и заголовка', () => {
+  it('сводка событий сохраняет отдельные 4 KPI и таблицу 6 типов внутри V2 карточки', () => {
     const wrapper = render('risk-events')
-    expect(wrapper.findAllComponents(UiCard)).toHaveLength(0)
-    expect(wrapper.find('h2').exists()).toBe(false)
+    expect(wrapper.findAllComponents(UiCard)).toHaveLength(1)
+    expect(wrapper.get('.risk-table-card > h3').text()).toBe('Риски по типам')
+    expect(wrapper.findAll('.event-metrics .quality-metric')).toHaveLength(4)
     expect(wrapper.findAll('.quality-metric .metric-label').map((node) => node.text())).toEqual([
       'Найдено',
       'С действием',
@@ -140,11 +142,51 @@ describe('утверждённая композиция загрузки ана�
     expect(wrapper.findAll('.payment-row')).toHaveLength(4)
     for (const row of wrapper.findAll('.payment-row'))
       expect(row.findAllComponents(UiSkeleton)).toHaveLength(6)
-    expect(wrapper.attributes('aria-hidden')).toBe('true')
-    expect(wrapper.text()).toBe('')
+    expect(wrapper.get('.payment-rows').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.get('.payments-header').attributes('aria-hidden')).toBe('true')
+    expect(
+      wrapper
+        .get('.payments-header')
+        .findAll('span')
+        .map((node) => node.text()),
+    ).toEqual(['Клиент', 'Связь с риском', 'Дата и время', 'Сумма', 'Действия'])
+    expect(wrapper.get('.payment-rows').text()).toBe('')
     expect(wrapper.find('button, a, time').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it.each<LoadingVariant>([
+    'overview',
+    'risk-events',
+    'risk-precision',
+    'payment-totals',
+    'payment-journal',
+  ])(
+    '%s при ошибке сохраняет V2 оболочку и единственный retry, не выдавая skeleton или ноль',
+    (variant) => {
+      const wrapper = mount(AnalyticsLoading, {
+        props: { variant, state: 'error' },
+        slots: {
+          error: '<div role="alert">Нет данных<button type="button">Повторить</button></div>',
+        },
+      })
+      expect(wrapper.findAll('[role="alert"]')).toHaveLength(1)
+      expect(wrapper.findAllComponents(UiSkeleton)).toHaveLength(0)
+      expect(wrapper.get('[role="alert"] button').text()).toBe('Повторить')
+      expect(wrapper.text()).not.toMatch(/\d|%|₽/)
+      expect(wrapper.find('[data-payment-id], time, a').exists()).toBe(false)
+      if (variant === 'overview') {
+        expect(wrapper.findAll('.overview-risks .metric-label').map((node) => node.text())).toEqual(
+          ['Найдено', 'С действием', 'Закрыто', 'Ложных'],
+        )
+        expect(wrapper.findAll('.revenue-layout > section')).toHaveLength(2)
+      }
+      if (variant.startsWith('risk-')) expect(wrapper.findAll('.quality-type')).toHaveLength(6)
+      if (variant === 'payment-totals') expect(wrapper.findAll('.payment-total')).toHaveLength(2)
+      if (variant === 'payment-journal') expect(wrapper.find('.payment-row').exists()).toBe(false)
+      wrapper.unmount()
+    },
+  )
 
   it('валюта отображается только из достоверных props, без fallback на демонстрационный RUB', () => {
     for (const variant of ['overview', 'payment-totals'] as const) {

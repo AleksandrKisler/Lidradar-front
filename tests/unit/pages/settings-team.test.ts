@@ -36,7 +36,11 @@ const user = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const wrappers: Array<{ unmount(): void }> = []
-async function setup(role: 'OWNER' | 'MANAGER' = 'OWNER', invitationsFail = false) {
+async function setup(
+  role: 'OWNER' | 'MANAGER' = 'OWNER',
+  invitationsFail = false,
+  seatLimit: number | null | undefined = undefined,
+) {
   const pinia = createPinia()
   setActivePinia(pinia)
   localStorage.clear()
@@ -52,6 +56,17 @@ async function setup(role: 'OWNER' | 'MANAGER' = 'OWNER', invitationsFail = fals
     vi.fn(async (request: Request) => {
       const path = new URL(request.url).pathname
       requests.push(path)
+      if (path.endsWith('/organization/tariff') && seatLimit !== undefined)
+        return json({
+          required: false,
+          assignment: { tariffId: 'GROWTH', revision: 1 },
+          seatUsed: 5,
+          seatLimit,
+          locationUsed: 1,
+          locationLimit: 2,
+          sourceUsed: 1,
+          sourceLimit: 4,
+        })
       if (path.endsWith('/members')) return json({ items: [member] })
       if (path.endsWith('/invitations'))
         return json(
@@ -77,6 +92,7 @@ async function setup(role: 'OWNER' | 'MANAGER' = 'OWNER', invitationsFail = fals
     'settings-team',
     'settings-privacy',
     'settings-account',
+    'settings-tariff',
     'radar',
   ]
   const router = createRouter({
@@ -107,6 +123,22 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('R54 страница команды', () => {
+  it('subtitle использует серверные места, а не длину списков, и сохраняет compare origin', async () => {
+    const { wrapper } = await setup('OWNER', false, 5)
+    expect(wrapper.get('header').text()).toContain('Студия · Growth · Занято 5 из 5 мест')
+    expect(wrapper.findAll('[aria-label="Участники компании"] li')).toHaveLength(1)
+    expect(wrapper.get('header a[href="/settings-tariff?from=team"]').text()).toBe('Growth')
+    expect(
+      wrapper.get('header a[href="/settings-tariff?from=team"]').attributes('aria-label'),
+    ).toBe('Сравнить тарифы')
+  })
+  it('неизвестный seatLimit не превращается в безлимитный или выдуманный конечный лимит', async () => {
+    const { wrapper } = await setup('OWNER', false, null)
+    expect(wrapper.get('header').text()).toContain('Занято 5 из — мест')
+    expect(wrapper.find('a[href="/settings-tariff?from=team"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="Пригласить участника"]').exists()).toBe(true)
+  })
+
   it('self demotion перечитывает сессию и переводит на разрешённый Radar', async () => {
     const { wrapper, client, router } = await setup()
     client.setQueryData(teamKeys.members('t1'), [

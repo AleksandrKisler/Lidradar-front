@@ -59,6 +59,21 @@ describe('ConversationList', () => {
       `/conversations/${conversationItemFixture.conversation.id}`,
     )
     expect(link.text()).toContain('Критичный риск')
+    expect(wrapper.get('label').text()).toContain('Поиск диалогов')
+    expect(wrapper.get('.conversation-segment button[aria-pressed="true"]').text()).toBe(
+      'Все диалоги',
+    )
+    const parts = Array.from(link.element.children).map((element) => element.className)
+    expect(parts).toEqual([
+      'conversation-row-heading',
+      'conversation-row-source',
+      'conversation-row-bottom',
+    ])
+    expect(link.get('.conversation-row-time').attributes('aria-label')).toContain('2026')
+    expect(link.get('.conversation-row-time').text()).toMatch(/^\d{2}:\d{2}$/)
+    expect(link.get('.conversation-row-bottom [aria-label]').attributes('aria-label')).toBe(
+      'Критичный риск',
+    )
     expect(link.text()).toContain('А на какое время можно завтра?')
     expect(wrapper.text()).toContain('Это все переписки по выбранным условиям.')
     wrapper.unmount()

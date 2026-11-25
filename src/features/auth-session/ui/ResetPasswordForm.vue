@@ -103,7 +103,7 @@ const submitLabel = computed(() =>
       <div class="h-[46px] rounded-field bg-line motion-safe:animate-pulse" />
     </div>
     <div
-      class="flex h-[46px] items-center justify-center rounded-button bg-line text-field leading-5 font-medium text-muted"
+      class="flex h-[46px] items-center justify-center rounded-button bg-panel text-field leading-[22px] font-semibold text-ink"
     >
       Сменить пароль
     </div>
@@ -111,15 +111,18 @@ const submitLabel = computed(() =>
   <form v-else ref="formEl" class="flex flex-col gap-4" novalidate @submit.prevent="onSubmit">
     <UiField
       v-slot="{ id, describedBy, invalid }"
+      class="mb-1"
       label="Новый пароль"
-      :description="`Не меньше ${PASSWORD_MIN_LENGTH} символов`"
+      :description="`Не меньше ${PASSWORD_MIN_LENGTH} символов.`"
       error-replaces-description
       :error="errors.password"
     >
       <UiPasswordInput
         :id="id"
         v-model="password"
+        indicator-only
         name="new-password"
+        placeholder="Придумайте пароль"
         autocomplete="new-password"
         :described-by="describedBy"
         :invalid="invalid"
@@ -134,7 +137,9 @@ const submitLabel = computed(() =>
       <UiPasswordInput
         :id="id"
         v-model="confirmation"
+        indicator-only
         name="confirm-password"
+        placeholder="Повторите пароль"
         autocomplete="new-password"
         :described-by="describedBy"
         :invalid="invalid"
@@ -142,7 +147,12 @@ const submitLabel = computed(() =>
       />
     </UiField>
 
-    <UiAlert v-if="errorView" :tone="errorView.tone" :title="errorView.title">
+    <UiAlert
+      v-if="errorView"
+      :tone="errorView.tone"
+      :title="errorView.title"
+      :icon="errorView.tone === 'warning' ? 'error' : undefined"
+    >
       {{ errorView.text }}
     </UiAlert>
 

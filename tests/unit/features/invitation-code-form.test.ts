@@ -115,10 +115,10 @@ describe('тексты и вид состояний B2', () => {
     for (const status of ['format', 'service', 'idle'] as const) {
       const form = mountForm({ value: CODE, status })
       expect(form.get('[data-testid="invitation-check-face"]').classes()).toContain('bg-brand')
-      expect(form.get('[data-testid="invitation-check-face"] use').attributes('href')).toMatch(
-        /#arrow-forward$/,
-      )
-      expect(sprite.querySelector('#arrow-forward path')?.getAttribute('d')).toContain('M647-440')
+      const arrow = form.get('[data-testid="invitation-check-face"] img')
+      expect(arrow.attributes('src')).toContain('invitation-arrow.svg')
+      expect(arrow.attributes('alt')).toBe('')
+      expect(form.find('[data-testid="invitation-check-face"] use').exists()).toBe(false)
       form.unmount()
     }
     wrapper = null

@@ -1,11 +1,16 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { TENANT_ID, mockOwner } from './fixtures/api'
+import { TENANT_ID, mockOwner, keepEventStreamOpen } from './fixtures/api'
 
 /**
  * Мастер «Начало работы», шаг 1 «Компания» (US-M02-01) у нового владельца без организации.
  * Backend замокан: ответы повторяют контракт `/auth/me` и `POST /organizations`.
  */
+
+const backAction = (page: Page) =>
+  (page.viewportSize()?.width ?? 1440) < 768
+    ? page.getByRole('link', { name: 'Назад', exact: true })
+    : page.getByRole('button', { name: 'Назад', exact: true })
 
 const USER = {
   id: '01990000-0000-7000-8000-000000000f01',
@@ -50,6 +55,59 @@ async function mockNewOwner(page: Page): Promise<{ created: () => number }> {
   return { created: () => created }
 }
 
+test.describe('прямое открытие шага до проверки сессии', () => {
+  const steps = [
+    ['company', 'Расскажите о компании'],
+    ['plan', 'Выберите тариф'],
+    ['location', 'Точка и график'],
+    ['services', 'Добавьте основные услуги'],
+    ['channel', 'Источник сообщений'],
+  ] as const
+
+  for (const [index, [path, title]] of steps.entries()) {
+    test(`каркас шага ${index + 1} виден до ответа сессии`, async ({ page }) => {
+      await mockOwner(page)
+      let releaseSession!: () => void
+      const sessionResponse = new Promise<void>((resolve) => {
+        releaseSession = resolve
+      })
+      await page.route('**/api/v1/auth/me', async (route) => {
+        await sessionResponse
+        await route.fallback()
+      })
+      const requests: string[] = []
+      page.on('request', (request) => {
+        const pathname = new URL(request.url()).pathname
+        if (pathname.startsWith('/api/v1/')) requests.push(`${request.method()} ${pathname}`)
+      })
+      const sessionRequest = page.waitForRequest(
+        (request) => new URL(request.url()).pathname === '/api/v1/auth/me',
+      )
+
+      const skeleton = page.getByTestId('onboarding-step-skeleton')
+      try {
+        await page.goto(`/onboarding/${path}`)
+        await sessionRequest
+        await expect(skeleton.getByRole('heading', { name: title, exact: true })).toBeVisible()
+        const progress = page.getByRole('navigation', { name: 'Шаги начала работы' })
+        await expect(progress.getByText(`Шаг ${index + 1} из 5`, { exact: true })).toBeVisible()
+        await expect(page.getByRole('img', { name: 'Загрузка приложения' })).toHaveCount(0)
+        await expect(page.getByTestId('account-link')).toHaveCount(0)
+        await expect(page.locator('main :is(input, select, button, a):not(:disabled)')).toHaveCount(
+          0,
+        )
+        expect(requests).toEqual(['GET /api/v1/auth/me'])
+      } finally {
+        releaseSession()
+      }
+
+      await expect(skeleton).toHaveCount(0)
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+      await expect(page.getByTestId('account-link')).toBeVisible()
+    })
+  }
+})
+
 test.describe('шаг 1 «Компания» (US-M02-01)', () => {
   test('экран по макету: прогресс, поля, подсказки; пустое название не отправляется', async ({
     page,
@@ -60,15 +118,15 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
       page.getByRole('heading', { level: 1, name: 'Расскажите о компании' }),
     ).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Шаги начала работы' })).toContainText(
-      'Шаг 1 из 4',
+      'Шаг 1 из 5',
     )
     await expect(page.getByLabel('Название компании')).toBeVisible()
-    await expect(page.getByLabel('Часовой пояс')).toBeVisible()
-    await expect(page.getByLabel('Основная валюта')).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Часовой пояс', exact: true })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Основная валюта', exact: true })).toBeVisible()
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
     expect(axe.violations).toEqual([])
 
-    await page.getByRole('button', { name: 'Создать компанию' }).click()
+    await page.getByRole('button', { name: 'Создать компанию и выбрать тариф' }).click()
     await expect(page.getByText('Введите название компании.')).toBeVisible()
     await expect(page.getByLabel('Название компании')).toBeFocused()
     expect(state.created()).toBe(0)
@@ -81,7 +139,7 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
     await page.goto('/onboarding/company')
     const name = page.getByLabel('Название компании')
     await name.pressSequentially('я'.repeat(201))
-    await page.getByRole('button', { name: 'Создать компанию' }).click()
+    await page.getByRole('button', { name: 'Создать компанию и выбрать тариф' }).click()
     await expect(page.getByText('Слишком длинное название')).toBeVisible()
     expect(state.created()).toBe(0)
   })
@@ -90,11 +148,17 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await mockNewOwner(page)
     await page.goto('/onboarding/company')
-    const steps = page.getByRole('navigation', { name: 'Шаги начала работы' }).getByRole('listitem')
-    await expect(steps).toHaveCount(4)
+    const navigation = page.getByRole('navigation', { name: 'Шаги начала работы' })
+    await navigation.getByRole('button', { name: 'Все шаги' }).click()
+    await expect(navigation.getByRole('button', { name: 'Все шаги' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    const steps = navigation.getByRole('listitem')
+    await expect(steps).toHaveCount(5)
     await expect(steps.nth(0)).toContainText('Компания')
     await expect(steps.nth(0)).toContainText('текущий шаг')
-    await expect(steps.nth(3)).toContainText('Источник сообщений')
+    await expect(steps.nth(4)).toContainText('Источник сообщений')
   })
 
   test('создание: «Создаём компанию…», одна организация при двойном нажатии, переход к шагу 2 с галочкой у шага 1', async ({
@@ -103,15 +167,78 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
     const state = await mockNewOwner(page)
     await page.goto('/onboarding/company')
     await page.getByLabel('Название компании').fill('QA Иванов')
-    const button = page.getByRole('button', { name: 'Создать компанию' })
+    const button = page.getByRole('button', { name: 'Создать компанию и выбрать тариф' })
     await button.dblclick()
     await expect(page.getByText('Создаём компанию…')).toBeVisible()
+    await expect(page).toHaveURL(/\/onboarding\/plan$/)
+    expect(state.created()).toBe(1)
+    await page.getByRole('radio', { name: 'Start', exact: true }).check()
+    const selected = page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname === '/api/v1/organization/tariff',
+    )
+    await page.getByRole('button', { name: 'Подтвердить Start', exact: true }).click()
+    const command = await selected
+    expect(command.headers()['idempotency-key']).toBeTruthy()
+    expect(command.postDataJSON()).toEqual({
+      tariffId: 'START',
+      termsVersion: '2026-11-18.r8',
+      expectedRevision: 0,
+    })
     await expect(page).toHaveURL(/\/onboarding\/location$/)
     expect(state.created()).toBe(1)
+    // V2: компания создана один раз, тариф подтверждается отдельной серверной командой.
     // В ряду шагов шаг «Компания» выполнен.
     const steps = page.getByRole('navigation', { name: 'Шаги начала работы' })
+    const disclosure = steps.getByRole('button', { name: 'Все шаги', exact: true })
+    if ((page.viewportSize()?.width ?? 1280) < 768) await disclosure.click()
     await expect(steps.getByRole('listitem').first()).toContainText('выполнено')
+    if ((page.viewportSize()?.width ?? 1280) < 768) await disclosure.click()
   })
+
+  test('D2 r14 single point: контекст компании отдельно, сводка и выбор в strip на desktop/tablet', async ({
+    page,
+  }) => {
+    for (const width of [1440, 834]) {
+      await page.setViewportSize({ width, height: width === 1440 ? 1100 : 1194 })
+      await mockOwner(page)
+      await page.goto('/onboarding/location')
+      await expect(page.locator('.location-context')).toContainText('Студия «Блик»')
+      const card = page.getByRole('group', { name: 'Выбор графика' }).getByTestId('location-card')
+      await expect(card).toHaveCount(1)
+      await expect(card).toContainText('Студия на Тверской')
+      await expect(card).toHaveAttribute('aria-pressed', 'true')
+      await expect(card).toContainText('Пн–Сб')
+      await expect(card).toContainText('10:00–19:00')
+      const sunday = page.getByRole('list', { name: 'Дни недели' }).locator('li[data-weekday="7"]')
+      await expect(sunday).toContainText('Выходной')
+      await expect(sunday.locator('input[type=checkbox]')).not.toBeChecked()
+      const box = (await card.boundingBox())!
+      // Approved D2 r14 selector occupies the first of two equal columns:568/522px panel.
+      expect(box.width).toBe(width === 1440 ? 268 : 245)
+      expect(box.height).toBeGreaterThanOrEqual(70)
+      const name = card.locator('span').first()
+      expect(await name.evaluate((element) => getComputedStyle(element).fontSize)).toBe('16px')
+    }
+  })
+
+  for (const viewport of [
+    { width: 1440, height: 1100 },
+    { width: 834, height: 1194 },
+  ]) {
+    test(`CTA компании видна без прокрутки на утверждённом ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport)
+      await mockNewOwner(page)
+      await page.goto('/onboarding/company')
+      await expect(page.getByLabel('Название компании')).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Создать компанию и выбрать тариф' }),
+      ).toBeInViewport()
+    })
+  }
 
   for (const width of [320, 390, 834, 1440]) {
     test(`страница не прокручивается по горизонтали (${width} px)`, async ({ page }) => {
@@ -124,12 +251,21 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       )
       expect(overflow).toBeLessThanOrEqual(0)
-      await expect(page.getByRole('button', { name: 'Создать компанию' })).toBeInViewport()
+      const create = page.getByRole('button', { name: 'Создать компанию и выбрать тариф' })
+      await create.scrollIntoViewIfNeeded()
+      await expect(create).toBeInViewport()
+      if (width < 768) {
+        const field = page.getByLabel('Название компании')
+        await field.scrollIntoViewIfNeeded()
+        const fieldBox = (await field.boundingBox())!
+        const actionBox = (await create.boundingBox())!
+        expect(fieldBox.y + fieldBox.height).toBeLessThanOrEqual(actionBox.y)
+      }
     })
   }
 })
 
-test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
+test.describe('шаг 3 «Точка и график» (US-M02-04)', () => {
   for (const width of [320, 344, 360, 375, 390, 768, 834, 1024, 1440]) {
     test(`Codex-R4 / AC-22: подпись кнопки внутри границ во всех состояниях (${width} px)`, async ({
       page,
@@ -205,8 +341,13 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
           )
         expect(geometry.button.top).toBeGreaterThanOrEqual(0)
         expect(geometry.button.bottom).toBeLessThanOrEqual(geometry.viewport.height)
-        const previous = (await back.boundingBox())!
-        expect(previous.x + previous.width).toBeLessThanOrEqual(geometry.button.left)
+        if (width >= 768) {
+          const previous = (await back.boundingBox())!
+          expect(previous.x + previous.width).toBeLessThanOrEqual(geometry.button.left)
+        } else {
+          await expect(page.getByRole('link', { name: 'Назад', exact: true })).toBeVisible()
+          expect(geometry.button.width).toBe(width - 32)
+        }
         expect(geometry.button.height).toBe(46)
         if (initialSize) {
           expect(geometry.button.width).toBe(initialSize.width)
@@ -240,7 +381,11 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
       })
       await next.click()
       await expect(next).toHaveAttribute('aria-busy', 'true')
-      await expect(back).toBeDisabled()
+      if (width >= 768) await expect(back).toBeDisabled()
+      else {
+        await page.getByRole('link', { name: 'Назад', exact: true }).click()
+        await expect(page).toHaveURL(/\/onboarding\/location$/)
+      }
       await check('saving')
       release()
       await expect(next).toHaveText('Повторить сохранение')
@@ -288,14 +433,14 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
         writes.push(`${request.method()} ${new URL(request.url()).pathname}`)
     })
     await page.goto('/onboarding/location')
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Точки и графики работы' }),
-    ).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Точка и график' })).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Шаги начала работы' })).toContainText(
-      'Шаг 2 из 4',
+      'Шаг 3 из 5',
     )
     // У точки без серверной недели — стандартный черновик 10:00–19:00 и повтор только PUT.
-    await expect(page.locator('#hours-title')).toHaveText('График · Студия на Тверской')
+    await expect(
+      page.getByTestId('location-card').filter({ hasText: 'Студия на Тверской' }),
+    ).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('input[name="opens-1"]')).toHaveValue('10:00')
     await expect(page.getByText('График точки ещё не сохранён')).toBeVisible()
     const next = page.getByTestId('location-continue')
@@ -311,7 +456,9 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
     await dialog.getByLabel('Название точки').fill('Студия на Арбате')
     await dialog.getByRole('button', { name: 'Добавить точку' }).dblclick()
     await expect(dialog).toBeHidden()
-    await expect(page.locator('#hours-title')).toHaveText('График · Студия на Арбате')
+    await expect(
+      page.getByTestId('location-card').filter({ hasText: 'Студия на Арбате' }),
+    ).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('location-card')).toHaveCount(2)
     await expect(next).toBeEnabled()
     expect(writes.filter((item) => item === 'POST /api/v1/locations')).toHaveLength(1)
@@ -379,12 +526,25 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
     await name.fill('Студия на Арбате')
     await page.keyboard.press('Enter')
     await expect(create).toBeHidden()
-    await expect(page.locator('#hours-title')).toHaveText('График · Студия на Арбате')
+    await expect(
+      page.getByTestId('location-card').filter({ hasText: 'Студия на Арбате' }),
+    ).toHaveAttribute('aria-pressed', 'true')
     expect(posts).toHaveLength(1)
   })
 
-  test('«Назад» ведёт к компании; модалка изменения возвращает на тот же шаг', async ({ page }) => {
+  test('D2 сравнение: отмена возвращает ту же точку; Компания доступна через progress; окно возвращает на шаг', async ({
+    page,
+  }) => {
     await mockOwner(page)
+    // Arrange an actual assigned tariff through the UI before testing an ordinary comparison.
+    await page.goto('/onboarding/plan')
+    await page.getByRole('radio', { name: 'Growth', exact: true }).check()
+    await page.getByRole('button', { name: 'Подтвердить Growth', exact: true }).click()
+    await expect(page).toHaveURL(/\/onboarding\/location$/)
+    const writes: string[] = []
+    page.on('request', (request) => {
+      if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method())) writes.push(request.url())
+    })
     await page.goto('/onboarding/location')
     await page.getByRole('button', { name: 'Изменить точку «Студия на Тверской»' }).click()
     const dialog = page.getByRole('dialog', { name: 'Изменить точку' })
@@ -392,10 +552,24 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
     await dialog.getByRole('button', { name: 'Отмена' }).click()
     await expect(dialog).toBeHidden()
     await expect(page).toHaveURL(/\/onboarding\/location$/)
-    await page.getByRole('button', { name: 'Назад' }).click()
+    await backAction(page).click()
+    await expect(page).toHaveURL(/\/onboarding\/plan\?from=locations$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Выберите тариф' })).toBeVisible()
+    await page.getByRole('radio', { name: 'Growth', exact: true }).check()
+    await backAction(page).click()
+    await expect(page).toHaveURL(/\/onboarding\/location$/)
+    await expect(
+      page.getByTestId('location-card').filter({ hasText: 'Студия на Тверской' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    await backAction(page).click()
+    await expect(page).toHaveURL(/\/onboarding\/plan\?from=locations$/)
+    const progress = page.getByRole('navigation', { name: 'Шаги начала работы' })
+    if ((page.viewportSize()?.width ?? 1440) < 768)
+      await progress.getByRole('button', { name: 'Все шаги', exact: true }).click()
+    await progress.getByRole('button', { name: /^Компания(?:\s|$)/ }).click()
     await expect(page).toHaveURL(/\/onboarding\/company$/)
+    expect(writes).toEqual([])
   })
-
   /**
    * Клавиша перехода фокуса: WebKit, как Safari без «полного доступа с клавиатуры», по Tab
    * обходит только поля, а кнопки и ссылки — по Option+Tab.
@@ -436,18 +610,24 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 1000 })
     await mockOwner(page)
+    // This scenario models a healthy connection. A finite mock SSE response
+    // otherwise repeatedly reconnects and invalidates quota between focus/Enter.
+    // Deliberate quota refetches are covered by location-focus-recovery.spec.ts.
+    await keepEventStreamOpen(page)
     await page.goto('/onboarding/location')
     const add = page.getByRole('button', { name: 'Добавить точку' })
     await expect(add).toBeEnabled()
 
     // «Добавить точку»: Enter открывает окно, фокус заперт в нём, Escape возвращает его на плюс.
     await add.focus()
+    await expect(add).toBeFocused()
     await page.keyboard.press('Enter')
     const create = page.getByRole('dialog', { name: 'Добавить точку' })
     await expect(create).toBeVisible()
     await expectFocusTrapped(page, browserName, 'Добавить точку')
     await page.keyboard.press('Escape')
     await expect(create).toBeHidden()
+    await expect(create).toHaveCount(0)
     await expect(add).toBeFocused()
 
     // Карандаш: то же для «Изменить точку».
@@ -459,10 +639,13 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
     await expectFocusTrapped(page, browserName, 'Изменить точку')
     await page.keyboard.press('Escape')
     await expect(edit).toBeHidden()
+    await expect(edit).toHaveCount(0)
     await expect(pencil).toBeFocused()
 
     // Создание только клавиатурой: ввод названия и Enter на кнопке окна.
+    await expect(add).toBeEnabled()
     await add.focus()
+    await expect(add).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(create.getByLabel('Название точки')).toBeVisible()
     await create.getByLabel('Название точки').focus()
@@ -470,20 +653,40 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
     await create.getByRole('button', { name: 'Добавить точку' }).focus()
     await page.keyboard.press('Enter')
     await expect(create).toBeHidden()
-    await expect(page.locator('#hours-title')).toHaveText('График · Студия на Арбате')
+    await expect(
+      page.getByTestId('location-card').filter({ hasText: 'Студия на Арбате' }),
+    ).toHaveAttribute('aria-pressed', 'true')
 
     // Выбор точки и правка часов с клавиатуры.
     const cards = page.getByTestId('location-card')
     await cards.filter({ hasText: 'Студия на Тверской' }).focus()
     await page.keyboard.press('Space')
-    await expect(page.locator('#hours-title')).toHaveText('График · Студия на Тверской')
+    await expect(
+      page.getByTestId('location-card').filter({ hasText: 'Студия на Тверской' }),
+    ).toHaveAttribute('aria-pressed', 'true')
     await expect(cards.filter({ hasText: 'Студия на Тверской' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    // Tab от выбранной карточки доходит до её карандаша.
+    // D2 r14: strip choices follow each other; editing is a separate action before the strip.
     await page.keyboard.press(tabKey(browserName))
-    await expect(pencil).toBeFocused()
+    const other = cards.filter({ hasText: 'Студия на Арбате' })
+    await expect(other).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(other).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press(`Shift+${tabKey(browserName)}`)
+    await expect(cards.filter({ hasText: 'Студия на Тверской' })).toBeFocused()
+    await page.keyboard.press('Space')
+    await page.locator('input[name="opens-1"]').focus()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.type('08:30')
+    await page.keyboard.press('Tab')
+    await expect(page.locator('input[name="opens-1"]')).toHaveValue('08:30')
+    await other.focus()
+    await page.keyboard.press('Enter')
+    await cards.filter({ hasText: 'Студия на Тверской' }).focus()
+    await page.keyboard.press('Space')
+    await expect(page.locator('input[name="opens-1"]')).toHaveValue('08:30')
   })
 
   test('AC-23: на телефоне селектор точки и карандаш доступны с клавиатуры', async ({
@@ -498,24 +701,33 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
     await create.getByLabel('Название точки').fill('Студия на Арбате')
     await create.getByRole('button', { name: 'Добавить точку' }).click()
     await expect(create).toBeHidden()
-    await expect(page.locator('#hours-title')).toHaveText('График · Студия на Арбате')
+    await expect(
+      page.getByTestId('location-card').filter({ hasText: 'Студия на Арбате' }),
+    ).toHaveAttribute('aria-pressed', 'true')
 
-    const select = page.getByRole('combobox', { name: 'Точка' })
-    await expect(select).toBeVisible()
-    // Селектор — нативный <select>: клавиатура и вспомогательные технологии платформы. Он в
-    // порядке Tab сразу после плюса; выбор платформенным событием change меняет график,
-    // фокус остаётся на селекте. Системное меню Chromium/macOS автоматизацией не нажимается.
-    expect(await select.evaluate((element) => element.tagName)).toBe('SELECT')
-    await page.getByRole('button', { name: 'Добавить точку' }).focus()
+    const choices = page.getByRole('group', { name: 'Выбор графика' }).getByTestId('location-card')
+    const first = choices.filter({ hasText: 'Студия на Тверской' })
+    const second = choices.filter({ hasText: 'Студия на Арбате' })
+    await expect(choices).toHaveCount(2)
+    await expect(first).toBeVisible()
+    await expect(second).toBeVisible()
+    await first.focus()
+    await page.keyboard.press('Space')
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await expect(first).toBeFocused()
+    await expect(
+      page.getByRole('heading', { name: 'График · Студия на Тверской', exact: true }),
+    ).toBeVisible()
     await page.keyboard.press(tabKey(browserName))
-    await expect(select).toBeFocused()
-    await select.selectOption({ label: 'Студия на Тверской' })
-    await expect(page.locator('#hours-title')).toHaveText('График · Студия на Тверской')
-    await expect(select).toBeFocused()
-
-    // Tab от селектора — карандаш выбранной точки; окно держит и возвращает фокус.
-    await page.keyboard.press(tabKey(browserName))
+    await expect(second).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(second).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press(`Shift+${tabKey(browserName)}`)
+    await expect(first).toBeFocused()
+    await page.keyboard.press('Space')
+    // The separate edit action still opens, traps and restores keyboard focus.
     const pencil = page.getByRole('button', { name: 'Изменить точку «Студия на Тверской»' })
+    await pencil.focus()
     await expect(pencil).toBeFocused()
     await page.keyboard.press('Enter')
     const edit = page.getByRole('dialog', { name: 'Изменить точку' })
@@ -527,7 +739,9 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
   })
 
   for (const width of [320, 390, 834, 1024, 1440]) {
-    test(`без горизонтальной прокрутки и с длинным названием (${width} px)`, async ({ page }) => {
+    test(`без горизонтальной прокрутки и с длинным названием (${width} px)`, async ({
+      page,
+    }, info) => {
       await page.setViewportSize({ width, height: 900 })
       await mockOwner(page)
       await page.goto('/onboarding/location')
@@ -544,14 +758,42 @@ test.describe('шаг 2 «Точки и графики» (US-M02-04)', () => {
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       )
       expect(overflow).toBeLessThanOrEqual(0)
-      if (width < 768) {
-        await expect(page.getByTestId('location-card').first()).toBeHidden()
-        await expect(page.locator('select[name="location"]')).toBeVisible()
-        await expect(page.getByTestId('location-continue')).toBeInViewport()
-      } else {
-        const box = await page.getByTestId('location-card').first().boundingBox()
-        expect(box?.height).toBe(76)
-        expect(box?.width).toBe(width >= 1024 ? 272 : 248)
+      const choices = page
+        .getByRole('group', { name: 'Выбор графика' })
+        .getByTestId('location-card')
+      await expect(choices).toHaveCount(2)
+      await expect(choices.first()).toBeVisible()
+      await expect(choices.last()).toBeVisible()
+      // The fixed CTA viewport requirement applies to the phone, as in the original contract.
+      if (width < 768) await expect(page.getByTestId('location-continue')).toBeInViewport()
+      const card = choices.last()
+      await expect(card).toContainText('Студия '.repeat(28).trim())
+      await expect(card).toHaveAttribute('aria-pressed', 'true')
+      await expect(card).toContainText(width < 768 ? '10:00–19:00 · Пн–Сб' : 'Пн–Сб · 10:00–19:00')
+      const sunday = page.getByRole('list', { name: 'Дни недели' }).locator('li[data-weekday="7"]')
+      await expect(sunday).toContainText('Выходной')
+      await expect(sunday.locator('input[type=checkbox]')).not.toBeChecked()
+      const box = (await card.boundingBox())!
+      expect(box.height).toBeGreaterThanOrEqual(width < 768 ? 58 : 70)
+      if (width >= 768) expect(box.width).toBe(width >= 1024 ? 268 : 245)
+      const edit = page.getByRole('button', {
+        name: `Изменить точку «${'Студия '.repeat(28).trim()}»`,
+        exact: true,
+      })
+      await expect(edit).toHaveText(`Изменить «${'Студия '.repeat(28).trim()}»`)
+      for (const target of [card, edit]) {
+        const clipping = await target.evaluate((element) => ({
+          horizontal: element.scrollWidth - element.clientWidth,
+          vertical: element.scrollHeight - element.clientHeight,
+        }))
+        expect(clipping).toEqual({ horizontal: 0, vertical: 0 })
+      }
+      if (info.project.name === 'chromium') {
+        await page.screenshot({
+          path: info.outputPath(`r3-long-label-${width}.png`),
+          fullPage: true,
+          animations: 'disabled',
+        })
       }
     })
   }

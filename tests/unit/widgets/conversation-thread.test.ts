@@ -105,6 +105,10 @@ describe('ConversationThread', () => {
       'Менеджер',
       'Клиент',
     ])
+    const firstMeta = bubbles[0]!.get('.message-meta')
+    expect(firstMeta.text()).toMatch(/Клиент\s*12:56/)
+    expect(bubbles[0]!.findAll('time')).toHaveLength(1)
+    expect(bubbles[0]!.element.firstElementChild).toBe(firstMeta.element)
     expect(bubbles[0]!.text()).toContain('Изображение')
     expect(bubbles[0]!.text()).toContain('Вложение недоступно')
     expect(bubbles[2]!.text()).toContain('А на какое время можно завтра?')

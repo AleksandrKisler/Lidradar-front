@@ -96,6 +96,7 @@ onBeforeUnmount(() => {
   </UiTooltip>
   <UiSheetDialog
     v-model:open="open"
+    vnext
     title="Отозвать приглашение?"
     size="sm"
     settings-redesign

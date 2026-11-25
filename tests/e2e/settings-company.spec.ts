@@ -257,9 +257,9 @@ test('US-M02-06: creating another point retains selected schedule', async ({ pag
   const radar = page.getByRole('link', { name: 'Radar', exact: true }).filter({ visible: true })
   if (!(await radar.count())) await page.getByRole('button', { name: 'Меню', exact: true }).click()
   await page.getByRole('link', { name: 'Radar', exact: true }).filter({ visible: true }).click()
-  if ((page.viewportSize()?.width ?? 1440) < 1024)
-    await page.getByRole('button', { name: 'Фильтры', exact: true }).click()
-  await expect(page.getByRole('combobox', { name: 'Точка', exact: true })).toHaveValue('')
+  const pointFilter = page.getByRole('combobox', { name: 'Точка', exact: true })
+  await expect(pointFilter).toBeVisible()
+  await expect(pointFilter).toHaveValue('')
 })
 
 test('US-M02-06: workspace switch confirms before discarding a dirty week and cancel restores selection/focus', async ({
@@ -326,7 +326,7 @@ test('US-M02-05: manager direct URL cannot expose company mutations', async ({ p
 })
 
 for (const width of [320, 344, 375, 390, 768, 834, 1023, 1024, 1440]) {
-  test(`settings controls fit ${width} with long location names`, async ({ page }) => {
+  test(`settings controls fit ${width} with long location names`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1000 })
     fixture = await settingsFixture(page, { longNames: true })
     await openSettings(page)
@@ -394,7 +394,22 @@ for (const width of [320, 344, 375, 390, 768, 834, 1023, 1024, 1440]) {
       const opens = await page.locator('input[name="opens-1"]').boundingBox()
       const closes = await page.locator('input[name="closes-1"]').boundingBox()
       expect(opens!.width).toBeCloseTo(closes!.width, 1)
-      if (width === 390) expect(opens!.width).toBe(132)
+      if (width === 390) {
+        // Approved F08 node1277:11869: row326, equal FILL fields132×46.
+        // (326 -8 -18 -3*12) /2 =132; preserve the accepted settings shell.
+        const row = await page.locator('.lr-tc').first().boundingBox()
+        expect(row!.width).toBe(326)
+        expect(opens!.width).toBe(132)
+        expect(closes!.width).toBe(132)
+        expect(opens!.height).toBe(46)
+        expect(closes!.height).toBe(46)
+        if (info.project.name === 'chromium')
+          await page.screenshot({
+            path: info.outputPath('r3-settings-fill-390.png'),
+            fullPage: true,
+            animations: 'disabled',
+          })
+      }
     }
   })
 }

@@ -7,6 +7,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { describeError, isApiError, isUnknownResult } from '@/shared/api'
 import { dayKey, formatCalendarDate, formatTime } from '@/shared/lib'
 import { UiAlert, UiButton, UiSheetDialog, UiField, UiTextarea } from '@/shared/ui'
+import { useOnboardingTariff, tariffLabel } from '@/entities/organization'
 import { roleLabel } from '@/entities/session'
 import {
   TeamRolePicker,
@@ -17,10 +18,24 @@ import {
 } from '@/entities/team'
 import { inviteMemberSchema } from '../model/schema'
 
-const props = defineProps<{ tenantId: string; timeZone: string; contextKey?: string }>()
+const props = defineProps<{
+  tenantId: string
+  timeZone: string
+  contextKey?: string
+  occupancy?: { active: number; pending: number } | null
+}>()
 const emit = defineEmits<{ issued: [invitation: IssuedInvitation] }>()
 const open = defineModel<boolean>('open', { default: false })
 const queryClient = useQueryClient()
+const { current: tariff } = useOnboardingTariff(() => (open.value ? props.tenantId : null), {
+  catalog: false,
+})
+const quotaFull = computed(
+  () =>
+    tariff.data.value?.seatLimit != null &&
+    tariff.data.value.seatUsed >= tariff.data.value.seatLimit,
+)
+
 const { defineField, handleSubmit, errors, resetForm, submitCount } = useForm({
   validationSchema: toTypedSchema(inviteMemberSchema),
   initialValues: { role: 'MANAGER', note: '' },
@@ -78,6 +93,10 @@ const onSubmit = handleSubmit(async (values) => {
   pending.value = true
   error.value = null
   try {
+    const quota = await tariff.refetch()
+    if (!current(key, version)) return
+    if (quota.isError) throw quota.error
+    if (quotaFull.value) return
     const result = await createInvitation(tenantId, {
       role: values.role,
       note: values.note || null,
@@ -85,7 +104,7 @@ const onSubmit = handleSubmit(async (values) => {
     if (!current(key, version)) return
     issued.value = result
     emit('issued', result)
-    await refreshList()
+    await Promise.all([refreshList(), tariff.refetch()])
   } catch (cause) {
     if (!current(key, version)) return
     error.value = cause
@@ -134,16 +153,55 @@ onBeforeUnmount(() => {
 <template>
   <UiSheetDialog
     v-model:open="open"
+    vnext
     :title="issued ? 'Приглашение создано' : 'Пригласить участника'"
     size="sm"
     settings-redesign
     team-redesign
     footer-fill
     :footer-inset="16"
-    :content-height="760"
+    :content-height="tariff.data.value?.assignment && !issued ? 830 : 760"
+    :content-offset-y="tariff.data.value?.assignment && !issued ? 35 : 0"
     :dismissible="!pending"
     initial-focus="input[name=role]"
   >
+    <UiAlert
+      v-if="tariff.isError.value"
+      tone="warning"
+      title="Не удалось проверить места команды"
+      class="mb-4"
+      >Повторите проверку перед созданием приглашения.<UiButton
+        variant="secondary"
+        class="mt-3"
+        @click="tariff.refetch()"
+        >Проверить места</UiButton
+      ></UiAlert
+    >
+    <section
+      v-if="tariff.data.value?.assignment"
+      class="mb-6 rounded-[10px] border p-[14px] md:-mt-6"
+      :class="quotaFull ? 'border-warning/20 bg-warning-pale' : 'border-[#c6d0cc] bg-[#e7f0eb]'"
+      role="status"
+      data-testid="invite-quota"
+    >
+      <h2
+        class="text-xl leading-[normal] font-bold"
+        :class="quotaFull ? 'text-warning' : 'text-[#1f5749]'"
+      >
+        {{ tariffLabel(tariff.data.value.assignment.tariffId) }} · Занято
+        {{ tariff.data.value.seatUsed }} из {{ tariff.data.value.seatLimit }} мест
+      </h2>
+      <p class="mt-2 text-base leading-[normal] text-[#202627]">
+        {{
+          quotaFull
+            ? 'Все места заняты. Отзовите ненужное приглашение или выберите другой тариф.'
+            : props.occupancy &&
+                props.occupancy.active + props.occupancy.pending === tariff.data.value.seatUsed
+              ? `${props.occupancy.active === 4 ? 'Четыре участника' : `Участников: ${props.occupancy.active}`}. ${props.occupancy.pending === 0 ? 'Действующих приглашений нет.' : `Действующих приглашений: ${props.occupancy.pending}.`}`
+              : 'Новое приглашение займёт одно место.'
+        }}
+      </p>
+    </section>
     <div v-if="issued" class="flex flex-col gap-4 text-sm leading-5">
       <div class="rounded-card bg-success-pale p-4 text-success" role="status">
         <p>✓ Код создан</p>
@@ -265,7 +323,9 @@ onBeforeUnmount(() => {
           type="submit"
           form="team-invite-form"
           :loading="pending"
-          :disabled="unknown || invalidNote"
+          :disabled="
+            unknown || invalidNote || quotaFull || tariff.isPending.value || tariff.isError.value
+          "
           :class="pending ? undefined : 'disabled:bg-line disabled:text-muted disabled:opacity-100'"
           >{{ pending ? 'Создаём…' : 'Создать приглашение' }}</UiButton
         ></template

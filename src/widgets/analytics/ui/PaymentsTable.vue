@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { formatAmount, formatDateTime, formatMoney, plural } from '@/shared/lib'
 import { UiButton } from '@/shared/ui'
+import arrow from './assets/arrow.svg?no-inline'
 import type { Payment } from '@/entities/report'
 import { useSessionStore } from '@/entities/session'
 
@@ -78,6 +79,11 @@ function continueList(): void {
 
 <template>
   <div class="payments-table">
+    <div class="payments-header" aria-hidden="true">
+      <span>Клиент</span><span>Связь с риском</span><span>Дата и время</span><span>Сумма</span
+      ><span>Действия</span>
+    </div>
+
     <p v-if="payments.length === 0" class="payments-empty">Подтверждённых оплат за период нет.</p>
     <template v-else>
       <ul class="payments-list" aria-label="Подтверждённые оплаты">
@@ -125,7 +131,7 @@ function continueList(): void {
               :data-payment-link="`${payment.eventId}:risk`"
               @click="emit('navigate', { eventId: payment.eventId, link: 'risk' })"
             >
-              Открыть риск
+              Открыть риск <span class="arrow-slot"><img :src="arrow" alt="" /></span>
             </RouterLink>
             <RouterLink
               v-if="payment.conversationId && session.can('conversation.read')"
@@ -139,7 +145,7 @@ function continueList(): void {
               :data-payment-link="`${payment.eventId}:conversation`"
               @click="emit('navigate', { eventId: payment.eventId, link: 'conversation' })"
             >
-              Открыть переписку
+              Открыть переписку <span class="arrow-slot"><img :src="arrow" alt="" /></span>
             </RouterLink>
           </div>
         </li>
@@ -185,8 +191,6 @@ function continueList(): void {
   min-width: 0;
 }
 .payments-list {
-  display: grid;
-  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -195,22 +199,14 @@ function continueList(): void {
   display: grid;
   min-width: 0;
   align-content: start;
-  gap: 8px;
-  padding: 16px;
-  border-radius: 12px;
-  background: #eef0f4;
   overflow-wrap: anywhere;
 }
 .payment-title {
-  font-size: 18px;
   font-weight: 600;
-  line-height: 24px;
 }
 .payment-service {
   margin-top: 4px;
   color: #565b64;
-  font-size: 14px;
-  line-height: 20px;
 }
 .amount-group {
   display: inline-block;
@@ -219,36 +215,21 @@ function continueList(): void {
 .payment-amount {
   overflow-wrap: normal;
   word-break: normal;
-  font-size: 22px;
   font-weight: 600;
-  line-height: 28px;
   font-variant-numeric: tabular-nums;
 }
 .payment-date {
   color: #565b64;
-  font-size: 13px;
-  line-height: 18px;
-}
-.payment-attribution {
-  font-size: 15px;
-  line-height: 22px;
 }
 .payment-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
 }
 .payment-link {
   display: inline-flex;
-  min-height: 46px;
   align-items: center;
-  justify-content: center;
   max-width: 100%;
-  padding: 4px;
   border-radius: 9px;
-  color: #005bb5;
-  font-size: 14px;
-  line-height: 20px;
   text-align: center;
 }
 .payment-link-risk {
@@ -271,15 +252,11 @@ function continueList(): void {
 }
 .payments-continuation {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
   margin-top: 16px;
   font-size: 15px;
   line-height: 22px;
 }
 .payments-more {
-  width: 240px;
   max-width: 100%;
 }
 .payments-count {
@@ -293,55 +270,173 @@ function continueList(): void {
   font-size: 15px;
   line-height: 22px;
 }
-@media (min-width: 640px) {
-  .payments-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (min-width: 1280px) {
+  .payment {
+    grid-template-rows: auto auto;
   }
 }
-@media (min-width: 1280px) {
-  .payments-list {
-    grid-template-columns: minmax(0, 1fr);
+.payments-header {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #f3f5f9;
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.payments-header span:not(:first-child):not(:nth-child(4)) {
+  display: none;
+}
+.payments-header span:nth-child(4) {
+  text-align: right;
+}
+.payments-list {
+  display: block;
+}
+.payment {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding: 16px 12px;
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid var(--color-line);
+  gap: 8px 16px;
+}
+.payment-title {
+  font-size: 15px;
+  line-height: 22px;
+}
+.payment-service {
+  font-size: 13px;
+  line-height: 19px;
+}
+.payment-person {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+.payment-amount {
+  grid-column: 2;
+  grid-row: 1;
+  text-align: right;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-ink);
+}
+.payment-date {
+  grid-column: 2;
+  grid-row: 2;
+  text-align: right;
+  font-size: 12px;
+  line-height: 18px;
+}
+.payment-attribution {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  font-size: 14px;
+  line-height: 20px;
+  padding-top: 8px;
+}
+.payment-attribution::before {
+  content: 'Связь с риском';
+  display: inline-block;
+  width: 40%;
+  color: var(--color-secondary);
+}
+.payment-links {
+  grid-column: 1 / -1;
+  grid-row: 4;
+  gap: 12px;
+}
+.payment-link {
+  justify-content: start;
+  min-height: 40px;
+  width: auto;
+  padding: 4px 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-link, var(--color-brand));
+}
+.payment-link .arrow-slot {
+  margin-left: 8px;
+}
+.payments-continuation {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+.payments-more {
+  border-radius: 20px;
+  min-height: 44px;
+  width: 300px;
+  font-size: 15px;
+}
+.payments-count {
+  flex: 1;
+  min-width: 100px;
+}
+@media (min-width: 1200px) {
+  .payments-header,
+  .payment {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1.75fr) minmax(0, 1.45fr) minmax(0, 1fr) minmax(
+        0,
+        1.9fr
+      );
+    gap: 16px;
+  }
+  .payments-header span:not(:first-child):not(:nth-child(4)) {
+    display: block;
   }
   .payment {
-    grid-template-columns: minmax(0, 304fr) minmax(0, 352fr) minmax(0, 160fr) minmax(0, 208fr);
-    grid-template-rows: auto auto;
     align-items: center;
-    column-gap: 16px;
-    row-gap: 4px;
-    min-height: 104px;
-    padding: 16px 0;
-    border-radius: 0;
-    background: transparent;
+    min-height: 80px;
   }
   .payment-person {
     grid-column: 1;
-    grid-row: 1 / 3;
-  }
-  .payment-service {
-    font-size: 12px;
-    line-height: 18px;
+    grid-row: 1;
   }
   .payment-attribution {
     grid-column: 2;
     grid-row: 1;
+    padding: 0;
   }
-  .payment-links {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .payment-link {
-    font-size: 12px;
-    line-height: 18px;
+  .payment-attribution::before {
+    display: none;
   }
   .payment-date {
     grid-column: 3;
-    grid-row: 1 / 3;
+    grid-row: 1;
+    text-align: left;
   }
   .payment-amount {
     grid-column: 4;
-    grid-row: 1 / 3;
-    color: #087d50;
-    text-align: right;
+    grid-row: 1;
   }
+  .payment-links {
+    grid-column: 5;
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .payment-link {
+    min-height: 28px;
+    font-size: 13px;
+    line-height: 19px;
+  }
+  .payment-link .arrow-slot {
+    display: none;
+  }
+}
+.arrow-slot {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.arrow-slot img {
+  flex-shrink: 0;
 }
 </style>

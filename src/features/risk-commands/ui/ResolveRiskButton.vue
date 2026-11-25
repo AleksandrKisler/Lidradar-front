@@ -34,8 +34,7 @@ async function confirm(): Promise<void> {
   <div>
     <UiButton
       variant="secondary"
-      class="bg-segment!"
-      block
+      class="w-full md:w-auto"
       :disabled="disabled"
       @click="open = true"
     >
@@ -43,6 +42,7 @@ async function confirm(): Promise<void> {
     </UiButton>
     <UiDialog
       v-model:open="open"
+      vnext
       title="Закрыть риск?"
       description="Риск перестанет быть активным и уйдёт из ленты Radar. История действий и исходов сохранится."
     >

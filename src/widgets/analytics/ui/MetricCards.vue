@@ -11,17 +11,17 @@ const props = withDefaults(
 const recoveredCount = computed(() => recoveredPayments(props.summary))
 const counters = computed(() => [
   {
-    label: 'Найдено рисков',
+    label: 'Найдено',
     value: props.summary.risks.detected,
-    hint: 'Обнаружены в выбранном периоде',
-    icon: true,
+    hint: 'По дате обнаружения',
   },
-  { label: 'С действием', value: props.summary.risks.acted, hint: 'Действие записано в периоде' },
+  { label: 'С действием', value: props.summary.risks.acted, hint: 'По дате действия' },
   {
-    label: 'Закрыто рисков',
+    label: 'Закрыто',
     value: props.summary.risks.resolved,
-    hint: `Ложных срабатываний: ${props.summary.risks.falsePositive}`,
+    hint: 'По дате закрытия',
   },
+  { label: 'Ложных', value: props.summary.risks.falsePositive, hint: 'За выбранный период' },
 ])
 </script>
 
@@ -61,9 +61,7 @@ const counters = computed(() => [
         role="listitem"
       >
         <p class="metric-label">
-          <UiGlyph v-if="counter.icon" name="circle-alert" class="size-4 text-muted" />{{
-            counter.label
-          }}
+          {{ counter.label }}
         </p>
         <p class="metric-value">{{ counter.value.toLocaleString('ru-RU') }}</p>
         <p class="metric-hint">{{ counter.hint }}</p>
@@ -80,12 +78,8 @@ const counters = computed(() => [
   display: grid;
   gap: 24px;
 }
-.recovered,
-.risk-metric {
-  padding: 20px 24px;
-  border-color: var(--color-analytics-line);
-}
 .recovered {
+  padding: 20px 24px;
   min-height: 140px;
   background: var(--color-analytics-accent-surface);
   border-color: var(--color-analytics-accent-border);
@@ -117,20 +111,40 @@ const counters = computed(() => [
 }
 .risk-metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-.risk-metric {
-  min-height: 140px;
 }
 @media (min-width: 1200px) {
   .recovered {
     min-height: 160px;
   }
 }
-@media (max-width: 599px) {
+.risk-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.risk-metric {
+  padding: 16px 20px;
+  min-height: 122px;
+  border: 0;
+  border-radius: 24px;
+  box-shadow: 0 4px 16px #3c587d0d;
+}
+.risk-metric .metric-label {
+  color: var(--color-secondary);
+  font-weight: 400;
+}
+.risk-metric .metric-value {
+  font-size: 32px;
+  line-height: 40px;
+  margin-top: 4px;
+}
+.risk-metric .metric-hint {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 19px;
+}
+@media (min-width: 1200px) {
   .risk-metrics {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 </style>

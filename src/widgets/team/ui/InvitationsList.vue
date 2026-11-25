@@ -42,15 +42,36 @@ function detail(invitation: Invitation) {
     ? 'Код использован. Управляйте доступом в списке участников.'
     : 'Код использован.'
 }
+function compactContact(invitation: Invitation) {
+  const created = `создано ${teamDate(invitation.createdAt, props.timeZone)}`
+  if (invitation.status === 'PENDING')
+    return `${roleLabel(invitation.role)} · ${invitationStatusLabel(invitation.status)} · ${created} · действует до ${teamDate(invitation.expiresAt, props.timeZone)}`
+  if (invitation.status === 'EXPIRED')
+    return `${invitationStatusLabel(invitation.status)} · ${created} · срок закончился ${teamDate(invitation.expiresAt, props.timeZone)}`
+  const event = invitation.status === 'REVOKED' ? invitation.revokedAt : invitation.acceptedAt
+  return `${invitationStatusLabel(invitation.status)} · ${created} · ${invitation.status === 'REVOKED' ? 'отозвано' : 'принято'} ${teamDate(event, props.timeZone)}`
+}
 </script>
 <template>
-  <ul class="divide-y divide-line" aria-label="Приглашения">
+  <ul class="divide-y divide-line lg:divide-y-0" aria-label="Приглашения">
     <li
       v-for="invitation in rows"
       :key="invitation.id"
-      class="flex min-w-0 flex-col gap-2 py-[10px]"
+      class="flex min-w-0 flex-col gap-2 py-[10px] lg:py-0"
     >
-      <div class="flex min-w-0 flex-col gap-2 md:flex-row md:items-center md:gap-5">
+      <div
+        class="hidden h-[29px] items-center justify-between gap-3 text-base leading-[22px] text-[#526363] lg:flex"
+      >
+        <p class="min-w-0 break-words">{{ compactContact(invitation) }}</p>
+        <RevokeInvitationButton
+          v-if="invitation.status === 'PENDING'"
+          :tenant-id="tenantId"
+          :invitation="invitation"
+          :time-zone="timeZone"
+          @revoked="emit('revoked', $event)"
+        />
+      </div>
+      <div class="flex min-w-0 flex-col gap-2 lg:sr-only md:flex-row md:items-center md:gap-5">
         <div class="min-w-0 flex-1">
           <p class="text-base leading-[22px] font-semibold break-words text-ink">
             {{ invitation.note || 'Приглашение в команду' }}
@@ -68,7 +89,7 @@ function detail(invitation: Invitation) {
         </div>
         <div
           v-show="invitation.status === 'PENDING'"
-          class="flex justify-end md:w-16 md:justify-center"
+          class="flex justify-end md:w-16 md:justify-center lg:hidden"
         >
           <RevokeInvitationButton
             :tenant-id="tenantId"
@@ -78,7 +99,7 @@ function detail(invitation: Invitation) {
           />
         </div>
       </div>
-      <p class="text-xs leading-[18px] text-muted">{{ detail(invitation) }}</p>
+      <p class="text-xs leading-[18px] text-muted lg:sr-only">{{ detail(invitation) }}</p>
     </li>
   </ul>
 </template>

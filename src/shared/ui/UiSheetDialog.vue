@@ -19,12 +19,20 @@ import {
 } from 'reka-ui'
 import UiIcon from './UiIcon.vue'
 import privacyClose from './assets/privacy-close.svg?no-inline'
+import vnextClose from './assets/vnext-close.svg?no-inline'
 import { useDialogReturnFocus } from './dialog-return-focus'
 import { keepTabInside } from './UiDialog.vue'
 
 const props = withDefaults(
   defineProps<{
     title: string
+    /** Явно сохраняет V2 тему после телепортации за пределы страницы. */
+    vnext?: boolean | undefined
+    /** Accepted V2 outlined close control; other consumers keep their own approved variant. */
+    outlinedClose?: boolean | undefined
+    outlinedCloseSize?: 44 | 46 | undefined
+    /** D2 r14: inset mobile form only in the onboarding location step. */
+    onboardingLocation?: boolean | undefined
     description?: string | undefined
     /** Ширина карточки от планшета: 640, 760, 960 или 1120 px. */
     size?: 'sm' | 'md' | 'lg' | 'xl' | undefined
@@ -57,6 +65,8 @@ const props = withDefaults(
     /** Wide Privacy geometry; its mobile sheet uses the same content and command model. */
     privacyWide?: boolean | undefined
     contentHeight?: number | undefined
+    /** Accepted vertical offset for a fixed-height settings dialog; default placement is unchanged. */
+    contentOffsetY?: number | undefined
     footerInset?: number | undefined
     returnFocus?: (() => HTMLElement | null) | undefined
     success?: boolean | undefined
@@ -64,6 +74,10 @@ const props = withDefaults(
   }>(),
   {
     description: '',
+    vnext: false,
+    outlinedClose: false,
+    outlinedCloseSize: 46,
+    onboardingLocation: false,
     size: 'md',
     dismissible: true,
     initialFocus: undefined,
@@ -79,6 +93,7 @@ const props = withDefaults(
     settingsRedesign: false,
     teamRedesign: false,
     contentHeight: undefined,
+    contentOffsetY: 0,
     footerInset: undefined,
     returnFocus: undefined,
     success: false,
@@ -87,6 +102,14 @@ const props = withDefaults(
     privacyWide: false,
   },
 )
+
+// An accepted offset must still leave the existing 24px viewport margin on short screens.
+const verticalOffset = computed(() => {
+  if (!props.contentOffsetY) return undefined
+  if (!props.contentHeight) return `${props.contentOffsetY}px`
+  const room = `max(0px, calc((var(--vh) - ${props.contentHeight}px) / 2 - 24px))`
+  return `clamp(calc(-1 * ${room}), ${props.contentOffsetY}px, ${room})`
+})
 
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ closeAutoFocus: [event: Event] }>()
@@ -151,6 +174,8 @@ function guard(event: Event): void {
           'fixed inset-0 z-50 flex h-dvh w-full flex-col bg-paper',
           entityForm ? '' : 'shadow-xl',
           'lr-sc',
+          vnext ? 'vnext' : '',
+          onboardingLocation ? 'lr-sheet-onboarding-location' : '',
           concealed ? 'invisible' : '',
           formLayout ? 'lr-sl md:border md:border-line' : '',
           success ? 'lr-ss' : '',
@@ -158,12 +183,15 @@ function guard(event: Event): void {
         :style="{
           '--sw': `${widths[size]}px`,
           '--st': settingsRedesign
-            ? '50%'
+            ? contentOffsetY
+              ? 'calc(50% + var(--s-offset))'
+              : '50%'
             : size === 'xl'
               ? 'calc(50% + 52px)'
               : tabletAsDesktop
                 ? '50%'
                 : 'calc(50% + 2.5rem)',
+          '--s-offset': verticalOffset,
           '--sh':
             settingsRedesign && contentHeight
               ? `${contentHeight}px`
@@ -173,7 +201,13 @@ function guard(event: Event): void {
           '--ss-h': `${successHeight}px`,
           '--vh': viewport[0],
           '--vt': viewport[1],
-          borderRadius: privacyDesktop ? (privacyWide ? '16px' : '0') : undefined,
+          borderRadius: teamRedesign
+            ? '18px'
+            : privacyDesktop
+              ? privacyWide
+                ? '16px'
+                : '0'
+              : undefined,
           boxShadow: privacyDesktop ? 'none' : undefined,
         }"
         @escape-key-down="guard"
@@ -211,7 +245,13 @@ function guard(event: Event): void {
           <DialogTitle
             :class="[
               'min-w-0 font-semibold text-ink',
-              footerFill ? 'text-xl leading-7' : 'text-2xl',
+              teamRedesign
+                ? 'text-xl leading-6'
+                : vnext
+                  ? 'text-[23px] leading-[30px]'
+                  : footerFill
+                    ? 'text-xl leading-7'
+                    : 'text-2xl',
               success ? 'sr-only' : '',
             ]"
             >{{ title }}</DialogTitle
@@ -230,20 +270,25 @@ function guard(event: Event): void {
                     margin: 0,
                     opacity: dismissible ? undefined : 0.35,
                   }
-                : undefined
+                : outlinedClose
+                  ? { '--lr-close-size': `${outlinedCloseSize}px` }
+                  : undefined
             "
             :class="[
               'flex shrink-0 items-center justify-center rounded-full text-muted hover:text-ink',
-              formLayout
-                ? 'h-input w-input'
-                : 'col-start-2 size-8 bg-segment md:col-start-3 mr-1.5 md:mr-[7px]',
+              outlinedClose
+                ? 'lr-outlined-close col-start-2 md:col-start-3'
+                : formLayout
+                  ? 'h-input w-input'
+                  : 'col-start-2 size-8 bg-segment md:col-start-3 mr-1.5 md:mr-[7px]',
               success ? 'ml-auto' : '',
-              formLayout && !dismissible ? 'opacity-45' : '',
+              (formLayout || outlinedClose) && !dismissible ? 'opacity-45' : '',
             ]"
             aria-label="Закрыть"
           >
+            <img v-if="outlinedClose" :src="vnextClose" alt="" />
             <UiIcon
-              v-if="!privacyDesktop"
+              v-else-if="!privacyDesktop"
               name="close"
               :class="formLayout ? 'size-7 rounded-full bg-segment p-1' : 'size-5'"
             />
@@ -354,6 +399,18 @@ function guard(event: Event): void {
 </template>
 
 <style>
+.lr-sl .lr-outlined-close,
+.lr-sc .lr-outlined-close {
+  width: var(--lr-close-size, 46px);
+  height: var(--lr-close-size, 46px);
+  min-width: var(--lr-close-size, 46px);
+  min-height: var(--lr-close-size, 46px);
+  box-sizing: border-box;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--color-control-border, #748298);
+  background: white;
+}
 .lr-sl {
   top: var(--vt);
   height: var(--vh);
@@ -369,8 +426,11 @@ function guard(event: Event): void {
     translate: -50% -50%;
     border-radius: var(--radius-3xl);
   }
+  .lr-sc.vnext {
+    border-radius: 24px;
+  }
   .lr-sl {
-    top: calc(var(--vt) + var(--vh) / 2);
+    top: calc(var(--vt) + var(--vh) / 2 + var(--s-offset, 0px));
     border-radius: 18px;
     max-height: calc(var(--vh) - 48px);
   }
@@ -382,6 +442,58 @@ function guard(event: Event): void {
     box-sizing: content-box;
     padding: 12px;
     margin: -12px;
+  }
+}
+</style>
+
+<style>
+@media (max-width: 767px) {
+  .lr-sheet-onboarding-location {
+    inset: 52px 16px auto;
+    width: calc(100% - 32px);
+    height: auto;
+    max-height: calc(100dvh - 104px);
+    border: 1px solid var(--color-line);
+    border-radius: 24px;
+    box-shadow: 0 16px 48px #3c587d1f;
+  }
+  .lr-sheet-onboarding-location > header {
+    height: 48px;
+    min-height: 48px;
+    align-items: flex-start;
+    padding: 18px 20px 0;
+  }
+  .lr-sheet-onboarding-location .sheet-body {
+    padding: 14px 20px 0;
+  }
+  .lr-sheet-onboarding-location .sheet-body > p:first-child {
+    margin-bottom: 14px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .lr-sheet-onboarding-location > header > button {
+    position: absolute;
+    top: 10px;
+    right: 20px;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--color-line);
+    border-radius: 9999px;
+  }
+  .lr-sheet-onboarding-location > header > button svg {
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+  .lr-sheet-onboarding-location > footer {
+    margin-inline: 20px;
+    padding-inline: 0;
+  }
+  .lr-sheet-onboarding-location > footer > div {
+    flex-direction: row;
+    gap: 12px;
+  }
+  .lr-sheet-onboarding-location > footer > div > * {
+    flex: 1;
   }
 }
 </style>

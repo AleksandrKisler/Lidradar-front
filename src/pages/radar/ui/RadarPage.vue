@@ -7,8 +7,8 @@
  * Фильтры по статусу с счётчиками из макета не выводятся: сводка не
  * содержит разбивки по статусам (см. docs/frontend-v2/STATUS.md).
  */
-import { computed, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useRealtimeState } from '@/shared/api'
 import { UiGlyph, UiSpinner } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
@@ -24,9 +24,11 @@ import {
   type RiskFilters as Filters,
 } from '@/entities/risk'
 import { RadarSummary } from '@/widgets/radar-summary'
-import { RiskFeed, RiskFilters, RiskStatusTabs } from '@/widgets/risk-feed'
+import { RiskFeed, RiskFilters } from '@/widgets/risk-feed'
 import { OnboardingBanner } from '@/widgets/onboarding-progress'
 import { parseRiskFeedStatus, parseRiskFilters, riskFiltersToQuery } from '../model/filters-query'
+
+import { saveFeedPosition, readFeedPosition } from '../model/feed-position'
 
 const session = useSessionStore()
 const route = useRoute()
@@ -60,6 +62,18 @@ const realtime = useRealtimeState()
 const autoRefreshDown = computed(() => realtime.value === 'backoff' || realtime.value === 'offline')
 const refreshing = computed(() => summary.isFetching.value || feed.value?.refreshing === true)
 const loadedAt = computed(() => feed.value?.loadedAt ?? null)
+onBeforeRouteLeave(() => {
+  if (tenantId.value) saveFeedPosition(tenantId.value, route.fullPath, window.scrollY)
+})
+let restored = false
+watch(loadedAt, async (value) => {
+  if (!value || restored || !tenantId.value) return
+  restored = true
+  const top = readFeedPosition(tenantId.value, route.fullPath)
+  if (top === undefined) return
+  await nextTick()
+  requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo({ top })))
+})
 
 const locationNames = computed(() =>
   Object.fromEntries((locations.data.value ?? []).map((location) => [location.id, location.name])),
@@ -82,11 +96,12 @@ function refresh(): void {
 <template>
   <!-- Интервал между секциями: телефон 16 px (Figma 630:7214), планшет и desktop 24 px.
        С планшета заголовок и подзаголовок — две строки, обновление справа на обе (Figma 630:6182). -->
-  <div class="flex flex-col gap-4 md:gap-6">
+  <!-- Позицию возврата восстанавливает страница: browser anchoring не должен сдвигать её при смене оболочки. -->
+  <div class="vnext flex flex-col gap-4 md:gap-5 lg:gap-6" style="overflow-anchor: none">
     <header
       class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 md:gap-y-1.5 lg:min-h-20"
     >
-      <h1 class="text-[32px] leading-10 font-semibold text-ink lg:text-[38px] lg:leading-[46px]">
+      <h1 class="text-[32px] leading-10 font-semibold text-ink md:text-[44px] md:leading-[55px]">
         Radar
       </h1>
       <div class="flex items-center gap-3 md:col-start-2 md:row-span-2 md:row-start-1">
@@ -116,7 +131,7 @@ function refresh(): void {
           >
         </button>
       </div>
-      <p class="col-span-2 text-[15px] leading-[22px] text-muted md:col-span-1 md:row-start-2">
+      <p class="col-span-2 text-[17px] leading-6 text-muted md:col-span-1 md:row-start-2">
         Риски в переписке, которым нужно ваше внимание
       </p>
     </header>
@@ -145,16 +160,7 @@ function refresh(): void {
       :total="status ? undefined : summary.data.value?.openRisks"
       :location-names="locationNames"
     >
-      <template #filters-button>
-        <RiskFilters
-          variant="panel"
-          :model-value="filters"
-          :locations="locations.data.value ?? []"
-          @update:model-value="setFilters"
-        />
-      </template>
       <template #filters>
-        <RiskStatusTabs class="lg:hidden" :model-value="status" @update:model-value="setStatus" />
         <RiskFilters
           :model-value="filters"
           :status="status"
@@ -166,3 +172,9 @@ function refresh(): void {
     </RiskFeed>
   </div>
 </template>
+
+<style scoped>
+.vnext {
+  --color-muted: #556176;
+}
+</style>

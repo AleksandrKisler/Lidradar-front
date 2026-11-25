@@ -12,3 +12,7 @@ test-results/
 artifacts/
 __pycache__/
 *.py[cod]
+
+
+# Локальные PDF бизнес-плана
+/output/pdf/ЛидРадар — бизнес-план*.pdf

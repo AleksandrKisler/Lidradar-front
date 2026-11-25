@@ -44,17 +44,25 @@ const emit = defineEmits<{
 const settingsDialog = computed(() => props.variant === 'dialog' && props.context !== 'onboarding')
 const fieldLabelClass = computed(() =>
   props.context === 'onboarding'
-    ? 'max-md:text-base max-md:leading-6'
+    ? 'max-md:text-base max-md:leading-[22px]'
     : settingsDialog.value
       ? ''
       : 'max-lg:text-base max-lg:leading-6',
 )
 const fieldDescriptionClass = computed(() =>
   props.variant === 'dialog' && props.context === 'onboarding'
-    ? 'max-md:text-base max-md:leading-6'
+    ? 'max-md:text-[15px] max-md:leading-[22px] max-md:font-medium'
     : '',
 )
-const zones = timeZoneOptions()
+const zones = computed(() =>
+  timeZoneOptions().map((item) => ({
+    ...item,
+    label:
+      props.context === 'onboarding' && item.label.includes(' · ')
+        ? `${item.label.replace(' · ', ' (')})`
+        : item.label,
+  })),
+)
 const save = useSaveLocation()
 
 const { defineField, handleSubmit, errors } = useForm({
@@ -171,6 +179,7 @@ async function onSubmit(event: Event) {
     :class="[
       settingsDialog ? 'lr-lf' : '',
       variant === 'dialog' ? 'flex flex-col gap-4' : 'flex flex-col gap-5',
+      context === 'onboarding' ? 'onboarding-location-form' : '',
     ]"
     novalidate
     @submit.prevent="onSubmit"
@@ -180,6 +189,7 @@ async function onSubmit(event: Event) {
       :label-class="fieldLabelClass"
       :description-class="fieldDescriptionClass"
       :muted-description="settingsDialog"
+      :required="context === 'onboarding'"
       label="Название точки"
       :label-style="variant === 'dialog' ? 'compact' : 'default'"
       :error="errors.name"
@@ -213,23 +223,41 @@ async function onSubmit(event: Event) {
         :disabled="isSubmitting"
       />
     </UiField>
-    <div :class="variant === 'dialog' ? 'grid grid-cols-2 gap-4' : 'grid gap-5 sm:grid-cols-2'">
+    <div
+      :class="
+        variant === 'dialog'
+          ? context === 'onboarding'
+            ? 'onboarding-thresholds grid grid-cols-1 gap-4 md:grid-cols-2'
+            : 'grid grid-cols-2 gap-4'
+          : 'grid gap-5 sm:grid-cols-2'
+      "
+    >
       <UiField
         v-slot="{ id, describedBy, invalid }"
         :label-class="fieldLabelClass"
         :description-class="fieldDescriptionClass"
         :muted-description="settingsDialog"
-        :label="variant === 'dialog' ? 'Нет ответа' : 'Порог ответа, минут'"
+        :label="
+          variant === 'dialog'
+            ? context === 'onboarding'
+              ? 'Нет ответа, мин'
+              : 'Нет ответа'
+            : 'Порог ответа, минут'
+        "
         :touch-help="settingsDialog"
         :help="
-          variant === 'dialog'
-            ? settingsDialog
-              ? 'Через сколько рабочих минут ожидания ответа клиенту появляется риск «Нет ответа». Вне графика точки время не считается.'
-              : 'Дольше — появится риск «нет ответа клиенту». Считается только в рабочее время точки.'
-            : undefined
+          context === 'onboarding'
+            ? undefined
+            : variant === 'dialog'
+              ? settingsDialog
+                ? 'Через сколько рабочих минут ожидания ответа клиенту появляется риск «Нет ответа». Вне графика точки время не считается.'
+                : 'Дольше — появится риск «нет ответа клиенту». Считается только в рабочее время точки.'
+              : undefined
         "
         :label-style="variant === 'dialog' ? 'compact' : 'default'"
-        description="От 1 до 1 440 рабочих минут"
+        :description="
+          context === 'onboarding' ? 'Если клиент ждёт ответа.' : 'От 1 до 1 440 рабочих минут'
+        "
         :error="errors.responseThresholdMinutes"
       >
         <div class="relative">
@@ -245,6 +273,7 @@ async function onSubmit(event: Event) {
             :disabled="isSubmitting"
           />
           <span
+            v-if="context !== 'onboarding'"
             class="pointer-events-none absolute top-1/2 -translate-y-1/2 text-field"
             :class="suffixClass"
             :style="{
@@ -262,17 +291,27 @@ async function onSubmit(event: Event) {
         :label-class="fieldLabelClass"
         :description-class="fieldDescriptionClass"
         :muted-description="settingsDialog"
-        :label="variant === 'dialog' ? 'Следующий шаг' : 'Ожидание следующего шага, рабочих минут'"
+        :label="
+          variant === 'dialog'
+            ? context === 'onboarding'
+              ? 'Следующий шаг, мин'
+              : 'Следующий шаг'
+            : 'Ожидание следующего шага, рабочих минут'
+        "
         :touch-help="settingsDialog"
         :help="
-          variant === 'dialog'
-            ? settingsDialog
-              ? 'Через сколько рабочих минут без следующего действия появляется риск «Следующий шаг». Вне графика точки время не считается.'
-              : 'Через сколько рабочего времени напомнить о договорённости, если следующий шаг ещё не сделан. Например, клиент не подтвердил время или точка не ответила на просьбу о переносе.'
-            : undefined
+          context === 'onboarding'
+            ? undefined
+            : variant === 'dialog'
+              ? settingsDialog
+                ? 'Через сколько рабочих минут без следующего действия появляется риск «Следующий шаг». Вне графика точки время не считается.'
+                : 'Через сколько рабочего времени напомнить о договорённости, если следующий шаг ещё не сделан. Например, клиент не подтвердил время или точка не ответила на просьбу о переносе.'
+              : undefined
         "
         :label-style="variant === 'dialog' ? 'compact' : 'default'"
-        description="От 1 до 1 440 рабочих минут"
+        :description="
+          context === 'onboarding' ? 'Если нет следующего действия.' : 'От 1 до 1 440 рабочих минут'
+        "
         :help-align-end="true"
         :error="errors.agreementThresholdMinutes"
       >
@@ -289,6 +328,7 @@ async function onSubmit(event: Event) {
             :disabled="isSubmitting"
           />
           <span
+            v-if="context !== 'onboarding'"
             class="pointer-events-none absolute top-1/2 -translate-y-1/2 text-field"
             :class="suffixClass"
             :style="{
@@ -302,6 +342,9 @@ async function onSubmit(event: Event) {
         </div>
       </UiField>
     </div>
+    <p v-if="context === 'onboarding'" class="text-base leading-[22px] text-secondary">
+      От 1 до 1 440 минут. Вне графика точки время не считается.
+    </p>
     <UiField
       v-if="location && variant === 'dialog'"
       v-slot="{ id, describedBy }"
@@ -321,18 +364,10 @@ async function onSubmit(event: Event) {
       />
     </UiField>
     <p
-      v-if="location && variant === 'dialog'"
-      :class="
-        context === 'onboarding'
-          ? 'text-sm leading-5 text-muted max-md:text-base max-md:leading-6 max-md:font-semibold'
-          : 'text-sm leading-5 text-muted'
-      "
+      v-if="location && variant === 'dialog' && context !== 'onboarding'"
+      class="text-sm leading-5 text-muted"
     >
-      {{
-        context === 'onboarding'
-          ? 'График этой точки настраивается справа на шаге «Точка и график».'
-          : 'График этой точки настраивается отдельно, на странице «Компания и график».'
-      }}
+      График этой точки настраивается отдельно, на странице «Компания и график».
     </p>
     <label v-if="location && variant !== 'dialog'" class="flex items-center gap-2 text-sm text-ink">
       <input
@@ -387,5 +422,25 @@ async function onSubmit(event: Event) {
 .lr-lf :is(input, select):disabled {
   background-color: var(--color-canvas);
   opacity: 0.5;
+}
+</style>
+
+<style scoped>
+@media (max-width: 767px) {
+  .onboarding-location-form {
+    gap: 14px;
+  }
+  .onboarding-location-form .onboarding-thresholds {
+    row-gap: 6px;
+  }
+  .onboarding-location-form .onboarding-thresholds :deep(.ui-field > p) {
+    margin-top: -2px;
+  }
+  .onboarding-location-form :deep(.ui-field) {
+    gap: 6px;
+  }
+  .onboarding-location-form :deep(.text-base) {
+    line-height: 22px;
+  }
 }
 </style>

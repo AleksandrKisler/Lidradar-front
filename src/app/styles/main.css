@@ -189,3 +189,78 @@
   mask-image: conic-gradient(#000 var(--ring-sweep), transparent var(--ring-sweep));
   animation: ring-reveal 0.9s cubic-bezier(0.05, 0.7, 0.1, 1) both;
 }
+
+/* Approved UI Kit vNext, scoped to the three sections in the 23.11.2026 brief. */
+.vnext {
+  --color-ink: #202b3e;
+  --color-secondary: #202b3e;
+  --color-link: #003e8c;
+  --color-brand: #0066d6;
+  --color-line: #ccd6e5;
+  --color-panel: #f3f5f9;
+  --color-canvas: #f3f5f9;
+  --color-warning: #785018;
+  --color-warning-pale: #fff7ea;
+  --color-success: #21775c;
+  --color-success-pale: #ebf7f1;
+  --radius-card: 24px;
+  --radius-field: 16px;
+  --radius-button: 20px;
+  --text-field: 15px;
+  --text-field--line-height: 22px;
+  color: var(--color-ink);
+}
+.vnext .ui-input {
+  border-color: #748298;
+  padding-inline: 12px;
+  font-size: 16px;
+  line-height: 22px;
+}
+.vnext .ui-input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+.vnext .ui-input[type='password'] {
+  padding-right: 46px;
+}
+.vnext .ui-field {
+  gap: 6px;
+}
+.vnext .ui-field label {
+  line-height: 22px;
+}
+.vnext .ui-field > p:empty {
+  margin-top: -6px;
+}
+.vnext .ui-field > p:not(:empty) {
+  font-size: 15px;
+  line-height: 22px;
+}
+.vnext .ui-button {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.vnext select.ui-select-chevron {
+  border-color: #748298;
+  padding-left: 12px;
+  font-size: 16px;
+  line-height: 22px;
+  background-image: url('../../shared/ui/assets/vnext/chevron.svg');
+  background-size: auto;
+  background-position: right 16px center;
+}
+.vnext select.ui-select-chevron[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+.vnext .ui-alert {
+  border: 0;
+  padding: 16px;
+  font-size: 16px;
+  line-height: 22px;
+}
+.vnext .ui-alert-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}

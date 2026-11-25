@@ -21,7 +21,8 @@ describe('карточка риска в ленте', () => {
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     })
     expect(wrapper.text()).toContain('Договорённость требует внимания')
-    expect(wrapper.text()).toContain('Услуга не уточнена · Telegram')
+    expect(wrapper.get('.risk-context').text()).toContain('Услуга не уточнена')
+    expect(wrapper.get('.risk-context').text()).toContain('Telegram')
     expect(wrapper.text()).toContain('Неизвестна')
     expect(wrapper.text()).toContain('Сумма сделки')
     expect(wrapper.text()).toContain('Точка пока не подтвердила перенос записи')
@@ -108,7 +109,8 @@ describe('строка списка не содержит лишнего тек�
     })
     const action = wrapper.findAll('a').find((link) => link.attributes('aria-label'))!
     expect(action.element.parentElement!.textContent).not.toMatch(/>\s*$/)
-    expect(action.element.nextSibling).toBeNull()
+    expect(action.element.parentElement!.textContent).toContain('Потенциал сделки')
+    expect(action.element.parentElement!.textContent).toContain('5\u00a0000')
     wrapper.unmount()
   })
 })
@@ -127,14 +129,49 @@ describe('подпись карточки: услуга и точка', () => {
     expect(tile.text()).toContain('Полировка · Тверская')
     expect(tile.text()).not.toContain('Полировка · Тверская · Telegram')
     const list = mount(RiskCard, { props: { ...base, view: 'list', locationNames }, global })
-    expect(list.text()).toContain('Полировка · Тверская · Telegram')
+    expect(list.get('.risk-context').text()).toContain('Полировка · Тверская')
+    expect(list.get('.risk-context').text()).toContain('Telegram')
     tile.unmount()
     list.unmount()
   })
 
   it('без имени точки остаётся канал, как раньше', () => {
     const wrapper = mount(RiskCard, { props: { ...base }, global })
-    expect(wrapper.text()).toContain('Полировка · Telegram')
+    expect(wrapper.get('.risk-context').text()).toContain('Полировка')
+    expect(wrapper.get('.risk-context').text()).toContain('Telegram')
     wrapper.unmount()
+  })
+})
+
+describe('D4 источник VK', () => {
+  it('сохраняет название подключения и канал в плитке и строке при одинаковом имени клиента', () => {
+    for (const view of ['tiles', 'list'] as const) {
+      const card = toRiskCard({
+        ...riskDetailFixture,
+        channel: {
+          ...riskDetailFixture.channel!,
+          provider: 'VK_COMMUNITY',
+          name: 'Продажи Севера',
+        },
+      })
+      const wrapper = mount(RiskCard, {
+        props: { card, view, timeZone: 'UTC', now: new Date() },
+        global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+      })
+      expect(wrapper.get('.risk-context').text()).toContain('VK · Продажи Севера')
+      expect(wrapper.findAll('a')).toHaveLength(1)
+      wrapper.unmount()
+    }
+  })
+})
+
+describe('источник вне Telegram/VK', () => {
+  it('сохраняет подпись песочницы и не объявляет её Telegram', () => {
+    const card = toRiskCard({
+      ...riskDetailFixture,
+      channel: { ...riskDetailFixture.channel!, provider: 'TEST', name: 'Песочница' },
+    })
+    expect(card.providerLabel).toBeNull()
+    expect(card.channelName).toBe('Песочница')
   })
 })

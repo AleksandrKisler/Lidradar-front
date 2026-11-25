@@ -83,8 +83,21 @@ export function checkConnectionHealth(
   )
 }
 
-export function useConnectionsQuery(tenantId: MaybeRefOrGetter<string | null>) {
-  return useQuery({
+export function useConnectionsQuery(
+  tenantId: MaybeRefOrGetter<string | null>,
+  options: { pollVK?: boolean } = {},
+) {
+  return useQuery<ChannelConnection[]>({
+    refetchInterval: options.pollVK
+      ? (query) =>
+          query.state.data?.some(
+            (item) =>
+              item.provider === 'VK_COMMUNITY' &&
+              ['CHECKING', 'RECOVERING'].includes(item.vk?.phase ?? ''),
+          )
+            ? 4000
+            : false
+      : false,
     queryKey: computed(() => integrationKeys.list(toValue(tenantId) ?? '')),
     queryFn: ({ signal }) => fetchConnections(toValue(tenantId)!, signal),
     enabled: computed(() => toValue(tenantId) !== null),
@@ -103,4 +116,18 @@ export function useConnectionHealthQuery(
       fetchConnectionHealth(toValue(tenantId)!, toValue(connectionId)!, signal),
     enabled: computed(() => toValue(tenantId) !== null && toValue(connectionId) !== null),
   })
+}
+
+/** Повтор проверки существующего VK: один ID подключения и его текущая generation. */
+export function repairVKConnection(
+  tenantId: string,
+  connectionId: string,
+  body: import('@/shared/api').Schema<'RepairVK'>,
+): Promise<ChannelConnection> {
+  return unwrap(
+    apiClient.POST('/api/v1/integrations/{connectionId}/repair', {
+      params: { header: { 'X-Tenant-ID': tenantId }, path: { connectionId } },
+      body,
+    }),
+  )
 }

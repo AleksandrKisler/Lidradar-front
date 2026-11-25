@@ -20,7 +20,13 @@ defineProps<{
     class="flex flex-col"
     :class="scrollingTabs && !compactMobileTitle ? 'gap-5 md:gap-6' : 'gap-6'"
   >
-    <header class="flex flex-col" :class="scrollingTabs ? 'gap-2' : 'gap-1.5'">
+    <header
+      class="flex flex-col"
+      :class="[
+        scrollingTabs ? 'gap-2' : 'gap-1.5',
+        $slots.aside ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-6' : '',
+      ]"
+    >
       <div class="flex items-center gap-2">
         <h1
           tabindex="-1"
@@ -33,10 +39,19 @@ defineProps<{
       </div>
       <p
         class="text-sm leading-5 text-muted"
-        :class="scrollingTabs ? '' : 'md:text-[15px] md:leading-[22px] lg:text-sm lg:leading-5'"
+        :class="[
+          scrollingTabs ? '' : 'md:text-[15px] md:leading-[22px] lg:text-sm lg:leading-5',
+          $slots.aside ? 'lg:col-start-1 lg:row-start-2' : '',
+        ]"
       >
-        {{ subtitle }}
+        <slot name="subtitle">{{ subtitle }}</slot>
       </p>
+      <div
+        v-if="$slots.aside"
+        class="hidden min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block"
+      >
+        <slot name="aside" />
+      </div>
     </header>
     <SettingsTabs
       v-if="!hideTabs"

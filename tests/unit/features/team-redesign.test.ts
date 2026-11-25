@@ -4,7 +4,21 @@ import { QueryClient, VueQueryPlugin, useQuery } from '@tanstack/vue-query'
 import { defineComponent, h, ref } from 'vue'
 import { ApiError } from '@/shared/api'
 import { createInvitation, teamKeys, type Invitation, type IssuedInvitation } from '@/entities/team'
+import { fetchOrganizationTariff } from '@/entities/organization/api/organization-api'
 import { InviteMemberDialog } from '@/features/team/invite-member'
+vi.mock('@/entities/organization/api/organization-api', async (original) => ({
+  ...(await original<typeof import('@/entities/organization/api/organization-api')>()),
+  fetchOrganizationTariff: vi.fn(async () => ({
+    required: false,
+    assignment: { tariffId: 'GROWTH', termsVersion: 'terms-1', revision: 1 },
+    locationUsed: 1,
+    locationLimit: 2,
+    sourceUsed: 2,
+    sourceLimit: 4,
+    seatUsed: 4,
+    seatLimit: 5,
+  })),
+}))
 vi.mock('@/entities/team', async (original) => ({
   ...(await original<typeof import('@/entities/team')>()),
   createInvitation: vi.fn(),
@@ -57,6 +71,7 @@ function setup() {
   return { wrapper, client }
 }
 beforeEach(() => {
+  vi.mocked(fetchOrganizationTariff).mockClear()
   vi.mocked(createInvitation).mockReset()
   vi.mocked(createInvitation).mockResolvedValue(issued)
 })
@@ -173,4 +188,31 @@ describe('R54 одноразовый код и контекст', () => {
       expect(dialog().find('[data-testid=invitation-code]').exists()).toBe(false)
     },
   )
+  it('последнее место перечитывается перед выпуском, полная квота блокирует команду', async () => {
+    setup()
+    await settle()
+    expect(dialog().text()).toContain('Занято 4 из 5 мест')
+    vi.mocked(fetchOrganizationTariff).mockResolvedValueOnce({
+      required: false,
+      assignment: {
+        tenantId: 't1',
+        tariffId: 'GROWTH',
+        termsVersion: 'terms-1',
+        revision: 1,
+        selectedBy: 'u1',
+        selectedAt: '2026-11-24T00:00:00Z',
+      },
+      locationUsed: 1,
+      locationLimit: 2,
+      sourceUsed: 2,
+      sourceLimit: 4,
+      seatUsed: 5,
+      seatLimit: 5,
+    })
+    await dialog().get('form').trigger('submit')
+    await settle()
+    expect(createInvitation).not.toHaveBeenCalled()
+    expect(dialog().text()).toContain('Занято 5 из 5 мест')
+    expect(button('Создать приглашение').attributes('disabled')).toBeDefined()
+  })
 })

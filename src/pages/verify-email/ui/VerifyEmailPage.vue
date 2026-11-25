@@ -12,7 +12,7 @@ import { describeError, isApiError } from '@/shared/api'
 import { readFragmentToken } from '@/shared/lib'
 import { UiAlert, UiButton, UiCard, UiSpinner } from '@/shared/ui'
 import { useSessionStore, verifyEmail } from '@/entities/session'
-import { AuthCardHeader, ResendVerificationButton } from '@/features/auth-session'
+import { AuthCardHeader, AuthLegalLinks, ResendVerificationButton } from '@/features/auth-session'
 
 const props = defineProps<{
   /** Первичная загрузка сессии: каркас страницы без запроса подтверждения. */
@@ -76,7 +76,7 @@ function proceed(): void {
 </script>
 
 <template>
-  <UiCard :padded="false" class="flex flex-col gap-6 p-[23px] md:p-[31px]">
+  <UiCard :padded="false" class="auth-card flex flex-col gap-6 p-[23px] md:p-[31px]">
     <!-- Первичная загрузка сессии (Figma «Первичная загрузка») -->
     <template v-if="loading">
       <AuthCardHeader
@@ -90,7 +90,7 @@ function proceed(): void {
       </AuthCardHeader>
       <!-- Каркас: кнопка недоступна, пока страница не загрузилась (Figma «Первичная загрузка»). -->
       <div
-        class="-mt-2 flex h-[46px] items-center justify-center rounded-button border border-line bg-paper text-field leading-5 font-medium text-muted"
+        class="-mt-2 flex h-[46px] items-center justify-center rounded-button bg-panel text-field leading-[22px] font-semibold text-ink"
       >
         Вернуться ко входу
       </div>
@@ -154,5 +154,6 @@ function proceed(): void {
         <UiButton block @click="confirm">Повторить проверку</UiButton>
       </div>
     </template>
+    <AuthLegalLinks divider />
   </UiCard>
 </template>

@@ -184,6 +184,30 @@ for (const [device, width, height] of [
   test(`аналитика: три вкладки, общий период и изображения ${device}`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await page.goto(path)
+    if (width >= 768) {
+      const sidebar = page.getByRole('complementary')
+      await expect(sidebar).toBeVisible()
+      const sections = sidebar.getByRole('navigation', { name: 'Разделы' })
+      for (const label of ['Аналитика', 'Интеграции']) {
+        const link = sections.getByRole('link', { name: label, exact: true })
+        await expect(link).toBeVisible()
+        const text = link.locator('span').last()
+        const box = await text.boundingBox()
+        const lineHeight = await text.evaluate((node) =>
+          Number.parseFloat(getComputedStyle(node).lineHeight),
+        )
+        expect(box!.height).toBeLessThanOrEqual(lineHeight + 1)
+      }
+      const workspace = sidebar.getByText('Рабочее пространство', { exact: true })
+      const navBox = await sections.boundingBox()
+      const workspaceBox = await workspace.boundingBox()
+      const sideBox = await sidebar.boundingBox()
+      expect(workspaceBox!.y).toBeGreaterThan(navBox!.y + navBox!.height)
+      expect(workspaceBox!.y).toBeGreaterThan(sideBox!.y + sideBox!.height / 2)
+      const current = sections.getByRole('link', { name: 'Аналитика', exact: true })
+      await expect(current).toHaveAttribute('aria-current', 'page')
+      await expect(current).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.72)')
+    }
     for (const [tab, label] of [
       ['overview', 'Обзор'],
       ['quality', 'Риски и качество'],
@@ -589,7 +613,10 @@ test('аналитика: 401 при refresh закрывает данные и 
 }) => {
   await page.goto('/radar')
   const menu = page.getByRole('button', { name: 'Меню', exact: true })
-  if (await menu.isVisible()) await menu.click()
+  if ((page.viewportSize()?.width ?? 1280) < 1024) {
+    await expect(menu).toBeVisible()
+    await menu.click()
+  }
   await page.getByRole('link', { name: 'Аналитика', exact: true }).click()
   await page.getByRole('tab', { name: 'Оплаты', exact: true }).click()
   await expect(page.getByRole('tabpanel')).toContainText('59 000')
@@ -598,7 +625,12 @@ test('аналитика: 401 при refresh закрывает данные и 
   )
   await page.getByRole('button', { name: 'Обновить аналитику' }).click()
   await expect(page).toHaveURL(/\/login\?redirect=/)
-  await expect(page.getByRole('heading', { name: 'Вход в LidRadar' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', {
+      name: (page.viewportSize()?.width ?? 1280) < 768 ? 'Вход в аккаунт' : 'Вход в LidRadar',
+      exact: true,
+    }),
+  ).toBeVisible()
   await expect(page.getByRole('tabpanel')).toHaveCount(0)
   await page.goBack()
   await expect(page).toHaveURL(/\/login/)

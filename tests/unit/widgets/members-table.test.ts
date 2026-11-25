@@ -52,6 +52,19 @@ describe('R54 участники', () => {
     expect(rows[1]!.get('button').classes()).toEqual(expect.arrayContaining(['h-11', 'w-12']))
     wrapper.unmount()
   })
+  it('compact desktop сохраняет identity email и те же доступные команды/защиту', async () => {
+    const wrapper = render()
+    await wrapper.setProps({ compactDesktop: true })
+    await vi.dynamicImportSettled()
+    expect(wrapper.text()).toContain(manager.email)
+    expect(wrapper.text()).toContain('Мария · Вы')
+    expect(wrapper.text()).toContain('Последний владелец')
+    expect(wrapper.findAll('button').map((button) => button.attributes('aria-label'))).toEqual([
+      'Изменить доступ: Анна',
+      'Отозвать доступ: Анна',
+    ])
+    wrapper.unmount()
+  })
   it('отозванное членство и закрытая учётная запись сохраняются без команд с подтверждённой датой', () => {
     const wrapper = render([
       {

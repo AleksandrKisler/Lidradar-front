@@ -141,6 +141,7 @@ async function disable(): Promise<void> {
 
     <UiDialog
       v-model:open="confirmOpen"
+      vnext
       title="Отключить личные уведомления?"
       description="Бот перестанет присылать вам сообщения о рисках. Источник переписки организации это не затрагивает."
       :dismissible="!link.disable.isPending.value"

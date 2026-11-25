@@ -8,7 +8,6 @@ import {
   type RiskPrecisionItem,
   type RiskPrecisionReport,
 } from '@/entities/report'
-import metricIcon from './assets/quality-metric.svg?no-inline'
 
 const props = defineProps<{ report: RiskPrecisionReport; timeZone: string }>()
 const order: RiskPrecisionItem['riskType'][] = [
@@ -104,14 +103,18 @@ function values(item: RiskPrecisionItem) {
         :key="metric.label"
         role="listitem"
         class="precision-metric"
-        :class="{ accent: index === 0 }"
+        :class="{ accent: index === 3 }"
       >
         <p class="metric-label">
-          <img :src="metricIcon" alt="" width="16" height="16" />{{ metric.label }}
+          {{ metric.label }}
         </p>
         <p class="metric-value">{{ metric.value }}</p>
         <p class="metric-hint">{{ metric.hint }}</p>
       </div>
+    </div>
+    <div class="precision-table-header" aria-hidden="true">
+      <span>Тип риска</span><span>Рисков</span><span>Оценено</span><span>Покрытие</span
+      ><span>Точность</span><span>Ложные</span><span>Основание</span>
     </div>
     <div class="precision-types" role="list" aria-label="Точность сигналов по типам">
       <article
@@ -154,7 +157,9 @@ function values(item: RiskPrecisionItem) {
 }
 .window,
 .basis-label,
-.basis,
+.basis {
+  color: var(--color-secondary);
+}
 .precision-note {
   font-size: 12px;
   line-height: 18px;
@@ -162,81 +167,40 @@ function values(item: RiskPrecisionItem) {
 }
 .precision-metrics {
   display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
 }
 .precision-metric {
   min-width: 0;
-  min-height: 140px;
-  padding: 16px 12px;
   display: grid;
   align-content: start;
-  gap: 8px;
-  border-radius: 16px;
-  background: #f5f7fa;
-}
-.precision-metric.accent {
-  background: #eaf3ff;
 }
 .metric-label {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
-  line-height: 20px;
   color: var(--color-muted);
 }
-.metric-label img {
-  flex-shrink: 0;
-}
 .metric-value {
-  font-size: 30px;
   font-weight: 600;
-  line-height: 36px;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
-}
-.accent .metric-value {
-  color: #0066dc;
 }
 .metric-hint {
   color: var(--color-muted);
   font-size: 12px;
   line-height: 18px;
 }
-.precision-types {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: minmax(0, 1fr);
-}
 .precision-type {
   min-width: 0;
-  min-height: 264px;
-  padding: 16px;
-  border: 1px solid #cdd2db;
-  border-radius: var(--radius-card);
-  background: var(--color-paper);
-}
-.precision-type.empty {
-  background: #f5f7fa;
-}
-.precision-type.low {
-  background: #fff7e6;
 }
 h3 {
   margin-bottom: 12px;
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
 dl {
   display: grid;
-  gap: 8px;
 }
 dl > div {
-  display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
@@ -244,12 +208,8 @@ dl > div {
 }
 dt {
   color: var(--color-secondary);
-  font-size: 15px;
 }
 dd {
-  font-size: 16px;
-  font-weight: 600;
-  text-align: right;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -259,36 +219,132 @@ dd {
 .basis {
   margin-top: 8px;
 }
-.low .basis {
-  color: #945200;
+.window {
+  order: 4;
+  font-size: 12px;
+  line-height: 18px;
 }
-@media (min-width: 768px) {
+.precision-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.precision-metric {
+  padding: 12px 16px;
+  min-height: 90px;
+  gap: 4px;
+  border-radius: 12px;
+  background: #f3f5f9;
+}
+.precision-metric.accent {
+  background: var(--color-analytics-accent-surface);
+}
+.metric-label {
+  font-size: 13px;
+  line-height: 19px;
+}
+.metric-value {
+  font-size: 24px;
+  line-height: 30px;
+}
+.accent .metric-value {
+  color: var(--color-ink);
+}
+.precision-types {
+  display: block;
+}
+.precision-type,
+.precision-type.empty,
+.precision-type.low {
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--color-line);
+}
+h3 {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+dl {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+dl > div {
+  display: block;
+}
+dt {
+  font-size: 12px;
+  line-height: 18px;
+}
+dd {
+  font-size: 13px;
+  line-height: 19px;
+  font-weight: 400;
+  text-align: left;
+}
+.basis-label,
+.basis {
+  display: inline;
+  font-size: 12px;
+  line-height: 18px;
+}
+.basis-label {
+  margin-right: 16px;
+}
+.low .basis {
+  color: var(--color-secondary);
+}
+.precision-table-header {
+  display: none;
+}
+@media (min-width: 1200px) {
   .precision-metrics {
-    gap: 16px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  .precision-metric {
-    padding: 20px 24px;
+  .precision-type,
+  .precision-table-header {
+    display: grid;
+    grid-template-columns: minmax(0, 2.5fr) repeat(5, minmax(0, 0.7fr)) minmax(0, 2fr);
+    align-items: center;
+    gap: 12px;
   }
-  .metric-label {
-    font-size: 13px;
+  .precision-table-header {
+    padding: 12px;
+    background: #f3f5f9;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 18px;
   }
-  .metric-value {
-    font-size: 36px;
-    line-height: 44px;
+  .precision-table-header span:not(:first-child):not(:last-child) {
+    text-align: right;
   }
-}
-@media (min-width: 640px) {
   .precision-types {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (min-width: 1280px) {
-  .precision-types {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: -16px;
   }
   .precision-type {
-    min-height: 276px;
+    padding: 12px;
+    min-height: 44px;
+  }
+  h3 {
+    margin: 0;
+  }
+  dl,
+  dl > div {
+    display: contents;
+  }
+  dt,
+  .basis-label {
+    display: none;
+  }
+  dd {
+    text-align: right;
+  }
+  .basis {
+    font-size: 13px;
+    line-height: 19px;
+    margin: 0;
   }
 }
 </style>

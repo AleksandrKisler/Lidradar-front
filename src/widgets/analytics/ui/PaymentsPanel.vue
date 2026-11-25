@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import type { AnalyticsSummary, Payment } from '@/entities/report'
 import { formatMoney } from '@/shared/lib'
-import { UiCard, UiGlyph } from '@/shared/ui'
+import { UiCard } from '@/shared/ui'
 import PaymentsTable from './PaymentsTable.vue'
+import AnalyticsLoading from './AnalyticsLoading.vue'
 
 defineProps<{
   summary?: AnalyticsSummary | undefined
+  currency?: string | undefined
+  summaryError?: boolean
+  journalError?: boolean
   items: Payment[]
   hasMore: boolean
   loadingMore: boolean
@@ -24,26 +28,27 @@ const emit = defineEmits<{
   <div class="payments-panel">
     <div v-if="summary" class="payments-summary" aria-label="Итоги оплат за период">
       <UiCard class="payment-metric" :padded="false">
-        <p class="payment-metric-label">
-          <UiGlyph name="banknote" class="size-[18px] text-muted" />
-          Подтверждено · {{ summary.revenue.currency }}
-        </p>
+        <p class="payment-metric-label">Подтверждено · {{ summary.revenue.currency }}</p>
         <p class="payment-metric-value">
           {{ formatMoney(summary.revenue.confirmed, summary.revenue.currency) ?? '—' }}
         </p>
         <p class="payment-metric-hint">В валюте организации</p>
       </UiCard>
       <UiCard class="payment-metric payment-metric-recovered" :padded="false">
-        <p class="payment-metric-label">
-          <UiGlyph name="banknote" class="size-[18px] text-muted" />
-          Из них возвращено
-        </p>
+        <p class="payment-metric-label">Из них возвращено</p>
         <p class="payment-metric-value">
           {{ formatMoney(summary.revenue.confirmedRecovered, summary.revenue.currency) ?? '—' }}
         </p>
         <p class="payment-metric-hint">Со связью с работой по риску</p>
       </UiCard>
     </div>
+    <AnalyticsLoading
+      v-else-if="summaryError"
+      variant="payment-totals"
+      state="error"
+      :currency="currency"
+      ><template #error><slot name="summary-state" /></template
+    ></AnalyticsLoading>
     <slot v-else name="summary-state" />
     <p class="payments-note">
       «Из них возвращено» — выручка после работы с риском, не возврат денег клиенту.
@@ -55,7 +60,6 @@ const emit = defineEmits<{
       aria-label="Журнал подтверждённых оплат"
     >
       <h3 id="analytics-payments-journal" class="payments-heading" tabindex="-1">
-        <UiGlyph name="banknote" class="size-[18px] text-muted" />
         Журнал подтверждённых оплат
       </h3>
       <p class="payments-subtitle">
@@ -66,7 +70,10 @@ const emit = defineEmits<{
           >, только {{ summary.revenue.currency }}</template
         >. Журнал может быть загружен частично; валюты не пересчитываются.
       </p>
-      <slot name="payments-state">
+      <AnalyticsLoading v-if="journalError" variant="payment-journal" state="error"
+        ><template #error><slot name="payments-state" /></template
+      ></AnalyticsLoading>
+      <slot v-else name="payments-state">
         <PaymentsTable
           :items="items"
           :has-more="hasMore"
@@ -80,10 +87,6 @@ const emit = defineEmits<{
         />
       </slot>
     </UiCard>
-    <p class="payments-note">
-      Показатели отражают записанные факты. Оценки сделок и исходы не заменяют подтверждённые
-      оплаты.
-    </p>
   </div>
 </template>
 
@@ -92,20 +95,14 @@ const emit = defineEmits<{
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 24px;
 }
 .payments-summary {
   display: grid;
-  gap: 24px;
 }
 .payment-metric {
   display: flex;
-  min-height: 140px;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 20px 24px;
-  border-color: #cdd2db;
   overflow-wrap: anywhere;
 }
 .payment-metric-label {
@@ -113,16 +110,15 @@ const emit = defineEmits<{
   align-items: center;
   gap: 8px;
   font-size: 13px;
-  font-weight: 500;
   line-height: 20px;
 }
 .payment-metric-value {
-  font-size: 36px;
   font-weight: 600;
-  line-height: 44px;
   font-variant-numeric: tabular-nums;
 }
-.payment-metric-hint,
+.payment-metric-hint {
+  color: #565b64;
+}
 .payments-note {
   color: #565b64;
   font-size: 12px;
@@ -130,17 +126,10 @@ const emit = defineEmits<{
 }
 .payment-metric-recovered {
   border-color: #b6cff2;
-  background: #eff5ff;
-}
-.payment-metric-recovered .payment-metric-value {
-  color: #0071e3;
 }
 .payments-journal {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px;
-  border-color: #cdd2db;
 }
 .payments-heading {
   display: flex;
@@ -152,16 +141,57 @@ const emit = defineEmits<{
 }
 .payments-subtitle {
   color: #565b64;
-  font-size: 14px;
-  line-height: 22px;
 }
 @media (min-width: 640px) {
   .payments-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
   }
-  .payments-journal {
-    padding: 24px;
-  }
+}
+.payments-panel {
+  gap: 16px;
+}
+.payments-summary {
+  gap: 20px;
+}
+.payment-metric {
+  padding: 16px 20px;
+  min-height: 122px;
+  border: 0;
+  border-radius: 24px;
+  box-shadow: 0 4px 16px #3c587d0d;
+  gap: 4px;
+}
+.payment-metric-label {
+  color: var(--color-secondary);
+  font-weight: 400;
+}
+.payment-metric-value {
+  font-size: 32px;
+  line-height: 40px;
+}
+.payment-metric-hint {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.payment-metric-recovered {
+  background: var(--color-analytics-accent-surface);
+}
+.payment-metric-recovered .payment-metric-value {
+  color: var(--color-link, var(--color-brand));
+}
+.payments-journal {
+  padding: 20px;
+  border: 0;
+  border-radius: 24px;
+  box-shadow: 0 4px 16px #3c587d0d;
+  gap: 12px;
+}
+.payments-journal > .payments-note {
+  order: 5;
+}
+.payments-subtitle {
+  font-size: 13px;
+  line-height: 19px;
 }
 </style>

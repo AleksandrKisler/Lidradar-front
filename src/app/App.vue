@@ -28,9 +28,6 @@ const WorkspacesPage = defineAsyncComponent(() =>
 const AcceptInvitationPage = defineAsyncComponent(() =>
   import('@/pages/invitations').then((m) => m.AcceptInvitationPage),
 )
-const CompanyPage = defineAsyncComponent(() =>
-  import('@/pages/onboarding').then((m) => m.CompanyPage),
-)
 const OnboardingLayout = defineAsyncComponent(() => import('./layouts/OnboardingLayout.vue'))
 const AuthLayout = defineAsyncComponent(() => import('./layouts/AuthLayout.vue'))
 const PlainLayout = defineAsyncComponent(() => import('./layouts/PlainLayout.vue'))
@@ -56,7 +53,17 @@ const plainSkeletonPages = {
   '/workspaces': WorkspacesPage,
   '/invitations/accept': AcceptInvitationPage,
 } as const
-const onboardingSkeleton = window.location.pathname === '/onboarding/company'
+const initialOnboardingStep = router.resolve(initialTarget).meta.onboardingStep
+const initialOnboardingPending = ref(initialOnboardingStep !== undefined)
+if (initialOnboardingStep) {
+  // Keep the shell visible until the guarded route and its lazy components are ready.
+  void router
+    .isReady()
+    .catch(() => undefined)
+    .finally(() => {
+      initialOnboardingPending.value = false
+    })
+}
 const plainSkeletonPage =
   plainSkeletonPages[window.location.pathname as keyof typeof plainSkeletonPages] ?? null
 
@@ -78,10 +85,15 @@ async function retry(): Promise<void> {
   <PlainLayout v-else-if="!session.booted && plainSkeletonPage" loading>
     <component :is="plainSkeletonPage" loading />
   </PlainLayout>
-  <OnboardingLayout v-else-if="!session.booted && onboardingSkeleton" loading>
-    <CompanyPage loading />
-  </OnboardingLayout>
-  <div v-else-if="!session.booted" class="flex min-h-dvh items-center justify-center" role="status">
+  <OnboardingLayout
+    v-else-if="initialOnboardingPending && initialOnboardingStep && session.status !== 'error'"
+    :loading-step="initialOnboardingStep"
+  />
+  <div
+    v-else-if="!session.booted && !initialOnboardingStep"
+    class="flex min-h-dvh items-center justify-center"
+    role="status"
+  >
     <UiSpinner class="size-8 text-brand" label="Загрузка приложения" />
   </div>
   <div

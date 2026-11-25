@@ -87,7 +87,7 @@ describe('виджеты аналитики · approved 03.11.2026', () => {
     const wrapper = mount(MetricCards, { props: { summary } })
     expect(wrapper.get('[data-testid="recovered-total"]').text()).toBe('147 000 ₽')
     expect(wrapper.text()).toContain('5 оплат после работы с риском')
-    expect(wrapper.text()).toContain('Действие записано в периоде')
+    expect(wrapper.text()).toContain('По дате действия')
     expect(wrapper.text()).not.toContain('% найденных')
     wrapper.unmount()
   })

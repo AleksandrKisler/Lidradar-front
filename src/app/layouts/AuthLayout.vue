@@ -1,91 +1,266 @@
 <script setup lang="ts">
-import { UiIcon } from '@/shared/ui'
-/**
- * Гостевой layout по Figma «Доступ · Apple HIG» (462:5453, 464:6336, 464:8859):
- * на desktop две равные колонки — обзор продукта слева, форма справа, правовые
- * ссылки в общей нижней строке с подписью продукта (US-M01-01 AC-G11); на
- * планшете и телефоне шапка с брендом, форма, правовые ссылки и обзор продукта под ней.
- */
-const benefits = [
-  'Деньги требуют внимания.',
-  'Понятные причины вместо догадок.',
-  'Решение и ответ клиенту остаются за вами.',
-]
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import wave1 from './assets/access-v2/wave-1.svg?no-inline'
+import wave2 from './assets/access-v2/wave-2.svg?no-inline'
+import wave3 from './assets/access-v2/wave-3.svg?no-inline'
+import core from './assets/access-v2/core.svg?no-inline'
+import radar from './assets/access-v2/radar.svg?no-inline'
+
+const route = useRoute()
+const registration = computed(() => route.name === 'register')
 </script>
 
 <template>
-  <div class="flex min-h-dvh flex-col bg-canvas lg:grid lg:grid-cols-2">
-    <header class="flex h-18 items-center px-6 md:h-20 md:px-8 lg:hidden">
-      <p class="flex items-center gap-2.5 text-xl leading-7 font-semibold text-ink">
-        <UiIcon name="radar" class="size-7" />LidRadar
-      </p>
+  <div class="vnext auth-layout">
+    <div class="auth-decoration" aria-hidden="true">
+      <img :src="wave1" alt="" class="wave-one" />
+      <img :src="wave2" alt="" class="wave-two" />
+      <img :src="wave3" alt="" class="wave-three" />
+      <img :src="core" alt="" class="radar-core" />
+    </div>
+    <header class="auth-brand">
+      <span class="auth-mark" aria-hidden="true"><img :src="radar" alt="" /></span>
+      <span>LidRadar</span>
     </header>
-
-    <main
-      id="main"
-      class="flex flex-col items-center px-4 pt-4 pb-8 md:px-[161px] md:pt-8 md:pb-12 lg:min-h-dvh lg:px-8 lg:py-12 xl:px-[104px]"
-    >
-      <!-- Desktop: противовес нижней строке правовых ссылок — форма остаётся точно по центру экрана. -->
-      <div class="hidden h-[18px] shrink-0 lg:block" aria-hidden="true" />
-      <div class="w-full max-w-[512px] lg:my-auto">
-        <slot><RouterView /></slot>
-      </div>
-      <!--
-        Desktop (Figma 773:6393 и все кадры 461:5460): правовые ссылки в нижней строке напротив
-        «LidRadar · Для малого бизнеса» — 64 px от правого края, 24 px между ссылками, ширина по тексту.
-        Планшет и телефон: под формой, как в адаптивных кадрах.
-      -->
+    <div class="auth-body">
+      <main id="main" class="auth-main">
+        <div class="auth-content">
+          <slot><RouterView /></slot>
+        </div>
+      </main>
+      <aside class="auth-context">
+        <p class="text-[15px] leading-[22px] font-semibold">Внимание к клиентским диалогам</p>
+        <p class="auth-headline">
+          Держите риски потери клиентов <span class="text-brand">в поле зрения.</span>
+        </p>
+        <p class="max-w-[480px] text-[17px] leading-6">
+          Клиент ждёт ответа, запись не подтверждена, обещание не выполнено.
+        </p>
+        <p class="text-[17px] leading-6">Решение и ответ клиенту остаются за вами.</p>
+      </aside>
+    </div>
+    <footer class="auth-footer">
+      <p class="auth-product-line" data-testid="auth-product-line">LidRadar · Для малого бизнеса</p>
       <nav
-        class="mt-6 flex w-full max-w-[512px] flex-col items-center gap-2 text-xs leading-[18px] text-link md:flex-row md:gap-6 lg:mt-0 lg:mr-8 lg:w-auto lg:max-w-none lg:self-end xl:-mr-10"
+        :class="['auth-legal', { 'auth-legal-registration': registration }]"
         aria-label="Юридические документы"
         data-testid="auth-legal"
       >
-        <a
-          href="/legal/terms.html"
-          target="_blank"
-          rel="noopener"
-          class="flex h-[46px] w-full items-center justify-center text-center hover:underline md:flex-1 lg:h-auto lg:w-auto lg:flex-none"
-          >Пользовательское соглашение</a
-        >
-        <a
-          href="/legal/privacy.html"
-          target="_blank"
-          rel="noopener"
-          class="flex h-[46px] w-full items-center justify-center text-center hover:underline md:flex-1 lg:h-auto lg:w-auto lg:flex-none"
-          >Политика конфиденциальности</a
-        >
+        <a href="/legal/terms.html" target="_blank" rel="noopener">Пользовательское соглашение</a>
+        <a href="/legal/privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a>
       </nav>
-    </main>
-
-    <aside
-      class="flex flex-col gap-6 bg-panel px-6 py-8 max-lg:flex-1 md:px-24 md:py-12 lg:order-first lg:min-h-dvh lg:justify-between lg:gap-0 lg:px-16"
-    >
-      <p class="hidden items-center gap-2.5 text-xl leading-7 font-semibold text-ink lg:flex">
-        <UiIcon name="radar" class="size-7" />LidRadar
-      </p>
-      <div class="flex max-w-[592px] flex-col gap-6 md:max-w-[642px] lg:max-w-[592px]">
-        <div class="flex flex-col gap-3">
-          <p class="text-meta font-medium text-secondary">Контроль потерянных возможностей</p>
-          <p
-            class="text-[24px] leading-[30px] font-semibold text-ink md:text-4xl md:leading-10 lg:text-display lg:leading-12"
-          >
-            Замечайте риски.<br />Возвращайте клиентов.
-          </p>
-        </div>
-        <p class="text-sm text-secondary md:text-note lg:text-[17px] lg:leading-[25px]">
-          Переписка, причина риска и следующий шаг — в одном рабочем пространстве.
-        </p>
-        <ul class="flex flex-col gap-3 text-sm text-secondary md:text-note">
-          <li v-for="benefit in benefits" :key="benefit" class="flex items-center gap-3">
-            <span class="w-3 text-xs leading-[18px] font-medium text-brand" aria-hidden="true"
-              >●</span
-            >{{ benefit }}
-          </li>
-        </ul>
-      </div>
-      <p class="text-xs text-secondary" data-testid="auth-product-line">
-        LidRadar · Для малого бизнеса
-      </p>
-    </aside>
+    </footer>
   </div>
 </template>
+
+<style scoped>
+.auth-layout {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 24px;
+  gap: 24px;
+  background: white;
+  color: var(--color-ink);
+  overflow-x: clip;
+}
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.auth-mark {
+  position: relative;
+  width: 28px;
+  height: 28px;
+}
+.auth-mark img {
+  position: absolute;
+  left: 3.08px;
+  top: 3.08px;
+  transform: scale(1.4);
+  transform-origin: top left;
+}
+.auth-body {
+  flex: 1;
+  padding-top: 24px;
+}
+.auth-content {
+  width: 100%;
+  min-width: 0;
+}
+.auth-context,
+.auth-product-line,
+.auth-decoration {
+  display: none;
+}
+.auth-legal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--color-link);
+}
+.auth-legal a {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  text-align: center;
+}
+.auth-legal a:hover {
+  text-decoration: underline;
+}
+.auth-legal-registration {
+  display: none;
+}
+:deep(.auth-card input::placeholder) {
+  color: var(--color-ink);
+  opacity: 1;
+}
+:deep(.auth-card) {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+}
+@media (min-width: 768px) {
+  .auth-layout {
+    padding: 32px;
+    background: linear-gradient(114deg, #f6f9fe 7.25%, #eef2fa 47.1%, #f6f5fc 79.71%);
+  }
+  .auth-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 0;
+  }
+  .auth-main {
+    width: 440px;
+    max-width: 100%;
+  }
+  .auth-context {
+    display: flex;
+    flex-direction: column;
+    width: 640px;
+    max-width: 100%;
+    gap: 24px;
+  }
+  .auth-headline {
+    font-size: 44px;
+    line-height: 54px;
+    font-weight: 600;
+  }
+  .auth-product-line {
+    display: block;
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 600;
+  }
+  .auth-footer {
+    width: 640px;
+    max-width: 100%;
+    align-self: center;
+  }
+  .auth-legal {
+    display: none;
+  }
+  :deep(.auth-card) {
+    padding: 32px;
+    border-radius: 24px;
+    background: white;
+    box-shadow: 0 16px 24px rgb(60 88 125 / 12%);
+  }
+  .auth-decoration {
+    display: block;
+    position: absolute;
+    z-index: -1;
+    width: 900px;
+    height: 900px;
+    left: calc(50% - 360px);
+    top: 20px;
+    opacity: 0.22;
+    transform: scale(0.8);
+    transform-origin: top left;
+    pointer-events: none;
+  }
+  .auth-decoration img {
+    position: absolute;
+    max-width: none;
+  }
+  .wave-one {
+    left: -77.45px;
+    top: -77.45px;
+  }
+  .wave-two {
+    left: 89.5px;
+    top: 89.5px;
+  }
+  .wave-three {
+    left: 256.44px;
+    top: 256.44px;
+  }
+  .radar-core {
+    left: 136px;
+    top: 136px;
+  }
+}
+@media (min-width: 1024px) {
+  .auth-layout {
+    padding: 64px;
+    gap: 0;
+  }
+  .auth-body {
+    display: grid;
+    grid-template-columns: minmax(0, 47fr) minmax(0, 33fr);
+    gap: 32px;
+  }
+  .auth-main {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: center;
+  }
+  .auth-context {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .auth-footer {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 47fr) minmax(0, 33fr);
+    gap: 32px;
+    align-items: center;
+  }
+  .auth-legal,
+  .auth-legal-registration {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    gap: 24px;
+    font-weight: 600;
+  }
+  .auth-decoration {
+    left: calc(41.67% + 20px);
+    top: -40px;
+    transform: none;
+  }
+}
+</style>
+
+<style scoped>
+@media (max-width: 767px) {
+  .auth-layout:has(.registration-code-step) .auth-legal-registration {
+    display: flex;
+  }
+}
+</style>

@@ -33,7 +33,7 @@ async function render() {
   await router.push('/')
   await router.isReady()
   wrapper = mount(IntegrationNotifications, {
-    props: { tenantId: 'tenant-a', timeZone: 'Europe/Moscow' },
+    props: { tenantId: 'tenant-a' },
     global: { plugins: [router, [VueQueryPlugin, { queryClient: client }]] },
     attachTo: document.body,
   })

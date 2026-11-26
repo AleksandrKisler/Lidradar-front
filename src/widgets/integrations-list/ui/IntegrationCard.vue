@@ -811,9 +811,6 @@ watch(
   display: flex;
   align-items: center;
 }
-.source-read--after {
-  display: none;
-}
 .source-result {
   font-size: 15px;
   line-height: 22px;

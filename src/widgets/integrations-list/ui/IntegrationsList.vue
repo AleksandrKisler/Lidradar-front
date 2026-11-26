@@ -268,7 +268,7 @@ async function refresh() {
           </section>
         </div>
         <div class="integrations-bottom">
-          <IntegrationNotifications :tenant-id="tenantId" :time-zone="timeZone" />
+          <IntegrationNotifications :tenant-id="tenantId" />
           <aside class="integration-help" aria-label="Справка об источниках">
             <h3>Как проверить получение сообщений</h3>
             <p>

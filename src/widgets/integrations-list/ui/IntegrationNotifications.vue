@@ -5,7 +5,7 @@ import { UiSkeleton } from '@/shared/ui'
 import { useTelegramLinkQuery } from '@/entities/notification'
 import { TelegramNotifyDialog } from '@/features/link-telegram'
 
-const props = defineProps<{ tenantId: string; timeZone: string | null }>()
+const props = defineProps<{ tenantId: string }>()
 const status = useTelegramLinkQuery(toRef(props, 'tenantId'))
 const open = ref(false)
 const trigger = ref<HTMLButtonElement | null>(null)

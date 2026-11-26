@@ -210,8 +210,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'risks.read',
           title: 'Radar',
-          v2: true,
-          shell: 'radar',
         },
       },
       {
@@ -222,8 +220,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'risks.read',
           title: 'Риск',
-          v2: true,
-          shell: 'radar',
         },
       },
       {
@@ -234,7 +230,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'conversation.read',
           title: 'Диалоги',
-          shell: 'radar',
         },
       },
       {
@@ -245,7 +240,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'conversation.read',
           title: 'Диалог',
-          shell: 'radar',
         },
       },
       {
@@ -256,7 +250,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'conversation.read',
           title: 'Песочница',
-          shell: 'radar',
         },
       },
       {
@@ -267,7 +260,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'analytics.read',
           title: 'Аналитика',
-          shell: 'radar',
         },
       },
       {
@@ -278,7 +270,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'integration.manage',
           title: 'Интеграции',
-          shell: 'radar',
         },
       },
       {
@@ -288,7 +279,7 @@ export const routes: RouteRecordRaw[] = [
         // это не `redirect` (он разрешается до guard-ов), а `beforeEnter`:
         // владелец начинает с компании, менеджеру доступны только личные уведомления.
         component: SettingsEntry,
-        meta: { access: 'tenant', title: 'Настройки', shell: 'radar' },
+        meta: { access: 'tenant', title: 'Настройки' },
         beforeEnter: () => ({
           name: useSessionStore().can('organization.manage')
             ? 'settings-company'
@@ -304,8 +295,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'organization.manage',
           title: 'Тарифы',
-          shell: 'radar',
-          v2: true,
         },
       },
       {
@@ -316,8 +305,6 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'organization.manage',
           title: 'Настройки',
-          v2: true,
-          shell: 'radar',
         },
       },
       {
@@ -328,26 +315,25 @@ export const routes: RouteRecordRaw[] = [
           access: 'tenant',
           permission: 'service.manage',
           title: 'Услуги и цены',
-          shell: 'radar',
         },
       },
       {
         path: 'settings/notifications',
         name: 'settings-notifications',
         component: () => import('@/pages/settings').then((m) => m.SettingsNotificationsPage),
-        meta: { access: 'tenant', title: 'Уведомления', shell: 'radar' },
+        meta: { access: 'tenant', title: 'Уведомления' },
       },
       {
         path: 'settings/team',
         name: 'settings-team',
         component: () => import('@/pages/settings').then((m) => m.SettingsTeamPage),
-        meta: { access: 'tenant', permission: 'member.manage', title: 'Команда', shell: 'radar' },
+        meta: { access: 'tenant', permission: 'member.manage', title: 'Команда' },
       },
       {
         path: 'settings/privacy',
         name: 'settings-privacy',
         component: () => import('@/pages/settings').then((m) => m.SettingsPrivacyPage),
-        meta: { access: 'tenant', title: 'Данные и согласие', shell: 'radar' },
+        meta: { access: 'tenant', title: 'Данные и согласие' },
       },
     ],
   },

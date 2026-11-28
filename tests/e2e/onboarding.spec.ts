@@ -69,7 +69,7 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
     await expect(page.getByRole('navigation', { name: 'Шаги начала работы' })).toContainText(
       'Шаг 1 из 5',
     )
-    await expect(page.getByLabel('Название компании')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Название компании' })).toBeVisible()
     await expect(page.getByRole('combobox', { name: 'Часовой пояс', exact: true })).toBeVisible()
     await expect(page.getByRole('combobox', { name: 'Основная валюта', exact: true })).toBeVisible()
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
@@ -77,7 +77,7 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
 
     await page.getByRole('button', { name: 'Создать компанию и выбрать тариф' }).click()
     await expect(page.getByText('Введите название компании.')).toBeVisible()
-    await expect(page.getByLabel('Название компании')).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Название компании' })).toBeFocused()
     expect(state.created()).toBe(0)
   })
 
@@ -86,7 +86,7 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
   }) => {
     const state = await mockNewOwner(page)
     await page.goto('/onboarding/company')
-    const name = page.getByLabel('Название компании')
+    const name = page.getByRole('textbox', { name: 'Название компании' })
     await name.pressSequentially('я'.repeat(201))
     await page.getByRole('button', { name: 'Создать компанию и выбрать тариф' }).click()
     await expect(page.getByText('Слишком длинное название')).toBeVisible()
@@ -98,7 +98,7 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
   }) => {
     const state = await mockNewOwner(page)
     await page.goto('/onboarding/company')
-    await page.getByLabel('Название компании').fill('QA Иванов')
+    await page.getByRole('textbox', { name: 'Название компании' }).fill('QA Иванов')
     const button = page.getByRole('button', { name: 'Создать компанию и выбрать тариф' })
     await button.dblclick()
     await expect(page.getByText('Создаём компанию…')).toBeVisible()

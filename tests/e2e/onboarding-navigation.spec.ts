@@ -126,7 +126,7 @@ test.describe('восстановление подтверждённой ком�
         return respond(route, company)
       })
       await page.goto('/onboarding/company?new=1')
-      await page.getByLabel('Название компании').fill('Создана один раз')
+      await page.getByRole('textbox', { name: 'Название компании' }).fill('Создана один раз')
       await page
         .getByRole('button', { name: 'Создать компанию и выбрать тариф', exact: true })
         .click()
@@ -134,8 +134,12 @@ test.describe('восстановление подтверждённой ком�
       await expect(page).toHaveURL(new RegExp(`/onboarding/company\\?company=${createdId}$`))
       expect(created).toBe(1)
       await page.reload()
-      await expect(page.getByLabel('Название компании')).toHaveValue('Создана один раз')
-      await page.getByLabel('Название компании').fill('Отредактирована та же компания')
+      await expect(page.getByRole('textbox', { name: 'Название компании' })).toHaveValue(
+        'Создана один раз',
+      )
+      await page
+        .getByRole('textbox', { name: 'Название компании' })
+        .fill('Отредактирована та же компания')
       await page.getByRole('button', { name: 'Сохранить и продолжить', exact: true }).click()
       await confirmPlan(page, 'Start', createdId)
       expect(created).toBe(1)
@@ -224,8 +228,10 @@ test.describe('возврат в онбординге на существующ�
     await page.locator('input[name="opens-1"]').fill('08:15')
     await backAction(page).click()
     await backFromPlan(page)
-    await expect(page.getByLabel('Название компании')).toHaveValue('Студия «Блик»')
-    await page.getByLabel('Название компании').fill('Студия «Новый Блик»')
+    await expect(page.getByRole('textbox', { name: 'Название компании' })).toHaveValue(
+      'Студия «Блик»',
+    )
+    await page.getByRole('textbox', { name: 'Название компании' }).fill('Студия «Новый Блик»')
     await capture(page, info, `company-${width}`)
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
@@ -266,7 +272,9 @@ test.describe('возврат в онбординге на существующ�
     await expect(page.locator('input[name="opens-1"]')).toHaveValue('08:15')
     await backAction(page).click()
     await backFromPlan(page)
-    await expect(page.getByLabel('Название компании')).toHaveValue('Студия «Новый Блик»')
+    await expect(page.getByRole('textbox', { name: 'Название компании' })).toHaveValue(
+      'Студия «Новый Блик»',
+    )
     expect(writes.filter((item) => item.path === '/api/v1/organizations')).toEqual([])
     expect(
       writes.filter((item) => item.method === 'PATCH' && item.path === '/api/v1/organization'),
@@ -328,7 +336,7 @@ test.describe('возврат в онбординге на существующ�
     })
     await page.route('**/api/v1/organization', (route) => respond(route, company))
     await page.goto('/onboarding/company')
-    await page.getByLabel('Название компании').fill('Одна компания')
+    await page.getByRole('textbox', { name: 'Название компании' }).fill('Одна компания')
     await page
       .getByRole('button', { name: 'Создать компанию и выбрать тариф', exact: true })
       .dblclick()
@@ -342,7 +350,9 @@ test.describe('возврат в онбординге на существующ�
     await step(page, 2)
     await page.goBack()
     await step(page, 1)
-    await expect(page.getByLabel('Название компании')).toHaveValue('Одна компания')
+    await expect(page.getByRole('textbox', { name: 'Название компании' })).toHaveValue(
+      'Одна компания',
+    )
     await expect(
       page.getByRole('button', { name: 'Сохранить и продолжить', exact: true }),
     ).toBeVisible()
@@ -374,7 +384,7 @@ test.describe('возврат в онбординге на существующ�
     await page.goto('/onboarding/location')
     await backAction(page).click()
     await backFromPlan(page)
-    await page.getByLabel('Название компании').fill('Сохранённое имя')
+    await page.getByRole('textbox', { name: 'Название компании' }).fill('Сохранённое имя')
     const request = page.waitForRequest(
       (request) =>
         request.method() === 'PATCH' && new URL(request.url()).pathname === '/api/v1/organization',
@@ -421,7 +431,7 @@ test.describe('возврат в онбординге на существующ�
     await page.goto('/workspaces')
     await page.getByRole('link', { name: 'Создать организацию', exact: true }).click()
     await expect(page).toHaveURL(/\/onboarding\/company\?new=1$/)
-    await expect(page.getByLabel('Название компании')).toHaveValue('')
+    await expect(page.getByRole('textbox', { name: 'Название компании' })).toHaveValue('')
     await expect(
       page.getByRole('button', { name: 'Создать компанию и выбрать тариф', exact: true }),
     ).toBeVisible()

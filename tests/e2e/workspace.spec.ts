@@ -664,6 +664,9 @@ test.describe('владелец организации', () => {
     await expect(page).toHaveURL(/\/radar$/)
     const banner = page.getByRole('status').filter({ hasText: 'Настройка не завершена' })
     await expect(banner).toContainText('Следующий шаг — источник сообщений.')
+    await expect(
+      page.getByRole('link', { name: 'Подключить источник', exact: true }),
+    ).toHaveAttribute('href', '/onboarding')
     await banner.getByRole('link', { name: 'Продолжить настройку' }).click()
     await expect(page).toHaveURL(/\/onboarding\/channel$/)
     await expect(
@@ -672,6 +675,7 @@ test.describe('владелец организации', () => {
   })
 
   test('Radar без источника не успокаивает, а ведёт к подключению', async ({ page }) => {
+    await mockOwner(page, { emptyServiceCatalog: true })
     await page.route('**/api/v1/risks**', (route) =>
       route.fulfill({
         status: 200,

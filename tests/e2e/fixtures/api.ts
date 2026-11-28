@@ -233,6 +233,8 @@ export interface OwnerMockOptions {
   events?: 'event' | 'unavailable' | 'silent'
   /** Роль в организации: менеджеру доступны только личные разделы. */
   role?: 'OWNER' | 'MANAGER'
+  /** Настройка остановилась на услугах, пока активная услуга не создана. */
+  emptyServiceCatalog?: boolean
   /**
    * Новый сотрудник: `/auth/me` без членств, пока код приглашения не принят;
    * после `POST /invitations/accept` организация появляется в членствах.
@@ -779,6 +781,7 @@ export async function mockOwner(page: Page, options: OwnerMockOptions = {}): Pro
       },
     ],
   }
+  if (options.emptyServiceCatalog) setup.services.length = 0
   const connections: {
     id: string
     locationId: string | null

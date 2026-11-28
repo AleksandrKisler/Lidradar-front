@@ -208,13 +208,14 @@ function hasDraft(key: keyof typeof drafts): boolean {
     (entry.name !== original.name || entry.locationId !== original.locationId)
   )
 }
+const warningSource = computed(() => {
+  if (!hasDraft('VK_COMMUNITY')) return 'Telegram'
+  return hasDraft('CONNECTED_BUSINESS_BOT') ? 'VK и Telegram' : 'VK'
+})
 const warningText = computed(() => {
-  const vk = hasDraft('VK_COMMUNITY')
-  const telegram = hasDraft('CONNECTED_BUSINESS_BOT')
-  if (vk && !telegram)
+  if (warningSource.value === 'VK')
     return 'Несохранённые данные подключения VK будут сброшены. Если вы вернётесь к тарифам, ключ сообщества потребуется ввести заново.'
-  const sources = vk ? 'VK и Telegram' : 'Telegram'
-  return `Несохранённые данные подключения ${sources} будут сброшены. Сохранённые подключения останутся.`
+  return `Несохранённые данные подключения ${warningSource.value} будут сброшены. Сохранённые подключения останутся.`
 })
 let epoch = 0
 let reconcilingNavigation = false
@@ -952,6 +953,7 @@ function exit(): void {
         <DialogOverlay class="fixed inset-0 z-40 bg-[#202b3e]/32" />
         <DialogContent
           class="source-warning vnext fixed inset-0 z-50 flex flex-col bg-paper px-5 pt-4 pb-8 md:inset-auto md:top-1/2 md:left-1/2 md:w-[min(640px,calc(100%-48px))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[24px] md:p-8"
+          :class="{ 'source-warning-vk': warningSource === 'VK' }"
           @close-auto-focus="returnToTariffTrigger"
           @escape-key-down="comparing && $event.preventDefault()"
           @interact-outside="comparing && $event.preventDefault()"
@@ -962,18 +964,24 @@ function exit(): void {
               Вернуться без сохранения?
             </DialogTitle>
             <DialogClose
-              class="flex size-11 shrink-0 items-center justify-center rounded-full border border-line"
+              class="source-warning-close flex size-11 shrink-0 items-center justify-center rounded-full border border-line"
               aria-label="Закрыть окно"
               :disabled="comparing"
               ><img :src="vnextCloseIcon" alt=""
             /></DialogClose>
           </header>
-          <DialogDescription class="mt-4 flex-1 text-[15px] leading-[22px] text-secondary">
+          <DialogDescription
+            class="source-warning-description mt-4 flex-1 text-[15px] leading-[22px] text-secondary"
+          >
             {{ warningText }}
           </DialogDescription>
-          <div class="mt-6 flex flex-wrap justify-between gap-2">
+          <div class="source-warning-actions mt-6 flex flex-wrap justify-between gap-2">
             <DialogClose as-child>
-              <UiButton class="source-warning-action" variant="ghost" :disabled="comparing">
+              <UiButton
+                class="source-warning-action source-warning-stay"
+                variant="ghost"
+                :disabled="comparing"
+              >
                 Остаться
               </UiButton>
             </DialogClose>
@@ -1042,6 +1050,52 @@ function exit(): void {
 }
 .source-form-heading img {
   flex-shrink: 0;
+}
+@media (min-width: 768px) {
+  .source-warning-vk {
+    display: grid;
+    align-content: start;
+    width: min(544px, calc(100% - 48px));
+    max-height: calc(100dvh - 32px);
+    gap: 20px;
+    padding: 24px 32px 28px;
+    overflow-y: auto;
+    box-shadow: 0 4px 8px rgb(60 88 125 / 5%);
+  }
+  .source-warning-vk header {
+    gap: 8px;
+  }
+  .source-warning-vk .source-warning-close {
+    border-color: #748298;
+  }
+  .source-warning-vk .source-warning-description {
+    margin-top: 0;
+    color: #46546c;
+  }
+  .source-warning-vk .source-warning-actions {
+    flex-wrap: nowrap;
+    margin-top: 0;
+    justify-content: flex-end;
+    gap: 12px;
+  }
+  .source-warning-vk .source-warning-stay {
+    width: 97px;
+    padding-inline: 0;
+    border: 1px solid #748298;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+  }
+  .source-warning-vk .source-warning-stay:enabled:hover {
+    background-color: var(--color-canvas);
+  }
+  .source-warning-vk .source-warning-confirm {
+    width: 192px;
+    padding-inline: 0;
+    background-color: #9d293b;
+  }
+  .source-warning-vk .source-warning-confirm:enabled:hover {
+    background-color: #842232;
+  }
 }
 @media (min-width: 1024px) {
   .source-telegram-help {

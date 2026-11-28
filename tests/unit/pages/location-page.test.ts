@@ -281,16 +281,12 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     wrapper.unmount()
   })
 
-  it('AC-02: без точек — баннер, график и копирование недоступны, сохранение недоступно, плюс доступен', async () => {
+  it('AC-02: без точек — подсказка без графика и копирования, сохранение недоступно, плюс доступен', async () => {
     server = []
     const { wrapper } = await mountPage()
     expect(wrapper.text()).toContain('Сначала добавьте точку')
     expect(wrapper.text()).toContain('Точек пока нет')
-    expect(wrapper.get('input[name="opens-1"]').attributes('disabled')).toBeDefined()
-    const copy = wrapper
-      .findAll('button')
-      .find((b) => b.text() === 'Применить ко всем рабочим дням')
-    expect(copy!.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('section[aria-labelledby="hours-title"] .v2-week').exists()).toBe(false)
     expect(continueButton(wrapper).attributes('disabled')).toBeDefined()
     expect(hint(wrapper)).toBe('Сначала добавьте точку.')
     expect(wrapper.get('[data-testid="add-location"]').attributes('disabled')).toBeUndefined()

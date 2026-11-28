@@ -795,12 +795,12 @@ const focusRing =
               @update:days="updateDays"
             />
             <V2ScheduleFields
-              v-else
+              v-else-if="loading"
               class="mt-4 max-md:hidden md:mt-1.5"
               :days="placeholderWeek"
               :errors="{}"
               placeholder
-              :blank="loading"
+              blank
               id-prefix="location-none"
             />
           </section>

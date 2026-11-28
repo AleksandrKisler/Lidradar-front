@@ -89,6 +89,7 @@ async function selectStartTariff(page: Page): Promise<void> {
   await page.goto('/onboarding/plan')
   await page.getByRole('radio', { name: 'Start', exact: true }).check()
   await page.getByRole('button', { name: 'Подтвердить Start', exact: true }).click()
+  await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
   await expect(page).toHaveURL(/\/onboarding\/location$/)
 }
 

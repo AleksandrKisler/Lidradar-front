@@ -118,6 +118,8 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
       termsVersion: '2026-11-18.r8',
       expectedRevision: 0,
     })
+    await expect(page).toHaveURL(/\/onboarding\/plan$/)
+    await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
     await expect(page).toHaveURL(/\/onboarding\/location$/)
     expect(state.created()).toBe(1)
     // V2: компания создана один раз, тариф подтверждается отдельной серверной командой.
@@ -253,6 +255,7 @@ test.describe('шаг 3 «Точка и график» (US-M02-04)', () => {
     await page.goto('/onboarding/plan')
     await page.getByRole('radio', { name: 'Growth', exact: true }).check()
     await page.getByRole('button', { name: 'Подтвердить Growth', exact: true }).click()
+    await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
     await expect(page).toHaveURL(/\/onboarding\/location$/)
     const writes: string[] = []
     page.on('request', (request) => {

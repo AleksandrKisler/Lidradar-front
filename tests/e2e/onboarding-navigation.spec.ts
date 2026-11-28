@@ -49,6 +49,7 @@ async function confirmPlan(
     termsVersion: '2026-11-18.r8',
     expectedRevision: 0,
   })
+  await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
   await expect(page).toHaveURL(/\/onboarding\/location$/)
   await step(page, 3)
 }

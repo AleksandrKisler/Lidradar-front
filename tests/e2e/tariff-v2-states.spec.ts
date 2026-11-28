@@ -2,6 +2,12 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { mockOwner, TENANT_ID, keepEventStreamOpen } from './fixtures/api'
 import { settingsTeamFixture } from './fixtures/settings-team'
 
+async function continueToLocation(page: Page): Promise<void> {
+  await expect(page.getByTestId('tariff-state-panel')).toContainText('Назначен Growth')
+  await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
+  await expect(page).toHaveURL(/\/onboarding\/location$/)
+}
+
 const plans = () =>
   [
     {
@@ -220,7 +226,7 @@ test(`help and pending states`, async ({ page }, info) => {
   await expect(page.locator('.onboarding-actions').getByRole('button')).toHaveCount(1)
   await capture(page, info, `first-wait-${width}`)
   release()
-  await expect(page).toHaveURL(/\/onboarding\/location$/)
+  await continueToLocation(page)
   expect(f.posts[0]!.body).toMatchObject({
     tariffId: 'GROWTH',
     termsVersion: '2026-11-18.r8',
@@ -266,7 +272,7 @@ test(`unknown read before replay`, async ({ page }, info) => {
   expect(f.posts).toHaveLength(1)
   f.mode = 'ok'
   await page.getByRole('button', { name: 'Повторить подтверждение', exact: true }).click()
-  await expect(page).toHaveURL(/\/onboarding\/location$/)
+  await continueToLocation(page)
   expect(f.posts).toHaveLength(2)
   expect(f.posts[1]).toEqual(f.posts[0])
 })
@@ -380,7 +386,7 @@ test(`revision acknowledgement and wait`, async ({ page }, info) => {
   await expect(page.locator('.onboarding-actions').getByRole('button')).toHaveCount(1)
   await capture(page, info, `revision-wait-${width}`)
   release()
-  await expect(page).toHaveURL(/\/onboarding\/location$/)
+  await continueToLocation(page)
   expect(f.posts[0]!.body).toMatchObject({
     tariffId: 'GROWTH',
     termsVersion: '2026-11-23.r9',

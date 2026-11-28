@@ -94,6 +94,27 @@ describe('модель шага «Точки и графики»', () => {
         .days.map((day) => (day.weekday === 1 ? { ...day, opensAt } : { ...day })),
     )
 
+  it('после подтверждения сбрасывает только указанную ревизию и сохраняет ID и недели сервера', () => {
+    const { step, wrapper } = setup()
+    step.merge([...server, location('created', { businessHours: [] })])
+    edit(step, 'a', '10:30')
+    edit(step, 'created', '11:00')
+    const affected = step.editedWeeks.value
+    expect(affected.map(({ id }) => id)).toEqual(['a', 'created'])
+    edit(step, 'a', '11:30')
+    edit(step, 'b', '12:30')
+    step.discardWeeks(affected, step.token())
+    const [a, b, created] = step.drafts.value
+    expect(a?.days[0]?.opensAt).toBe('11:30')
+    expect(a?.baseline?.[0]?.opensAt).toBe('09:00')
+    expect(b?.days[0]?.opensAt).toBe('12:30')
+    expect(created?.id).toBe('created')
+    expect(created?.days[0]?.opensAt).toBe('10:00')
+    expect(created?.baseline).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('refetch обновляет чистые записи, но не стирает изменённый черновик', () => {
     const { step } = setup()
     step.merge(server)

@@ -15,6 +15,8 @@
  */
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
+import type { InferOutput } from 'valibot'
+import type { locationSchema } from '@/features/manage-locations'
 import { isApiError, isUnknownResult, shouldRetryRead } from '@/shared/api'
 import {
   completeWeekFromHours,
@@ -44,6 +46,8 @@ import {
  * `diverged` — сверка показала другую неделю, нужен ручной повтор; `not_sent` — очередь
  * остановилась раньше этой точки.
  */
+export type LocationCreateDraft = InferOutput<typeof locationSchema>
+
 export type WriteState =
   'idle' | 'pending' | 'ack' | 'rejected' | 'unknown' | 'diverged' | 'not_sent'
 
@@ -55,6 +59,7 @@ export interface LocationDraft {
   days: DayDraft[]
   /** Неделя, подтверждённая сервером; `null` — инициализация ещё не подтверждена. */
   baseline: DayDraft[] | null
+  initialDays: readonly DayDraft[]
   /** Локальная ревизия: растёт с каждой правкой. */
   revision: number
   write: WriteState
@@ -149,17 +154,18 @@ async function withReadRetry<T>(read: () => Promise<T>): Promise<T> {
 
 function draftFrom(location: Location): LocationDraft {
   const week = completeWeekFromHours(location.businessHours)
+  // Incomplete server weeks are shown as received; a new point gets the default week.
+  const initialDays =
+    week ??
+    (location.businessHours.length > 0
+      ? weekFromHours(location.businessHours)!
+      : onboardingDefaultWeek())
   return {
     id: location.id,
     name: location.name,
     timezone: location.timezone,
-    // Пустая неделя — незавершённая инициализация: стандартный черновик и повтор только PUT.
-    // Неполный ответ показывается как есть и не считается подтверждённой неделей.
-    days:
-      week ??
-      (location.businessHours.length > 0
-        ? weekFromHours(location.businessHours)!
-        : onboardingDefaultWeek()),
+    days: initialDays,
+    initialDays,
     baseline: week,
     revision: 0,
     write: 'idle',
@@ -178,6 +184,7 @@ export function useLocationStep(context: {
   const selectedId = ref<string | null>(null)
   const busy = ref<'init' | 'save' | null>(null)
   const failure = ref<StepFailure | null>(null)
+  const retainedCreate = ref<LocationCreateDraft>()
 
   /** Эпоха контекста: команда применяет ответ, только если эпоха не сменилась. */
   let epoch = 0
@@ -192,6 +199,7 @@ export function useLocationStep(context: {
       selectedId.value = null
       busy.value = null
       failure.value = null
+      retainedCreate.value = undefined
     },
     { flush: 'sync' },
   )
@@ -250,6 +258,28 @@ export function useLocationStep(context: {
     draft.revision += 1
   }
 
+  const editedWeeks = computed(() =>
+    drafts.value
+      .filter((draft) => !sameWeek(draft.days, draft.baseline ?? draft.initialDays))
+      .map(({ id, name, revision }) => ({ id, name, revision })),
+  )
+
+  /** The warning names these revisions. Do not clear other drafts or pending write evidence. */
+  function discardWeeks(confirmed: readonly { id: string; revision: number }[], run: number): void {
+    if (run !== epoch || busy.value) return
+    for (const { id, revision } of confirmed) {
+      const draft = find(id)
+      if (!draft || draft.revision !== revision || draft.write === 'unknown') continue
+      draft.days = (draft.baseline ?? draft.initialDays).map((day) => ({ ...day }))
+      draft.revision += 1
+      draft.write = 'idle'
+      draft.error = null
+      draft.sent = null
+      if (failure.value?.kind === 'diverged' && failure.value.locationId === id)
+        failure.value = null
+    }
+  }
+
   /** Сверка неизвестного исхода: совпало — подтверждаем, отличается — ждём ручного повтора. */
   async function reconcile(
     draft: LocationDraft,
@@ -277,6 +307,25 @@ export function useLocationStep(context: {
     draft.baseline = server ? completeWeekFromHours(server.businessHours) : null
     publish(tenant, list)
     return 'stop'
+  }
+
+  async function reconcileUnknownWeeks(): Promise<boolean> {
+    const tenant = context.tenantId()
+    if (!tenant || busy.value) return false
+    const unknown = drafts.value.filter((draft) => draft.write === 'unknown' && draft.sent)
+    if (unknown.length === 0) return true
+    const run = epoch
+    busy.value = 'save'
+    try {
+      for (const draft of unknown) {
+        if (!find(draft.id)) continue
+        await reconcile(draft, tenant, run)
+        if (run !== epoch || draft.write === 'unknown') return false
+      }
+      return true
+    } finally {
+      if (run === epoch) busy.value = null
+    }
   }
 
   /** Один PUT полной недели. Повтора записи внутри нет: сбой останавливает команду. */
@@ -539,6 +588,10 @@ export function useLocationStep(context: {
     invalid,
     otherInvalid,
     blockReason,
+    retainedCreate,
+    editedWeeks,
+    discardWeeks,
+    reconcileUnknownWeeks,
     token,
     merge,
     select,

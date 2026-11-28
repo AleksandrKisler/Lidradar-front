@@ -16,7 +16,7 @@ import {
   type Location,
   type UpdateLocationRequest,
 } from '@/entities/location'
-import { locationSchema } from '../model/schema'
+import { locationSchema, type LocationValues } from '../model/schema'
 import { useSaveLocation } from '../model/use-save-location'
 
 const props = defineProps<{
@@ -33,13 +33,16 @@ const props = defineProps<{
   /** `onboarding` — окно на шаге «Точка и график»: пояснение о графике относится к этому шагу. */
   context?: 'settings' | 'onboarding' | undefined
   creationBlocked?: boolean | undefined
+  retainedValues?: LocationValues | undefined
+  retainedPreview?: boolean | undefined
+  commandContext?: (() => string) | undefined
 }>()
 const emit = defineEmits<{
   saved: [location: Location]
   cancel: []
   busy: [busy: boolean]
   /** Отправка не удалась: вызывающий сам решает, нужна ли сверка при неизвестном исходе. */
-  failed: [error: unknown]
+  failed: [error: unknown, values?: LocationValues]
 }>()
 
 const settingsDialog = computed(() => props.variant === 'dialog' && props.context !== 'onboarding')
@@ -71,7 +74,7 @@ const save = useSaveLocation()
 
 const { defineField, handleSubmit, errors } = useForm({
   validationSchema: toTypedSchema(locationSchema),
-  initialValues: {
+  initialValues: props.retainedValues ?? {
     name: props.location?.name ?? '',
     timezone: props.location?.timezone ?? props.defaultTimezone,
     responseThresholdMinutes: String(
@@ -121,9 +124,11 @@ const stateOptions = [
  * выбранной организации не перенаправляет начатую команду, а её ответ не применяется к новой.
  */
 let commandTenant = ''
+let commandScope: string | undefined
 const submit = handleSubmit(async (values) => {
   const tenantId = commandTenant
-  const sameContext = () => props.tenantId === tenantId
+  const sameContext = () => props.tenantId === tenantId && props.commandContext?.() === commandScope
+  if (!sameContext()) return
   const minutes = Number(values.responseThresholdMinutes)
   const agreementMinutes = Number(values.agreementThresholdMinutes)
   let result: Location | null
@@ -142,7 +147,8 @@ const submit = handleSubmit(async (values) => {
     result = await save
       .mutateAsync({ tenantId, kind: 'update', locationId: props.location.id, body })
       .catch((error: unknown) => {
-        if (sameContext()) emit('failed', error)
+        if (sameContext())
+          emit('failed', error, props.context === 'onboarding' ? values : undefined)
         return null
       })
   } else {
@@ -159,7 +165,8 @@ const submit = handleSubmit(async (values) => {
         },
       })
       .catch((error: unknown) => {
-        if (sameContext()) emit('failed', error)
+        if (sameContext())
+          emit('failed', error, props.context === 'onboarding' ? values : undefined)
         return null
       })
   }
@@ -167,9 +174,11 @@ const submit = handleSubmit(async (values) => {
 })
 
 async function onSubmit(event: Event) {
-  if (isSubmitting.value || uncertainCreate.value || cannotCreate.value) return
+  if (isSubmitting.value || uncertainCreate.value || cannotCreate.value || props.retainedPreview)
+    return
   isSubmitting.value = true
   commandTenant = props.tenantId
+  commandScope = props.commandContext?.()
   try {
     await submit(event)
   } finally {
@@ -206,7 +215,7 @@ async function onSubmit(event: Event) {
         placeholder="Например, Студия на Арбате"
         :described-by="describedBy"
         :invalid="invalid"
-        :disabled="isSubmitting"
+        :disabled="isSubmitting || retainedPreview"
       />
     </UiField>
     <UiField
@@ -225,7 +234,7 @@ async function onSubmit(event: Event) {
         :options="zones"
         :described-by="describedBy"
         :invalid="invalid"
-        :disabled="isSubmitting"
+        :disabled="isSubmitting || retainedPreview"
       />
     </UiField>
     <div
@@ -275,7 +284,7 @@ async function onSubmit(event: Event) {
             :maxlength="4"
             :described-by="describedBy"
             :invalid="invalid"
-            :disabled="isSubmitting"
+            :disabled="isSubmitting || retainedPreview"
           />
           <span
             v-if="context !== 'onboarding'"
@@ -330,7 +339,7 @@ async function onSubmit(event: Event) {
             :maxlength="4"
             :described-by="describedBy"
             :invalid="invalid"
-            :disabled="isSubmitting"
+            :disabled="isSubmitting || retainedPreview"
           />
           <span
             v-if="context !== 'onboarding'"
@@ -350,8 +359,28 @@ async function onSubmit(event: Event) {
     <p v-if="context === 'onboarding'" class="text-base leading-[22px] text-secondary">
       От 1 до 1 440 минут. Вне графика точки время не считается.
     </p>
+    <label
+      v-if="location && variant === 'dialog' && context === 'onboarding'"
+      class="flex min-h-11 items-center gap-2 self-start text-base text-ink"
+    >
+      <span class="relative flex shrink-0 items-center">
+        <input
+          v-model="active"
+          type="checkbox"
+          role="switch"
+          name="locationActive"
+          aria-label="Точка активна"
+          class="peer h-7 w-12 appearance-none rounded-full bg-control-border checked:bg-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-45"
+          :disabled="isSubmitting || retainedPreview"
+        />
+        <span
+          class="pointer-events-none absolute left-1 size-5 rounded-full bg-white transition-transform peer-checked:translate-x-5"
+        />
+      </span>
+      {{ active ? 'Точка активна' : 'Точка неактивна' }}
+    </label>
     <UiField
-      v-if="location && variant === 'dialog'"
+      v-else-if="location && variant === 'dialog'"
       v-slot="{ id, describedBy }"
       :label-class="fieldLabelClass"
       :description-class="fieldDescriptionClass"
@@ -365,7 +394,7 @@ async function onSubmit(event: Event) {
         name="locationActive"
         :options="stateOptions"
         :described-by="describedBy"
-        :disabled="isSubmitting"
+        :disabled="isSubmitting || retainedPreview"
       />
     </UiField>
     <p
@@ -380,7 +409,7 @@ async function onSubmit(event: Event) {
         type="checkbox"
         name="locationActive"
         class="size-4 accent-brand"
-        :disabled="isSubmitting"
+        :disabled="isSubmitting || retainedPreview"
       />
       Точка активна
     </label>
@@ -410,7 +439,11 @@ async function onSubmit(event: Event) {
       /></template>
     </UiAlert>
     <div v-if="variant !== 'dialog'" class="flex flex-wrap justify-end gap-3">
-      <UiButton variant="secondary" :disabled="isSubmitting" @click="emit('cancel')">
+      <UiButton
+        variant="secondary"
+        :disabled="isSubmitting || retainedPreview"
+        @click="emit('cancel')"
+      >
         Отмена
       </UiButton>
       <UiButton type="submit" :loading="isSubmitting">

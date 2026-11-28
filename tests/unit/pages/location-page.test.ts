@@ -1,3 +1,4 @@
+import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -6,6 +7,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { routes } from '@/app/router/routes'
 import { fetchMe, useSessionStore } from '@/entities/session'
 import { LocationPage } from '@/pages/onboarding'
+import { provideOnboardingState } from '@/pages/onboarding/model/state'
+import { LocationFormDialog } from '@/features/manage-locations'
 
 vi.mock('@/entities/session/api/auth-api', () => ({
   fetchMe: vi.fn(),
@@ -195,7 +198,13 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     const router = createRouter({ history: createMemoryHistory(), routes })
     await router.push('/onboarding/location')
     await router.isReady()
-    const wrapper = mount(LocationPage, {
+    const PageWithState = defineComponent({
+      setup() {
+        provideOnboardingState()
+        return () => h(LocationPage)
+      },
+    })
+    const wrapper = mount(PageWithState, {
       attachTo: document.body,
       global: {
         plugins: [
@@ -256,7 +265,10 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     expect(wrapper.get('[data-testid="location-card"][aria-pressed="true"]').text()).toContain(
       'Студия на Тверской',
     )
-    expect(wrapper.get('#hours-title').text()).toBe('График · Студия на Тверской')
+    expect(wrapper.get('#hours-title .md\\:hidden').text()).toBe('График · Студия на Тверской')
+    expect(wrapper.get('#hours-title .max-md\\:hidden').text()).toBe(
+      'График точки «Студия на Тверской»',
+    )
     expect(wrapper.text()).toContain('Москва (UTC+3)')
     expect(card(wrapper, 'Студия на Тверской').text()).toContain('График заполнен')
     expect(wrapper.find('[aria-label="Изменить точку «Студия на Тверской»"]').exists()).toBe(true)
@@ -668,11 +680,11 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     expect(wrapper.find('[data-hint="phone"]').exists()).toBe(false)
     expect(continueButton(wrapper).attributes('disabled')).toBeDefined()
     // Мобильное пояснение называет проблемную точку и ведёт к ней.
-    const back = wrapper
-      .findAll('button')
-      .find((b) => b.text().startsWith('График заполнен неверно:'))!
-    expect(back.text()).toContain('Студия на Тверской')
-
+    const back = card(wrapper, 'Студия на Тверской')
+    expect(back.get('[title]').text()).toBe('!')
+    expect(back.get('[title]').attributes('title')).toContain('Покажите график')
+    expect(back.element.closest('.schedule-item')?.classList).toContain('schedule-item-invalid')
+    expect(wrapper.find('#location-loc-1-day-error-1').exists()).toBe(false)
     await back.trigger('click')
     await settle()
     expect((wrapper.get('input[name="opens-1"]').element as HTMLInputElement).value).toBe('20:00')
@@ -804,7 +816,9 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     await settle()
     const dialog = document.body.querySelector('[role="dialog"]')!
     expect(dialog.textContent).toContain('Изменить точку')
-    expect(dialog.textContent).toContain('Состояние точки')
+    const active = dialog.querySelector<HTMLInputElement>('[role=switch][name=locationActive]')
+    expect(active?.checked).toBe(true)
+    expect(active?.getAttribute('aria-label')).toBe('Точка активна')
     expect(dialog.textContent).toContain(
       'Проверьте название, часовой пояс и рабочие настройки точки.',
     )
@@ -896,7 +910,10 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     expect(postsCount()).toBe(1)
     expect(wrapper.get('[data-testid="location-quota"]').text()).toBe('2 из 2 точек')
     expect(wrapper.get('[data-testid="add-location"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('Достигнут лимит точек')
+    expect(wrapper.get('[aria-label="Условия тарифа Pro"]').text()).toBe('+ Pro')
+    expect(wrapper.get('[data-testid="location-created"]').text()).toContain(
+      'Точка «Вторая точка» добавлена',
+    )
     expect(cards(wrapper)).toHaveLength(2)
     expect(server[1]!.businessHours).toHaveLength(7)
     await wrapper.get('[data-testid="add-location"]').trigger('click')
@@ -960,12 +977,26 @@ describe('страница «Точки и графики» (шаг 2)', () => {
     expect(postsCount()).toBe(1)
     expect(JSON.stringify(server)).toBe(original)
     expect(cards(wrapper)).toHaveLength(2)
-    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(wrapper.get('#location-conflict-title').text()).toBe('Точка «Третья точка» не добавлена')
+    expect(wrapper.get('[data-testid="location-quota"]').text()).toBe('2 из 2 точек')
+    const review = wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'К введённым данным')!
+    await review.trigger('click')
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('Данные точки')
     expect(dialogInput('locationName')!.value).toBe('Третья точка')
+    expect(dialogInput('responseThresholdMinutes')!.value).toBe('45')
+    dialogInput('locationName')!.form!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await settle()
+    expect(postsCount()).toBe(1)
+    expect(putsCount()).toBe(0)
     wrapper.unmount()
   })
-  it('D2 r14: две точки выбираются strip-кнопками, редактирование отдельно, Pro вне списка', async () => {
-    server = [point('center', 'Центр'), point('north', 'Север')]
+  it('V2: длинные имена в табах, отдельный карандаш и CTA Pro', async () => {
+    const longName = 'Север — студия детейлинга и реставрации автомобилей'
+    server = [point('center', 'Центр'), point('north', longName)]
     const { wrapper } = await mountPage()
     const group = wrapper.get('[role="group"][aria-label="Выбор графика"]')
     expect(group.findAll('[data-testid="location-card"]')).toHaveLength(2)
@@ -974,18 +1005,91 @@ describe('страница «Точки и графики» (шаг 2)', () => {
       'Изменить «Центр»',
     )
     expect(wrapper.get('section[aria-labelledby="points-title"]').text()).toContain(
-      'Изменить «Север»',
+      `Изменить «${longName}»`,
     )
-    expect(wrapper.get('section[aria-labelledby="points-title"]').text()).not.toContain(
-      'Сравнить тарифы',
-    )
-    expect(wrapper.text()).toContain('Для третьей точки нужен Pro')
-    await card(wrapper, 'Север').trigger('click')
-    expect(wrapper.get('#hours-title').text()).toBe('График · Север')
-    expect(card(wrapper, 'Север').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[aria-label="Условия тарифа Pro"]').text()).toBe('+ Pro')
+    expect(card(wrapper, longName).attributes('title')).toBe(longName)
+    await card(wrapper, longName).trigger('click')
+    expect(wrapper.get('#hours-title .md\\:hidden').text()).toBe(`График · ${longName}`)
+    expect(card(wrapper, longName).attributes('aria-pressed')).toBe('true')
     expect(card(wrapper, 'Центр').attributes('aria-pressed')).toBe('false')
     expect(postsCount()).toBe(0)
     expect(putsCount()).toBe(0)
     wrapper.unmount()
+  })
+  it('AC-M02-V2-06: сайд-условия предупреждают только о введённом графике и сохраняют ввод при отмене', async () => {
+    server = [point('a', 'Центр'), point('b', 'Север')]
+    const { wrapper, router } = await mountPage()
+    await setDay(wrapper, 1, '10:30', '20:00')
+    const tariff = wrapper.get('[aria-label="Условия тарифа Growth"]')
+    const invoker = tariff.element as HTMLButtonElement
+    invoker.focus()
+    await tariff.trigger('click')
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('Условия тарифов')
+    dialogButton('Назад к выбору тарифов')!.click()
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Несохранённые изменения графика точки «Центр»',
+    )
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).not.toContain('«Север»')
+    expect(document.activeElement).toBe(dialogButton('Остаться'))
+    dialogButton('Остаться')!.click()
+    await settle()
+    expect(document.activeElement).toBe(tariff.element)
+    expect((wrapper.get('[name="opens-1"]').element as HTMLInputElement).value).toBe('10:30')
+    expect(router.currentRoute.value.name).toBe('onboarding-location')
+    await tariff.trigger('click')
+    await settle()
+    dialogButton('Назад к выбору тарифов')!.click()
+    await settle()
+    dialogButton('Сбросить и вернуться')!.click()
+    await settle()
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
+    expect(router.currentRoute.value.query.from).toBe('locations')
+    expect((wrapper.get('[name="opens-1"]').element as HTMLInputElement).value).toBe('09:00')
+    expect(server.map((item) => item.id)).toEqual(['a', 'b'])
+    expect(postsCount()).toBe(0)
+    expect(putsCount()).toBe(0)
+    wrapper.unmount()
+  })
+
+  it('онбординг отправляет активность тем же PATCH, настройки оставляют селект и подтверждение', async () => {
+    const { wrapper } = await mountPage()
+    await wrapper.get('[aria-label="Изменить точку «Студия на Тверской»"]').trigger('click')
+    await settle()
+    dialogInput('locationActive')!.click()
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('Точка неактивна')
+    dialogButton('Сохранить изменения')!.click()
+    await settle()
+    expect(calls.filter((call) => call.startsWith('PATCH '))).toEqual([
+      'PATCH /api/v1/locations/loc-1',
+    ])
+    expect(server[0]?.active).toBe(false)
+    expect(cards(wrapper)).toHaveLength(0)
+    wrapper.unmount()
+
+    const settings = mount(LocationFormDialog, {
+      props: {
+        tenantId: 't-1',
+        location: server[0]!,
+        defaultTimezone: 'Europe/Moscow',
+        context: 'settings',
+        open: true,
+      },
+      attachTo: document.body,
+      global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] },
+    })
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('Состояние точки')
+    expect(document.body.querySelector('[role="dialog"] [role=switch]')).toBeNull()
+    dialogButton('Сохранить точку')!.click()
+    await settle()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
+      'Изменения сохранены',
+    )
+    expect(calls.filter((call) => call.startsWith('PATCH '))).toHaveLength(1)
+    settings.unmount()
   })
 })

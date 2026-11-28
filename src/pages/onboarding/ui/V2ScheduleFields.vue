@@ -67,13 +67,16 @@ function applyToAll(): void {
       :disabled="disabled || placeholder || !canApplyToAll"
       @click="applyToAll"
     >
-      Применить ко всем рабочим дням
+      Скопировать часы первого рабочего дня
     </button>
     <div class="week-columns border-b border-line pb-2 text-base text-secondary" aria-hidden="true">
       <span>День недели</span><span class="text-center">Открытие</span
       ><span class="text-center">Закрытие</span>
     </div>
-    <ul :class="['flex flex-col', placeholder ? 'opacity-[0.38]' : '']" aria-label="Дни недели">
+    <ul
+      :class="['week-days flex flex-col', placeholder ? 'opacity-[0.38]' : '']"
+      aria-label="Дни недели"
+    >
       <li v-for="day in days" :key="day.weekday" :data-weekday="day.weekday" class="week-day py-1">
         <div class="week-row">
           <label class="day-label flex min-h-11 min-w-0 items-center gap-1.5 text-base text-ink">
@@ -151,7 +154,11 @@ function applyToAll(): void {
 
 <style scoped>
 .week-day {
-  padding-block: 3px;
+  padding-block: 1px;
+}
+.week-days {
+  gap: 2px;
+  margin-top: 5px;
 }
 .week-columns {
   padding-bottom: 4px;
@@ -166,7 +173,7 @@ function applyToAll(): void {
 .week-time {
   width: 100%;
   min-width: 0;
-  height: 46px;
+  height: 32px;
   border: 1px solid #748298;
   border-radius: 12px;
   background: var(--color-paper);
@@ -196,7 +203,14 @@ function applyToAll(): void {
 }
 @media (min-width: 768px) {
   .week-day {
-    padding-block: 4px;
+    padding-block: 3px;
+  }
+  .week-day:not(:last-child) {
+    border-bottom: 1px solid var(--color-line);
+  }
+  .week-days {
+    margin-top: 0;
+    gap: 0;
   }
   .week-columns {
     padding-bottom: 8px;
@@ -206,9 +220,6 @@ function applyToAll(): void {
     grid-template-columns: minmax(0, 1fr) 96px 96px;
     column-gap: 12px;
   }
-  .week-time {
-    height: 36px;
-  }
   .week-apply {
     order: 0;
     margin-top: 0;
@@ -216,17 +227,6 @@ function applyToAll(): void {
   }
   .day-label {
     min-height: 36px;
-  }
-}
-@media (min-width: 768px) and (max-width: 1023px) {
-  .week-time {
-    height: 46px;
-  }
-  .day-label {
-    min-height: 46px;
-  }
-  .week-day {
-    padding-block: 6px;
   }
 }
 @media (max-width: 359px) {

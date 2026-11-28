@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { computed, defineComponent, h } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
-import { createMemoryHistory, createRouter } from 'vue-router'
-import { routes } from '@/app/router/routes'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { fetchMe, useSessionStore } from '@/entities/session'
 import { ServicesPage } from '@/pages/onboarding'
+import {
+  provideOnboardingNavigation,
+  type OnboardingNavigationRequest,
+} from '@/pages/onboarding/model/navigation'
+import { provideOnboardingState } from '@/pages/onboarding/model/state'
 
 vi.mock('@/entities/session/api/auth-api', () => ({
   fetchMe: vi.fn(),
@@ -43,17 +48,22 @@ async function settle(): Promise<void> {
   await flushPromises()
 }
 
-/** Шаг 3 «Услуги и цены» (US-M02-03): каталог, форма, подсказки, состояния по макетам. */
-describe('страница «Услуги и цены» (шаг 3)', () => {
-  let servicesResponse: () => Promise<Response>
+const readiness = (done: boolean) => json({ steps: [{ key: 'SERVICES', required: true, done }] })
+
+describe('страница «Услуги» (шаг 4)', () => {
+  let servicesResponse: (tenant: string | null) => Promise<Response>
   let locationsResponse: () => Promise<Response>
   let createResponse: () => Promise<Response>
+  let statusResponse: (tenant: string | null) => Promise<Response>
+  let statusReads: (string | null)[]
   let posts: unknown[]
 
   beforeEach(async () => {
     setActivePinia(createPinia())
     localStorage.clear()
     posts = []
+    statusReads = []
+    statusResponse = async () => readiness(true)
     vi.mocked(fetchMe).mockResolvedValue({
       user,
       memberships: [{ tenantId: 't-1', organizationName: 'Студия', role: 'OWNER' }],
@@ -71,7 +81,14 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
           posts.push(await request.clone().json())
           return createResponse()
         }
-        if (path === '/api/v1/services') return servicesResponse()
+        const tenant = request.headers.get('X-Tenant-ID')
+        if (path === '/api/v1/services') return servicesResponse(tenant)
+        if (path === '/api/v1/organization/onboarding') {
+          statusReads.push(tenant)
+          return statusResponse(tenant)
+        }
+        if (path === '/api/v1/organization/tariff')
+          return json({ required: false, assignment: null })
         if (path === '/api/v1/locations') return locationsResponse()
         if (path === '/api/v1/organization')
           return json({
@@ -90,10 +107,54 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   async function mountPage() {
-    const router = createRouter({ history: createMemoryHistory(), routes })
+    const otherStep = { render: () => null }
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/onboarding/services',
+          name: 'onboarding-services',
+          meta: { onboardingStep: 'SERVICES' },
+          component: ServicesPage,
+        },
+        {
+          path: '/onboarding/channel',
+          name: 'onboarding-channel',
+          meta: { onboardingStep: 'CHANNEL' },
+          component: otherStep,
+        },
+        {
+          path: '/onboarding/location',
+          name: 'onboarding-location',
+          meta: { onboardingStep: 'LOCATION' },
+          component: otherStep,
+        },
+      ],
+    })
     await router.push('/onboarding/services')
     await router.isReady()
-    const wrapper = mount(ServicesPage, {
+    const wizard = defineComponent({
+      setup() {
+        const session = useSessionStore()
+        provideOnboardingState()
+        provideOnboardingNavigation(
+          computed<OnboardingNavigationRequest | null>(() => {
+            const { tenantId, role, user } = session
+            if (
+              router.currentRoute.value.name !== 'onboarding-services' ||
+              !tenantId ||
+              !role ||
+              !user
+            )
+              return null
+            return { viewer: { tenantId, role, userId: user.id }, route: 'onboarding-services' }
+          }),
+          async () => {},
+        )
+        return () => h(RouterView)
+      },
+    })
+    const wrapper = mount(wizard, {
       attachTo: document.body,
       global: {
         plugins: [
@@ -106,7 +167,9 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
       },
     })
     await settle()
-    return { wrapper, router }
+    const continueButton = () =>
+      wrapper.get<HTMLButtonElement>('.onboarding-actions button:last-child')
+    return { wrapper, router, continueButton }
   }
 
   it('показывает каталог с точкой и ценой, форму, подсказку про диапазон и подвал шага', async () => {
@@ -123,7 +186,11 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
       'Для точной цены введите одну сумму в обоих полях. Если цена пока неизвестна, оставьте поля пустыми.',
     )
     expect(wrapper.text()).toContain('Далее: Источник сообщений')
-    expect(wrapper.get('input[name="priceFrom"]').attributes('placeholder')).toBe('Не указана')
+    expect(wrapper.get('input[name="priceFrom"]').attributes('placeholder')).toBeUndefined()
+    expect(wrapper.get('input[name="serviceName"]').attributes('placeholder')).toBe(
+      'Введите название',
+    )
+    expect(wrapper.get('form').find('.onboarding-actions').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -162,6 +229,12 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
     expect(wrapper.text()).not.toContain(
       'Для точной цены введите одну сумму в обоих полях. Если цена пока неизвестна, оставьте поля пустыми.',
     )
+    const summary = wrapper.get('button[type="button"].text-link')
+    expect(summary.text()).toBe('К полю')
+    expect(summary.element.parentElement?.textContent).toContain(note.text())
+    wrapper.get<HTMLInputElement>('input[name="serviceName"]').element.focus()
+    await summary.trigger('click')
+    expect(document.activeElement).toBe(wrapper.get('input[name="priceTo"]').element)
     for (const name of ['priceFrom', 'priceTo']) {
       expect(wrapper.get(`input[name="${name}"]`).attributes('aria-invalid')).toBe('true')
       expect(wrapper.get(`input[name="${name}"]`).attributes('aria-describedby')).toBe(
@@ -174,10 +247,13 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
   it('пустые цены уходят как null; «Добавляем…» сохраняет имя кнопки; форма очищается после успеха', async () => {
     let finish: (response: Response) => void = () => {}
     createResponse = () => new Promise((resolve) => (finish = resolve))
-    const { wrapper } = await mountPage()
+    const { wrapper, router, continueButton } = await mountPage()
     await wrapper.get('input[name="serviceName"]').setValue('Керамика')
     await wrapper.get('form').trigger('submit')
     await settle()
+    expect(continueButton().element.disabled).toBe(true)
+    await router.push('/onboarding/channel')
+    expect(router.currentRoute.value.name).toBe('onboarding-services')
     const busy = wrapper.get('button[aria-busy="true"]')
     expect(busy.get('span[aria-hidden="true"]').text()).toBe('Добавляем…')
     expect(busy.get('.sr-only').text()).toBe('Добавить услугу')
@@ -279,7 +355,7 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
     wrapper.unmount()
   })
 
-  it('«Назад» ведёт к шагу 2, «Продолжить» — к шагу 4', async () => {
+  it('«Назад» ведёт к шагу 03, «Продолжить» — к шагу 05', async () => {
     const { wrapper, router } = await mountPage()
     await wrapper
       .findAll('button')
@@ -306,6 +382,190 @@ describe('страница «Услуги и цены» (шаг 3)', () => {
       json({ error: { code: 'INTERNAL', message: 'x', traceId: 't-5' } }, 500)
     const second = await mountPage()
     expect(second.wrapper.text()).toContain('Не удалось загрузить услуги')
+    expect(second.continueButton().element.disabled).toBe(true)
     second.wrapper.unmount()
+  })
+
+  it.each([
+    ['пустой каталог', []],
+    ['только отключённая услуга', [{ ...service, active: false }]],
+  ])('%s: невалидное имя не создаёт услугу и не открывает 05', async (_title, items) => {
+    servicesResponse = async () => json({ items })
+    statusResponse = async () => readiness(false)
+    const { wrapper, router, continueButton } = await mountPage()
+    expect(wrapper.text()).toContain('Услуг пока нет. Добавьте первую услугу в форме ниже.')
+    expect(continueButton().element.disabled).toBe(true)
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Введите название услуги')
+    await continueButton().trigger('click')
+    expect(router.currentRoute.value.name).toBe('onboarding-services')
+    expect(posts).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('каталог выводит четыре формата цены и открывает следующую страницу по кнопке', async () => {
+    servicesResponse = async () =>
+      json({
+        items: [
+          service,
+          { ...service, id: 's-2', priceFrom: '8000', priceTo: '12000' },
+          { ...service, id: 's-3', priceFrom: null, priceTo: null },
+          { ...service, id: 's-4', priceFrom: '1500', priceTo: null },
+          { ...service, id: 's-5', name: 'Озонация' },
+        ],
+      })
+    const { wrapper } = await mountPage()
+    const prices = () =>
+      wrapper
+        .findAll('#onboarding-catalog-services li > span:last-child')
+        .map((item) => item.text().replace(/\s/g, ' '))
+    expect(prices()).toEqual(['31 000 ₽', '8 000–12 000 ₽', 'Не указана', 'от 1 500 ₽'])
+    expect(
+      wrapper.get('button[aria-label="Предыдущие услуги"]').attributes('disabled'),
+    ).toBeDefined()
+    await wrapper.get('button[aria-label="Следующие услуги"]').trigger('click')
+    expect(wrapper.get('#onboarding-catalog-services').text()).toContain('Озонация')
+    await wrapper.get('button[aria-label="Предыдущие услуги"]').trigger('click')
+    expect(prices()).toHaveLength(4)
+    wrapper.unmount()
+  })
+
+  it('после единственного POST обновляет каталог, ждёт SERVICES.done и остаётся на 04', async () => {
+    const items: (typeof service)[] = []
+    let resolveStatus: (value: Response) => void = () => {}
+    servicesResponse = async () => json({ items })
+    statusResponse = async () => readiness(false)
+    createResponse = async () => {
+      items.push(service)
+      statusResponse = () =>
+        new Promise((resolve) => {
+          resolveStatus = resolve
+        })
+      return json(service, 201)
+    }
+    const { wrapper, router, continueButton } = await mountPage()
+    expect(continueButton().element.disabled).toBe(true)
+    await wrapper.get('input[name="serviceName"]').setValue(service.name)
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(posts).toHaveLength(1)
+    expect(wrapper.get('#onboarding-catalog-services').text()).toContain(service.name)
+    expect(statusReads).toEqual(['t-1', 't-1'])
+    expect(continueButton().element.disabled).toBe(true)
+    expect(router.currentRoute.value.name).toBe('onboarding-services')
+    statusResponse = async () => readiness(true)
+    resolveStatus(readiness(true))
+    await settle()
+    expect(continueButton().element.disabled).toBe(false)
+    expect(router.currentRoute.value.name).toBe('onboarding-services')
+    await continueButton().trigger('click')
+    await settle()
+    expect(router.currentRoute.value.name).toBe('onboarding-channel')
+    expect(statusReads).toEqual(['t-1', 't-1', 't-1'])
+    expect(posts).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('при сохранённой активной услуге переход с неверной ценой не делает POST, возврат сохраняет черновик', async () => {
+    const { wrapper, router, continueButton } = await mountPage()
+    await wrapper.get('input[name="serviceName"]').setValue('Черновик')
+    await wrapper.get('input[name="priceFrom"]').setValue('-10')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(wrapper.get('input[name="priceFrom"]').attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get('input[name="priceTo"]').attributes('aria-invalid')).toBeUndefined()
+    expect(continueButton().element.disabled).toBe(false)
+    await continueButton().trigger('click')
+    await settle()
+    expect(router.currentRoute.value.name).toBe('onboarding-channel')
+    expect(posts).toHaveLength(0)
+    await router.push('/onboarding/services')
+    await settle()
+    expect(wrapper.get<HTMLInputElement>('input[name="serviceName"]').element.value).toBe(
+      'Черновик',
+    )
+    expect(wrapper.get<HTMLInputElement>('input[name="priceFrom"]').element.value).toBe('-10')
+    wrapper.unmount()
+  })
+
+  it('ошибка контрольного GET оставляет пользователя на 04 и блокирует переход', async () => {
+    const { wrapper, router, continueButton } = await mountPage()
+    expect(continueButton().element.disabled).toBe(false)
+    statusResponse = async () => json({ error: { code: 'INTERNAL' } }, 500)
+    await continueButton().trigger('click')
+    await settle()
+    expect(router.currentRoute.value.name).toBe('onboarding-services')
+    expect(continueButton().element.disabled).toBe(true)
+    expect(posts).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('ответ владельцу после потери роли не открывает 05', async () => {
+    let resolveStatus: (value: Response) => void = () => {}
+    const { wrapper, router, continueButton } = await mountPage()
+    statusResponse = () =>
+      new Promise((resolve) => {
+        resolveStatus = resolve
+      })
+    await continueButton().trigger('click')
+    await settle()
+    const ownerResponse = resolveStatus
+    useSessionStore().memberships = [
+      { tenantId: 't-1', role: 'MANAGER', organizationName: 'Студия' },
+    ]
+    await settle()
+    ownerResponse(readiness(true))
+    await settle()
+    expect(router.currentRoute.value.name).toBe('onboarding-services')
+    expect(posts).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('ответ записи в прежнюю компанию не очищает черновик новой компании и не сверяет статус повторно', async () => {
+    let resolveCreate: (value: Response) => void = () => {}
+    createResponse = () =>
+      new Promise((resolve) => {
+        resolveCreate = resolve
+      })
+    servicesResponse = async (tenant) => json({ items: tenant === 't-1' ? [service] : [] })
+    statusResponse = async (tenant) => readiness(tenant === 't-1')
+    const { wrapper, router, continueButton } = await mountPage()
+    await wrapper.get('input[name="serviceName"]').setValue('Услуга первой компании')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    const session = useSessionStore()
+    session.memberships = [
+      ...session.memberships,
+      { tenantId: 't-2', role: 'OWNER', organizationName: 'Другая студия' },
+    ]
+    session.selectTenant('t-2')
+    await settle()
+    await wrapper.get('input[name="serviceName"]').setValue('Черновик второй компании')
+    resolveCreate(json(service, 201))
+    await settle()
+    expect(wrapper.get<HTMLInputElement>('input[name="serviceName"]').element.value).toBe(
+      'Черновик второй компании',
+    )
+    expect(router.currentRoute.value.name).toBe('onboarding-services')
+    expect(statusReads).toEqual(['t-1', 't-2'])
+    expect(continueButton().element.disabled).toBe(true)
+    expect(posts).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('конфликт незавершённого тарифа запускает сверку статуса без повторного POST', async () => {
+    createResponse = async () => json({ error: { code: 'TARIFF_SELECTION_REQUIRED' } }, 409)
+    const { wrapper } = await mountPage()
+    await wrapper.get('input[name="serviceName"]').setValue('Черновик')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(statusReads).toEqual(['t-1', 't-1'])
+    expect(posts).toHaveLength(1)
+    expect(wrapper.get<HTMLInputElement>('input[name="serviceName"]').element.value).toBe(
+      'Черновик',
+    )
+    wrapper.unmount()
   })
 })

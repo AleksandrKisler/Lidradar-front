@@ -33,6 +33,8 @@ const props = defineProps<{
   formId?: string | undefined
   operationKey?: number | undefined
   draft?: ServiceValues | undefined
+  wizardUnavailable?: boolean
+  wizardContextCurrent?: (() => boolean) | undefined
 }>()
 const emit = defineEmits<{
   saved: [service: ServiceCatalogItem, operationKey?: number]
@@ -89,6 +91,14 @@ const fields = reactive([
     value: defineField('currency')[0],
   },
 ])
+const wizardErrorField = computed(() => fields.find((field) => errors.value[field.key]))
+const wizardError = computed(() => {
+  const field = wizardErrorField.value
+  return props.wizard && field ? errors.value[field.key] : undefined
+})
+const rangeError = computed(() =>
+  Boolean(errors.value.priceTo && parseAmount(values.priceTo ?? '')),
+)
 const errorView = computed(() =>
   commands.error.value ? describeError(commands.error.value) : null,
 )
@@ -113,9 +123,16 @@ let command = {
   tenantId: '',
   serviceId: undefined as string | undefined,
   operationKey: undefined as number | undefined,
+  wizardContextCurrent: undefined as (() => boolean) | undefined,
 }
 const submit = handleSubmit(async (values) => {
   const context = command
+  const current = () =>
+    mounted &&
+    props.tenantId === context.tenantId &&
+    props.service?.id === context.serviceId &&
+    (context.wizardContextCurrent?.() ?? true)
+  if (!current()) return
   const body = {
     name: values.name,
     locationId: values.locationId || null,
@@ -123,8 +140,6 @@ const submit = handleSubmit(async (values) => {
     priceTo: parseAmount(values.priceTo),
     currency: values.currency.toUpperCase(),
   }
-  const current = () =>
-    mounted && props.tenantId === context.tenantId && props.service?.id === context.serviceId
   const result = await commands
     .mutateAsync(
       context.serviceId
@@ -145,11 +160,18 @@ const submit = handleSubmit(async (values) => {
   else emit('saved', result)
 })
 async function onSubmit(event: Event) {
-  if (isSubmitting.value || uncertainCreate.value) return
+  if (
+    isSubmitting.value ||
+    uncertainCreate.value ||
+    props.wizardUnavailable ||
+    props.wizardContextCurrent?.() === false
+  )
+    return
   command = {
     tenantId: props.tenantId,
     serviceId: props.service?.id,
     operationKey: props.operationKey,
+    wizardContextCurrent: props.wizardContextCurrent,
   }
   isSubmitting.value = true
   try {
@@ -161,11 +183,17 @@ async function onSubmit(event: Event) {
 }
 async function restoreFocus() {
   await nextTick()
-  const target =
-    formEl.value?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
-    formEl.value?.querySelector<HTMLElement>('input[name="serviceName"]')
-  target?.focus()
+  focusField(wizardErrorField.value?.name ?? 'serviceName')
 }
+function focusField(name: string) {
+  const field = formEl.value?.querySelector<HTMLElement>(`[name="${name}"]`)
+  field?.focus({ preventScroll: true })
+  field?.scrollIntoView?.({ block: 'nearest' })
+}
+function focusWizardError() {
+  if (wizardErrorField.value) focusField(wizardErrorField.value.name)
+}
+defineExpose({ wizardError, focusWizardError, restoreFocus })
 function onCancel(): void {
   emit('cancel')
 }
@@ -182,171 +210,199 @@ async function clearField(field: (typeof fields)[number]): Promise<void> {
     :id="formId"
     ref="formEl"
     class="flex flex-col"
-    :class="dialog ? 'gap-4 md:gap-6' : wizard ? 'gap-4' : 'gap-5'"
+    :class="dialog ? 'gap-4 md:gap-6' : wizard ? 'flex-1' : 'gap-5'"
     novalidate
     @submit.prevent="onSubmit"
   >
     <div
-      class="grid"
       :class="
-        dialog
-          ? 'grid-cols-2 gap-4'
-          : wizard
-            ? 'grid-cols-2 gap-4 md:grid-cols-[minmax(0,240fr)_minmax(0,240fr)_minmax(0,280fr)] md:gap-y-3'
-            : 'gap-5 sm:grid-cols-3'
+        wizard
+          ? 'flex flex-col gap-4 rounded-[20px] border border-line bg-paper p-4 md:rounded-card md:px-6 md:py-5'
+          : 'contents'
       "
+      :role="wizard ? 'region' : undefined"
+      :aria-labelledby="wizard ? 'new-service-title' : undefined"
     >
-      <UiField
-        v-for="field in fields"
-        :key="field.key"
-        v-slot="{ id, describedBy, invalid }"
-        class="min-w-0"
-        :class="
-          dialog
-            ? field.key.startsWith('price')
-              ? ''
-              : 'col-span-2'
-            : wizard
-              ? field.key === 'name'
-                ? 'col-span-2'
-                : field.key === 'currency'
-                  ? 'col-span-2 md:col-span-1'
-                  : field.key === 'locationId'
-                    ? 'col-span-2 md:col-span-1'
-                    : ''
-              : field.key === 'name' || field.key === 'locationId'
-                ? 'sm:col-span-3'
-                : ''
-        "
-        :label="field.label"
-        :required="wizard && field.key === 'name'"
-        :label-style="dialog ? 'compact' : 'default'"
-        :description="
-          !wizard && !dialog
-            ? field.key === 'name'
-              ? `До ${SERVICE_NAME_MAX_LENGTH} символов.`
-              : field.key === 'priceFrom'
-                ? 'Пусто — цена неизвестна.'
-                : ''
-            : ''
-        "
-        :error="wizard && field.key.startsWith('price') ? '' : errors[field.key]"
-      >
-        <UiSelect
-          v-if="field.key === 'locationId' || field.key === 'currency'"
-          :id="id"
-          v-model="field.value"
-          :name="field.name"
-          :options="field.key === 'locationId' ? locationOptions : currencyOptions"
-          :style="dialog ? { backgroundImage: `url(${serviceChevron})` } : undefined"
-          :described-by="describedBy"
-          :invalid="invalid"
-          :disabled="isSubmitting"
-          :class="dialog ? 'disabled:bg-canvas! disabled:opacity-50!' : ''"
-        />
-        <div v-else :class="wizard ? 'relative' : undefined">
-          <UiInput
-            :id="id"
-            v-model="field.value"
-            :name="field.name"
-            :inputmode="field.key === 'name' ? undefined : 'decimal'"
-            :placeholder="
-              field.key === 'name'
-                ? dialog
-                  ? 'Например, Полировка кузова'
-                  : 'Полировка кузова'
-                : wizard || dialog
-                  ? UNKNOWN_PRICE
-                  : '0,00'
-            "
-            :described-by="
-              wizard && field.key.startsWith('price') ? 'service-price-note' : describedBy
-            "
-            :invalid="
-              invalid ||
-              (wizard &&
-                field.key.startsWith('price') &&
-                Boolean(errors.priceFrom || errors.priceTo))
-            "
-            :disabled="isSubmitting"
-            :class="[
-              dialog ? 'disabled:bg-canvas! disabled:opacity-50!' : '',
-              wizard ? 'pr-11!' : '',
-            ]"
-            :style="dialog ? { '--color-secondary': 'var(--color-muted)' } : undefined"
-          />
-          <button
-            v-if="wizard && field.value"
-            type="button"
-            class="absolute top-0 right-0 flex size-[46px] items-center justify-center rounded-field text-secondary hover:text-ink disabled:opacity-50"
-            :aria-label="
-              field.key === 'name'
-                ? 'Очистить название услуги'
-                : field.key === 'priceFrom'
-                  ? 'Очистить цену от'
-                  : 'Очистить цену до'
-            "
-            :disabled="isSubmitting"
-            @click="clearField(field)"
-          >
-            <UiIcon name="close" class="size-5" />
-          </button>
-        </div>
-      </UiField>
-      <p v-if="dialog" class="col-span-2 text-xs leading-[18px] text-muted">
-        Цена «от» не может быть выше цены «до». Неуказанная цена не считается нулевой.
-      </p>
-    </div>
-    <p
-      v-if="wizard"
-      id="service-price-note"
-      :class="[
-        '-mt-1 text-[15px] leading-[22px]',
-        errors.priceFrom || errors.priceTo ? 'text-danger' : 'text-secondary',
-      ]"
-      aria-live="polite"
-    >
-      {{
-        errors.priceFrom ||
-        errors.priceTo ||
-        'Для точной цены введите одну сумму в обоих полях. Если цена пока неизвестна, оставьте поля пустыми.'
-      }}
-    </p>
-    <UiAlert
-      v-if="errorView"
-      tone="danger"
-      :title="dialog ? 'Не удалось сохранить услугу' : errorView.title"
-      :trace-id="traceId"
-      :text-class="dialog ? 'text-sm leading-5' : undefined"
-    >
-      {{
-        uncertainCreate
-          ? 'Результат сохранения неизвестен. Проверьте каталог перед новой попыткой.'
-          : dialog
-            ? 'Введённые данные остались в форме. Повторите сохранение.'
-            : errorView.description
-      }}
-      <template v-if="dialog" #icon><UiGlyph name="circle-alert" class="size-5" /></template>
-    </UiAlert>
-    <div
-      v-if="!dialog"
-      :class="wizard ? 'flex items-center justify-end gap-4' : 'flex flex-wrap justify-end gap-3'"
-    >
-      <UiButton v-if="!wizard" variant="secondary" :disabled="isSubmitting" @click="onCancel"
-        >Отмена</UiButton
-      >
-      <UiButton
-        type="submit"
-        :variant="wizard ? 'outline' : 'primary'"
-        :class="wizard ? 'min-w-[175px] px-3!' : ''"
-        :loading="isSubmitting"
-      >
-        <template v-if="wizard && isSubmitting"
-          ><span aria-hidden="true">Добавляем…</span
-          ><span class="sr-only">{{ submitLabel ?? 'Добавить услугу' }}</span></template
+      <slot name="wizard-heading" />
+      <slot v-if="wizardUnavailable" name="wizard-placeholder" />
+      <template v-else>
+        <div
+          class="grid"
+          :class="
+            dialog
+              ? 'grid-cols-2 gap-4'
+              : wizard
+                ? 'grid-cols-2 gap-x-3 gap-y-4 md:gap-x-4 md:grid-cols-[minmax(0,240fr)_minmax(0,240fr)_minmax(0,280fr)] md:gap-y-3'
+                : 'gap-5 sm:grid-cols-3'
+          "
         >
-        <template v-else>{{ submitLabel ?? (service ? 'Сохранить' : 'Добавить услугу') }}</template>
-      </UiButton>
+          <UiField
+            v-for="field in fields"
+            :key="field.key"
+            v-slot="{ id, describedBy, invalid }"
+            class="min-w-0"
+            :class="
+              dialog
+                ? field.key.startsWith('price')
+                  ? ''
+                  : 'col-span-2'
+                : wizard
+                  ? field.key === 'name'
+                    ? 'col-span-2'
+                    : field.key === 'currency'
+                      ? 'col-span-2 md:col-span-1'
+                      : field.key === 'locationId'
+                        ? 'col-span-2 md:col-span-1'
+                        : ''
+                  : field.key === 'name' || field.key === 'locationId'
+                    ? 'sm:col-span-3'
+                    : ''
+            "
+            :label="field.label"
+            :required="wizard && field.key === 'name'"
+            :label-style="dialog ? 'compact' : 'default'"
+            :description="
+              !wizard && !dialog
+                ? field.key === 'name'
+                  ? `До ${SERVICE_NAME_MAX_LENGTH} символов.`
+                  : field.key === 'priceFrom'
+                    ? 'Пусто — цена неизвестна.'
+                    : ''
+                : ''
+            "
+            :error="wizard && field.key.startsWith('price') ? '' : errors[field.key]"
+          >
+            <UiSelect
+              v-if="field.key === 'locationId' || field.key === 'currency'"
+              :id="id"
+              v-model="field.value"
+              :name="field.name"
+              :options="field.key === 'locationId' ? locationOptions : currencyOptions"
+              :style="dialog ? { backgroundImage: `url(${serviceChevron})` } : undefined"
+              :described-by="describedBy"
+              :invalid="invalid"
+              :disabled="isSubmitting"
+              :class="dialog ? 'disabled:bg-canvas! disabled:opacity-50!' : ''"
+            />
+            <div v-else :class="wizard ? 'relative' : undefined">
+              <UiInput
+                :id="id"
+                v-model="field.value"
+                :name="field.name"
+                :inputmode="field.key === 'name' ? undefined : 'decimal'"
+                :placeholder="
+                  field.key === 'name'
+                    ? dialog
+                      ? 'Например, Полировка кузова'
+                      : wizard
+                        ? 'Введите название'
+                        : 'Полировка кузова'
+                    : wizard
+                      ? undefined
+                      : dialog
+                        ? UNKNOWN_PRICE
+                        : '0,00'
+                "
+                :described-by="
+                  wizard && field.key.startsWith('price') ? 'service-price-note' : describedBy
+                "
+                :invalid="
+                  invalid ||
+                  (wizard &&
+                    field.key.startsWith('price') &&
+                    Boolean(errors[field.key] || rangeError))
+                "
+                :disabled="isSubmitting"
+                :class="[
+                  dialog ? 'disabled:bg-canvas! disabled:opacity-50!' : '',
+                  wizard ? 'pr-11!' : '',
+                ]"
+                :style="dialog ? { '--color-secondary': 'var(--color-muted)' } : undefined"
+              />
+              <button
+                v-if="wizard && field.value"
+                type="button"
+                class="absolute top-0 right-0 flex size-[46px] items-center justify-center rounded-field text-secondary hover:text-ink disabled:opacity-50"
+                :aria-label="
+                  field.key === 'name'
+                    ? 'Очистить название услуги'
+                    : field.key === 'priceFrom'
+                      ? 'Очистить цену от'
+                      : 'Очистить цену до'
+                "
+                :disabled="isSubmitting"
+                @click="clearField(field)"
+              >
+                <UiIcon name="close" class="size-5" />
+              </button>
+            </div>
+          </UiField>
+          <p v-if="dialog" class="col-span-2 text-xs leading-[18px] text-muted">
+            Цена «от» не может быть выше цены «до». Неуказанная цена не считается нулевой.
+          </p>
+        </div>
+        <p
+          v-if="wizard"
+          id="service-price-note"
+          :class="[
+            '-mt-1 text-[15px] leading-[22px]',
+            errors.priceFrom || errors.priceTo ? 'text-danger' : 'text-secondary',
+          ]"
+          aria-live="polite"
+        >
+          {{
+            errors.priceFrom ||
+            errors.priceTo ||
+            'Для точной цены введите одну сумму в обоих полях. Если цена пока неизвестна, оставьте поля пустыми.'
+          }}
+        </p>
+        <UiAlert
+          v-if="errorView"
+          tone="danger"
+          :title="dialog ? 'Не удалось сохранить услугу' : errorView.title"
+          :trace-id="traceId"
+          :text-class="dialog ? 'text-sm leading-5' : undefined"
+        >
+          {{
+            uncertainCreate
+              ? 'Результат сохранения неизвестен. Проверьте каталог перед новой попыткой.'
+              : dialog
+                ? 'Введённые данные остались в форме. Повторите сохранение.'
+                : errorView.description
+          }}
+          <template v-if="dialog" #icon><UiGlyph name="circle-alert" class="size-5" /></template>
+        </UiAlert>
+        <div
+          v-if="!dialog"
+          :class="
+            wizard ? 'flex items-center justify-end gap-4' : 'flex flex-wrap justify-end gap-3'
+          "
+        >
+          <UiButton v-if="!wizard" variant="secondary" :disabled="isSubmitting" @click="onCancel"
+            >Отмена</UiButton
+          >
+          <UiButton
+            type="submit"
+            :variant="wizard ? 'outline' : 'primary'"
+            :class="
+              wizard
+                ? 'min-w-[175px] px-3! max-md:w-full disabled:border-transparent! disabled:bg-panel! disabled:text-ink! disabled:opacity-100!'
+                : ''
+            "
+            :loading="isSubmitting"
+            :disabled="Boolean(wizardError)"
+          >
+            <template v-if="wizard && isSubmitting"
+              ><span aria-hidden="true">Добавляем…</span
+              ><span class="sr-only">{{ submitLabel ?? 'Добавить услугу' }}</span></template
+            >
+            <template v-else>{{
+              submitLabel ?? (service ? 'Сохранить' : 'Добавить услугу')
+            }}</template>
+          </UiButton>
+        </div>
+      </template>
     </div>
+    <slot name="wizard-actions" />
   </form>
 </template>

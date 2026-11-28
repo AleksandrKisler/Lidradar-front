@@ -825,7 +825,10 @@ function exit(): void {
               : 'Скопируйте API-токен бота в @BotFather.'
           }}</span>
         </p>
-        <section class="mt-5 rounded-control bg-action-pale p-4 max-md:hidden md:p-5">
+        <section
+          class="mt-5 rounded-control bg-action-pale p-4 max-md:hidden md:p-5"
+          :class="{ 'source-telegram-help': provider === 'CONNECTED_BUSINESS_BOT' }"
+        >
           <h3 class="mb-3 text-base font-semibold">
             {{ provider === 'VK_COMMUNITY' ? 'Что настроить в VK' : 'Что настроить в Telegram' }}
           </h3>
@@ -858,7 +861,12 @@ function exit(): void {
                 чаты с клиентами.
               </dd>
             </dl>
-            <UiButton variant="secondary" class="mt-3" @click="openInstruction">
+            <UiButton
+              variant="secondary"
+              class="source-telegram-instruction mt-3"
+              aria-haspopup="dialog"
+              @click="openInstruction"
+            >
               Подробная инструкция со скриншотами
             </UiButton>
           </template>
@@ -1034,6 +1042,37 @@ function exit(): void {
 }
 .source-form-heading img {
   flex-shrink: 0;
+}
+@media (min-width: 1024px) {
+  .source-telegram-help {
+    display: grid;
+    grid-template-areas:
+      'heading action'
+      'steps steps';
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 12px;
+  }
+  .source-telegram-help h3 {
+    grid-area: heading;
+    margin-bottom: 0;
+    line-height: 22px;
+  }
+  .source-telegram-help dl {
+    grid-area: steps;
+  }
+  .source-telegram-instruction {
+    grid-area: action;
+    height: 40px;
+    margin-top: 0;
+    padding-inline: 16px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-link);
+  }
+  .source-telegram-instruction:hover {
+    text-decoration: underline;
+  }
 }
 @media (max-width: 767px) {
   .source-warning-action {

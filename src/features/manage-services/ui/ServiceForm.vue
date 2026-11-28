@@ -34,6 +34,7 @@ const props = defineProps<{
   operationKey?: number | undefined
   draft?: ServiceValues | undefined
   wizardUnavailable?: boolean
+  wizardEmptyCatalog?: boolean
   wizardContextCurrent?: (() => boolean) | undefined
 }>()
 const emit = defineEmits<{
@@ -111,6 +112,14 @@ const uncertainCreate = computed(
     !props.service &&
     Boolean(commands.error.value) &&
     isUnknownResult(commands.error.value),
+)
+const showMutedAdd = computed(
+  () =>
+    props.wizard &&
+    props.wizardEmptyCatalog &&
+    !values.name?.trim() &&
+    !values.priceFrom &&
+    !values.priceTo,
 )
 const isSubmitting = ref(false)
 watch(isSubmitting, (busy) => emit('busy', busy, props.operationKey), { flush: 'sync' })
@@ -384,11 +393,12 @@ async function clearField(field: (typeof fields)[number]): Promise<void> {
           <UiButton
             type="submit"
             :variant="wizard ? 'outline' : 'primary'"
-            :class="
-              wizard
-                ? 'min-w-[175px] px-3! max-md:w-full disabled:border-transparent! disabled:bg-panel! disabled:text-ink! disabled:opacity-100!'
-                : ''
-            "
+            :class="[
+              wizard &&
+                'min-w-[175px] px-3! max-md:w-full disabled:border-transparent! disabled:bg-panel! disabled:text-ink! disabled:opacity-100!',
+              showMutedAdd &&
+                'md:enabled:border-transparent! md:enabled:bg-panel! md:enabled:text-ink! md:enabled:hover:bg-line!',
+            ]"
             :loading="isSubmitting"
             :disabled="Boolean(wizardError)"
           >

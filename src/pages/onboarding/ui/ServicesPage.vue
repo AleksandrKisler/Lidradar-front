@@ -294,6 +294,7 @@ async function readReadiness(continueAfterRead = false) {
       :default-currency="organization.data.value?.defaultCurrency ?? 'RUB'"
       :draft="state?.service.value"
       :wizard-unavailable="formUnavailable"
+      :wizard-empty-catalog="!loading && !services.isError.value && !active.length"
       :wizard-context-current="formContextCurrent"
       :operation-key="contextVersion"
       @draft="state && (state.service.value = $event)"

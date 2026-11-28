@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -150,6 +150,26 @@ describe('шаг 5 V2: источники сообщений', () => {
     expect(wrapper.find('input[name="botToken"]').exists()).toBe(true)
     expect(button(wrapper, 'Подробная инструкция со скриншотами')).toBeDefined()
   })
+  it('инструкция Telegram открывает диалог и возвращает фокус в кнопку справки', async () => {
+    const { wrapper } = await open()
+    await button(wrapper, 'Telegram').trigger('click')
+    const trigger = wrapper.get<HTMLButtonElement>('button[aria-haspopup="dialog"]')
+    expect(trigger.text()).toBe('Подробная инструкция со скриншотами')
+    trigger.element.focus()
+    await trigger.trigger('click')
+
+    const body = new DOMWrapper(document.body)
+    await vi.waitFor(() => expect(body.find('[role="dialog"]').exists()).toBe(true))
+    const dialog = body.get('[role="dialog"]')
+    expect(dialog.get('h2').text()).toBe('Подключение бота')
+    const close = dialog.get<HTMLButtonElement>('button[aria-label="Закрыть"]')
+    close.element.focus()
+    await close.trigger('click')
+    expect(body.find('[role="dialog"]').exists()).toBe(false)
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger.element))
+    expect(posts).toHaveLength(0)
+  })
+
   it('пустой ключ не отправляется; двойной submit создаёт одну команду с выбранной точкой', async () => {
     const { wrapper } = await open()
     await wrapper.get('form').trigger('submit')

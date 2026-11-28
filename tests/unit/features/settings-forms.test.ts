@@ -387,6 +387,27 @@ describe('формы настроек', () => {
     },
   )
 
+  it('онбординг: смена контекста до окончания валидации отменяет запрос точки', async () => {
+    let context = 'tenant-a|OWNER'
+    const wrapper = mountWith(LocationForm, {
+      tenantId: 'tenant-a',
+      location: null,
+      defaultTimezone: 'Europe/Moscow',
+      context: 'onboarding',
+      commandContext: () => context,
+    })
+    await wrapper.get('input[name="locationName"]').setValue('Новая точка')
+
+    const submitted = wrapper.get('form').trigger('submit')
+    context = 'tenant-a|MANAGER'
+    await submitted
+    await settle()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('график в настройках: ошибка у дня, красным только «до», сохранение ждёт исправления', async () => {
     fetchMock.mockImplementation(() =>
       Promise.resolve(jsonResponse({ ...location, businessHours: [] })),

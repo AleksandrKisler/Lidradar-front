@@ -128,7 +128,9 @@ let commandScope: string | undefined
 const submit = handleSubmit(async (values) => {
   const tenantId = commandTenant
   const sameContext = () => props.tenantId === tenantId && props.commandContext?.() === commandScope
-  if (!sameContext()) return
+  // Онбординг закрывает форму при смене контекста. В настройках начатую команду
+  // отправляем в исходную организацию, а ответ применяем только в её контексте.
+  if (commandScope !== undefined && !sameContext()) return
   const minutes = Number(values.responseThresholdMinutes)
   const agreementMinutes = Number(values.agreementThresholdMinutes)
   let result: Location | null

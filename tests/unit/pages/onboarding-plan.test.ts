@@ -5,7 +5,9 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { routes } from '@/app/router/routes'
 import { fetchMe, useSessionStore } from '@/entities/session'
-import { PlanPage } from '@/pages/onboarding'
+import { PlanPage, provideOnboardingState } from '@/pages/onboarding'
+import { defineComponent, h } from 'vue'
+import type { Schema } from '@/shared/api'
 
 vi.mock('@/entities/session/api/auth-api', () => ({ fetchMe: vi.fn(), logout: vi.fn() }))
 const user = {
@@ -44,6 +46,9 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
   let respond: () => Promise<Response>
   let assignment: unknown
   let required: boolean
+  let freeAccess: Schema<'OrganizationTariff'>['freeAccess']
+  let tariffReads: number
+  let channelReady: boolean
   let currentRead: (() => Promise<Response>) | null
   let catalogPlans: typeof plans
   let usage: { sourceUsed: number; locationUsed: number; seatUsed: number }
@@ -61,6 +66,9 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     usage = { sourceUsed: 0, locationUsed: 0, seatUsed: 1 }
     assignment = null
     required = true
+    freeAccess = undefined
+    tariffReads = 0
+    channelReady = false
     currentRead = null
     respond = async () => {
       assignment = { tariffId: 'GROWTH', termsVersion: 'terms-GROWTH', revision: 1 }
@@ -78,7 +86,8 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
           return respond()
         }
         if (path.endsWith('/tariffs')) return json({ items: catalogPlans })
-        if (path.endsWith('/tariff'))
+        if (path.endsWith('/tariff')) {
+          tariffReads++
           return currentRead
             ? currentRead()
             : json({
@@ -88,8 +97,21 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
                 locationLimit: 1,
                 seatLimit: 1,
                 ...usage,
+                freeAccess,
               })
-        if (path.endsWith('/onboarding')) return json({ steps: [], facts: {} })
+        }
+        if (path.endsWith('/onboarding'))
+          return json({
+            complete: false,
+            nextStep: channelReady ? 'CHANNEL' : 'LOCATION',
+            steps: [
+              { key: 'LOCATION', required: true, done: channelReady },
+              { key: 'CHANNEL', required: true, done: false },
+            ],
+            facts: {},
+          })
+        if (path.endsWith('/locations') || path.endsWith('/integrations'))
+          return json({ items: [] })
         return json({
           id: 't1',
           name: 'Студия',
@@ -103,13 +125,20 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     cleanup.splice(0).forEach((fn) => fn())
     vi.unstubAllGlobals()
   })
-  async function open(path = '/onboarding/plan', withLayout = false) {
+  async function open(path = '/onboarding/plan', withLayout = false, withChannelOrigin = false) {
     const router = createRouter({ history: createMemoryHistory(), routes })
     await router.push(path)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const host = document.createElement('div')
     document.body.append(host)
-    const wrapper = mount(withLayout ? RouterView : PlanPage, {
+    const BoundChannel = defineComponent({
+      setup() {
+        provideOnboardingState().tariffOrigin.value = 'channel'
+        return () => h(RouterView)
+      },
+    })
+    const component = withChannelOrigin ? BoundChannel : withLayout ? RouterView : PlanPage
+    const wrapper = mount(component, {
       attachTo: host,
       global: { plugins: [router, [VueQueryPlugin, { queryClient: client }]] },
     })
@@ -122,7 +151,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     return { wrapper, router }
   }
   it.each(['assigned', 'required', 'legacy', 'error', 'pending'] as const)(
-    'мобильная шапка использует то же подтверждённое состояние %s, что отмена формы',
+    'мобильная шапка учитывает серверное состояние %s',
     async (state) => {
       if (state === 'assigned')
         assignment = { tariffId: 'START', termsVersion: 'terms-START', revision: 4 }
@@ -131,19 +160,41 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
         currentRead = async () => json({ error: { code: 'UNAVAILABLE', message: 'retry' } }, 503)
       if (state === 'pending') currentRead = () => new Promise<Response>(() => {})
       const { wrapper } = await open('/onboarding/plan?from=locations', true)
-      const destination =
-        state === 'assigned' || state === 'legacy' ? '/onboarding/location' : '/onboarding/company'
-      await vi.waitFor(() =>
-        expect(wrapper.get('a[aria-label="Назад"]').attributes('href')).toBe(destination),
-      )
+      if (state === 'error' || state === 'pending') {
+        expect(wrapper.find('a[aria-label="Назад"]').exists()).toBe(false)
+      } else {
+        const destination = state === 'required' ? '/onboarding/company' : '/onboarding/location'
+        await vi.waitFor(() =>
+          expect(wrapper.get('a[aria-label="Назад"]').attributes('href')).toBe(destination),
+        )
+      }
       expect(posts).toHaveLength(0)
     },
   )
+  async function advanceAfterAssignment(wrapper: ReturnType<typeof mount>) {
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid=tariff-state-panel]').text()).toContain('Назначен Growth'),
+    )
+    await button(wrapper, 'К точке и графику').trigger('click')
+  }
   it('без выбранного тарифа подтверждение недоступно; цены и объёмы берёт из каталога', async () => {
+    freeAccess = {
+      status: 'KNOWN',
+      endsAt: '2027-04-14T19:00:00Z',
+      timeZone: 'Asia/Yekaterinburg',
+      expired: false,
+    }
     const { wrapper } = await open()
     expect(button(wrapper, 'Подтвердить тариф').attributes('disabled')).toBeDefined()
     expect(wrapper.text().replace(/\s/g, ' ')).toContain('20 000')
-    expect(wrapper.text()).toContain('0 ₽')
+    expect(wrapper.findAll('s').map((item) => item.text().replace(/\s/g, ' '))).toContain(
+      '1 990 ₽/мес.',
+    )
+    expect(wrapper.text()).toContain('2 торговые точки')
+    expect(wrapper.text()).toContain(
+      'Бесплатный период закончится 15 апреля 2027 в 00:00 (Asia/Yekaterinburg).',
+    )
+    expect(wrapper.text()).not.toContain('В закрытой бете')
     await wrapper.get('input[value="GROWTH"]').setValue()
     expect(wrapper.text()).toContain('только с вашего отдельного согласия')
     expect(posts).toHaveLength(0)
@@ -189,6 +240,8 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     await wrapper.get('input[value="GROWTH"]').setValue()
     const confirm = button(wrapper, 'Подтвердить Growth')
     await Promise.all([confirm.trigger('click'), confirm.trigger('click')])
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
+    await advanceAfterAssignment(wrapper)
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
     expect(posts).toHaveLength(1)
     expect(posts[0]!.body).toEqual({
@@ -215,6 +268,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
     assignment = { tariffId: 'GROWTH', termsVersion: 'terms-GROWTH', revision: 1 }
     await button(wrapper, 'Проверить назначение').trigger('click')
+    await advanceAfterAssignment(wrapper)
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
     expect(posts).toHaveLength(1)
   })
@@ -233,6 +287,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     await button(wrapper, 'Проверить назначение').trigger('click')
     await settle()
     await button(wrapper, 'Повторить подтверждение').trigger('click')
+    await advanceAfterAssignment(wrapper)
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
     expect(posts).toHaveLength(2)
     expect(posts[1]).toEqual(posts[0])
@@ -254,7 +309,12 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     expect(wrapper.text()).toContain('terms-new')
     expect(button(wrapper, 'Подтвердить Growth').attributes('disabled')).toBeDefined()
     await button(wrapper, 'Я проверил новые условия').trigger('click')
+    respond = async () => {
+      assignment = { tariffId: 'GROWTH', termsVersion: 'terms-new', revision: 1 }
+      return json(assignment)
+    }
     await button(wrapper, 'Подтвердить Growth').trigger('click')
+    await advanceAfterAssignment(wrapper)
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
     expect(posts[0]!.body).toMatchObject({ termsVersion: 'terms-new' })
   })
@@ -321,6 +381,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     await settle()
     assignment = { tariffId: 'GROWTH', termsVersion: 'terms-GROWTH', revision: 1 }
     await button(wrapper, 'Повторить подтверждение').trigger('click')
+    await advanceAfterAssignment(wrapper)
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
     expect(posts).toHaveLength(1)
   })
@@ -408,9 +469,10 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     await button(wrapper, 'Проверить назначение').trigger('click')
     await settle()
     expect(wrapper.get('[data-testid=tariff-state-panel]').text()).toContain(
-      'Результат пока неизвестен',
+      'Growth на прежних условиях',
     )
-    expect(button(wrapper, 'Проверить назначение').exists()).toBe(true)
+    expect(button(wrapper, 'К точке и графику').exists()).toBe(true)
+    expect(button(wrapper, 'Повторить подтверждение')).toBeUndefined()
     expect(wrapper.findAll('button').some((item) => item.text() === 'Переход недоступен')).toBe(
       false,
     )
@@ -432,8 +494,144 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     usage = { sourceUsed: 3, locationUsed: 1, seatUsed: 3 }
     await button(wrapper, 'Проверить назначение').trigger('click')
     await settle()
-    expect(wrapper.text()).toContain('Результат пока неизвестен')
+    expect(wrapper.text()).toContain('Проверка завершена. Назначение отсутствует.')
+    expect(button(wrapper, 'Повторить подтверждение')).toBeUndefined()
     expect(wrapper.find('[data-testid=tariff-refusal]').exists()).toBe(false)
     expect(posts).toHaveLength(1)
+  })
+  it('сохраняет видимую справку при отправке и открывает её при неизвестном результате без POST', async () => {
+    let finish!: (response: Response) => void
+    respond = () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    const { wrapper } = await open()
+    const help = button(wrapper, 'Подробнее о тарифах')
+    help.element.focus()
+    await help.trigger('click')
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
+        'Условия тарифов',
+      ),
+    )
+    const close = [...document.body.querySelectorAll('button')].find(
+      (item) => item.textContent?.trim() === 'Закрыть',
+    )!
+    close.click()
+    await vi.waitFor(() => expect(document.activeElement).toBe(help.element))
+    expect(posts).toHaveLength(0)
+
+    await wrapper.get('input[value="GROWTH"]').setValue()
+    await button(wrapper, 'Подтвердить Growth').trigger('click')
+    await vi.waitFor(() => expect(posts).toHaveLength(1))
+    expect(help.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('input[value="GROWTH"]').element).toHaveProperty('checked', true)
+    expect(wrapper.find('form .onboarding-actions').exists()).toBe(true)
+
+    finish(json({ error: { code: 'UNAVAILABLE', message: 'retry' } }, 503))
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Результат пока неизвестен'))
+    expect(help.attributes('disabled')).toBeUndefined()
+    await help.trigger('click')
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(
+        'Вы выбрали Growth',
+      ),
+    )
+    expect(posts).toHaveLength(1)
+  })
+  it('после сверки оставляет Start отдельно от кандидата Growth и предлагает только явный повтор', async () => {
+    assignment = { tariffId: 'START', termsVersion: '2026-11-18.r8', revision: 4 }
+    catalogPlans = catalogPlans.map((item) => ({ ...item, termsVersion: '2026-11-18.r8' }))
+    respond = async () => {
+      throw new TypeError('network')
+    }
+    const { wrapper, router } = await open('/onboarding/plan?from=locations')
+    expect(wrapper.get('input[value="START"]').element).toHaveProperty('checked', true)
+    await wrapper.get('input[value="GROWTH"]').setValue()
+    expect(wrapper.text()).toContain('Сейчас действует Start')
+    await button(wrapper, 'Подтвердить Growth').trigger('click')
+    await settle()
+    await button(wrapper, 'Проверить назначение').trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Start на прежних условиях'))
+    expect(wrapper.text()).toContain('Предложение Growth от 18.11.2026')
+    expect(wrapper.get('input[value="GROWTH"]').element).toHaveProperty('checked', true)
+    expect(button(wrapper, 'Повторить подтверждение').attributes('disabled')).toBeUndefined()
+    await button(wrapper, 'Отмена').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
+    expect(posts).toHaveLength(1)
+  })
+  it('подставленный from=channel не открывает контекст VK', async () => {
+    assignment = { tariffId: 'PRO', termsVersion: 'terms-PRO', revision: 4 }
+    const { wrapper, router } = await open('/onboarding/plan?from=channel')
+    expect(wrapper.text()).toContain('Выберите тариф')
+    expect(wrapper.get('input[value="PRO"]').element).toHaveProperty('checked', true)
+    await button(wrapper, 'Назад').trigger('click')
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-company'))
+    expect(posts).toHaveLength(0)
+  })
+  it.each(['START', 'GROWTH', 'PRO'] as const)(
+    'отмена связанного сравнения VK возвращает к источнику с действующим %s',
+    async (tariffId) => {
+      channelReady = true
+      assignment = { tariffId, termsVersion: `terms-${tariffId}`, revision: 4 }
+      const { wrapper, router } = await open('/onboarding/plan?from=channel', true, true)
+      await vi.waitFor(() => expect(wrapper.text()).toContain('Сравнить тарифы'))
+      expect(wrapper.get(`input[value="${tariffId}"]`).element).toHaveProperty('checked', true)
+      await wrapper.get(`input[value="${tariffId === 'START' ? 'GROWTH' : 'START'}"]`).setValue()
+      await button(wrapper, 'Отмена').trigger('click')
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-channel'))
+      expect(posts).toHaveLength(0)
+      expect(assignment).toMatchObject({ tariffId, revision: 4 })
+    },
+  )
+  it('отзыв права во время POST отбрасывает позднее назначение интерфейса', async () => {
+    let finish!: (response: Response) => void
+    respond = () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    const { wrapper, router } = await open()
+    await wrapper.get('input[value="GROWTH"]').setValue()
+    await button(wrapper, 'Подтвердить Growth').trigger('click')
+    await vi.waitFor(() => expect(posts).toHaveLength(1))
+    useSessionStore().memberships[0]!.role = 'MANAGER'
+    assignment = { tariffId: 'GROWTH', termsVersion: 'terms-GROWTH', revision: 1 }
+    finish(json(assignment))
+    await settle()
+    expect(wrapper.text()).toContain('Выбор тарифа доступен владельцу')
+    expect(wrapper.text()).not.toContain('Назначен Growth')
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
+    expect(posts).toHaveLength(1)
+  })
+  it.each([
+    [undefined, 'Дата окончания бесплатного периода пока недоступна.'],
+    [{ status: 'UNKNOWN' }, 'Дата окончания бесплатного периода пока недоступна.'],
+    [{ status: 'NONE' }, 'Для организации нет бесплатного периода.'],
+    [{ status: 'UNAVAILABLE' }, 'Не удалось прочитать срок бесплатного доступа.'],
+    [
+      {
+        status: 'KNOWN',
+        endsAt: '2027-04-14T19:00:00Z',
+        timeZone: 'Asia/Yekaterinburg',
+        expired: true,
+      },
+      'Бесплатный период закончился 15 апреля 2027 в 00:00 (Asia/Yekaterinburg).',
+    ],
+  ] as const)('показывает отдельное состояние срока %j', async (value, copy) => {
+    freeAccess = value
+    const { wrapper } = await open()
+    expect(wrapper.text()).toContain(copy)
+    expect(wrapper.find('s').exists()).toBe(false)
+    if (freeAccess?.status === 'UNAVAILABLE') {
+      const readsBefore = tariffReads
+      freeAccess = { status: 'NONE' }
+      await button(wrapper, 'Повторить чтение срока').trigger('click')
+      await vi.waitFor(() =>
+        expect(wrapper.text()).toContain('Для организации нет бесплатного периода.'),
+      )
+      expect(tariffReads).toBe(readsBefore + 1)
+    }
+    expect(posts).toHaveLength(0)
   })
 })

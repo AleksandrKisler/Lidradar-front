@@ -1,24 +1,16 @@
 <script setup lang="ts">
 /** Выбор бесплатных условий не даёт согласия на оплату. Серверная revision защищает от перезаписи. */
 import arrowIcon from './assets/arrow.svg'
-import { vnextCloseIcon as closeIcon } from '@/shared/ui'
 import radioChecked from './assets/radio-checked.svg'
 import radioUnchecked from './assets/radio-unchecked.svg'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import {
-  DialogRoot,
-  DialogPortal,
-  DialogOverlay,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-  DialogClose,
-} from 'reka-ui'
-import { keepTabInside, useDialogReturnFocus } from '@/shared/ui'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { DialogRoot, DialogContent, DialogTitle, DialogDescription } from 'reka-ui'
+import { keepTabInside } from '@/shared/ui'
+import TariffConditions, { freeAccessCopy, price, termsLabel } from './TariffConditions.vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import { createUuid, plural } from '@/shared/lib'
-import { isUnknownResult, type Schema } from '@/shared/api'
+import { isApiError, isUnknownResult, type Schema } from '@/shared/api'
 import { UiAlert, UiButton, UiErrorState, UiPageIntro, UiSpinner } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import {
@@ -32,8 +24,11 @@ const props = defineProps<{
   initialSelection?: Schema<'TariffId'> | null
   workspace?: boolean
   comparison?: boolean
-  continueLabel?: string
+  continueLabel?: string | undefined
   previousSelection?: Schema<'TariffId'> | null
+  comparisonSource?: string | undefined
+  refreshStatus?: (() => Promise<unknown>) | undefined
+  continuing?: boolean
 }>()
 const emit = defineEmits<{
   complete: []
@@ -41,19 +36,13 @@ const emit = defineEmits<{
   selected: [value: Schema<'TariffId'> | null]
 }>()
 const helpOpen = ref(false)
-const restoreHelpFocus = useDialogReturnFocus(helpOpen)
-let helpInvoker: HTMLElement | null = null
+const helpInvoker = ref<HTMLElement | null>(null)
 function openHelp(event: MouseEvent) {
-  helpInvoker = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
+  helpInvoker.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   helpOpen.value = true
 }
-function closeHelp(event: Event) {
-  if (helpInvoker?.isConnected && !helpInvoker.matches(':disabled')) {
-    event.preventDefault()
-    helpInvoker.focus()
-  } else restoreHelpFocus(event)
-}
 const refusalOpen = ref(false)
+const writeIssued = ref(false)
 const pageElement = ref<HTMLElement | null>(null)
 const session = useSessionStore()
 const client = useQueryClient()
@@ -62,6 +51,7 @@ const { catalog, current, canContinue } = useOnboardingTariff(() => session.tena
 const selected = ref<Schema<'TariffId'> | null>(props.initialSelection ?? null)
 const busy = ref(false)
 const readChecked = ref(false)
+const replayBlocked = ref(false)
 const error = ref<unknown>(null)
 const command = defineModel<{ body: Schema<'SelectTariff'>; key: string; accepted?: true } | null>(
   'command',
@@ -72,6 +62,8 @@ const command = defineModel<{ body: Schema<'SelectTariff'>; key: string; accepte
 const accepted = computed(() => command.value?.accepted === true)
 const uncertain = computed(() => (accepted.value ? null : command.value))
 const confirmedCurrent = ref(false)
+const reviewingCurrentOffer = ref(false)
+const completed = ref<{ assignment: Schema<'TariffAssignment'>; matched: boolean } | null>(null)
 const binding = () => `${session.user?.id ?? ''}|${session.tenantId ?? ''}|${session.role ?? ''}`
 const route = useRoute()
 const history = useRouter().options.history
@@ -96,20 +88,26 @@ onBeforeUnmount(() => {
   epoch++
 })
 onBeforeRouteLeave(() => !busy.value)
+onBeforeRouteUpdate(() => !busy.value)
 watch(
-  binding,
+  [binding, () => session.can('organization.manage')],
   () => {
     epoch++
     selected.value = null
     command.value = null
     error.value = null
     busy.value = false
+    writeIssued.value = false
     previousOffer.value = null
     conditionsChanged.value = false
     helpOpen.value = false
     readChecked.value = false
+    replayBlocked.value = false
     refusalOpen.value = false
     confirmedCurrent.value = false
+    completed.value = null
+    reviewingCurrentOffer.value = false
+    helpInvoker.value = null
     recoveryOnly.value = null
   },
   { flush: 'sync' },
@@ -122,6 +120,7 @@ watch(
   { immediate: true },
 )
 watch(selected, (value) => {
+  reviewingCurrentOffer.value = false
   emit('selected', value)
 })
 const plan = computed(
@@ -134,26 +133,74 @@ const displayedTerms = computed(() => {
 })
 const retained = computed(() =>
   Boolean(
-    (props.comparison || props.workspace) &&
     current.data.value?.assignment &&
     selected.value === current.data.value.assignment.tariffId &&
     !conditionsChanged.value &&
+    !reviewingCurrentOffer.value &&
     !uncertain.value,
   ),
 )
+const canReviewCurrentOffer = computed(
+  () =>
+    !props.workspace &&
+    retained.value &&
+    plan.value?.termsVersion !== current.data.value?.assignment?.termsVersion,
+)
+function reviewCurrentOffer(): void {
+  if (!canReviewCurrentOffer.value) return
+  reviewingCurrentOffer.value = true
+  conditionsChanged.value = true
+}
 const declinedOffer = computed(() =>
   catalog.data.value?.items.find(
     (item) =>
       item.id === props.previousSelection && item.id !== current.data.value?.assignment?.tariffId,
   ),
 )
-const writing = computed(() => busy.value && !command.value)
+const writing = computed(
+  () =>
+    busy.value && (!command.value || (!props.workspace && (writeIssued.value || accepted.value))),
+)
+const freeAccess = computed(() => current.data.value?.freeAccess)
+const freeNow = computed(() => freeAccess.value?.status === 'KNOWN' && !freeAccess.value.expired)
+const periodCopy = computed(() => freeAccessCopy(freeAccess.value))
+const activeAssignment = computed(() => current.data.value?.assignment)
+const checkedUnchanged = computed(() => !props.workspace && !!uncertain.value && readChecked.value)
+const canReplay = computed(() => {
+  if (props.workspace) return true
+  const body = uncertain.value?.body
+  return Boolean(
+    body &&
+    !replayBlocked.value &&
+    !catalog.isError.value &&
+    (activeAssignment.value?.revision ?? 0) === body.expectedRevision &&
+    plan.value?.termsVersion === body.termsVersion &&
+    !blockers.value.length,
+  )
+})
+const heading = computed(() => {
+  if (writing.value && plan.value) return `Сохраняем ${tariffLabel(plan.value.id)}`
+  if (checkedUnchanged.value || (completed.value && !completed.value.matched)) {
+    const current = activeAssignment.value
+    if (!current) return 'Тариф пока не назначен'
+    const name = tariffLabel(current.tariffId)
+    return current.revision === uncertain.value?.body.expectedRevision
+      ? `${name} на прежних условиях`
+      : `Действует ${name}`
+  }
+  if (uncertain.value) return 'Результат пока неизвестен'
+  if (completed.value) return `Назначен ${tariffLabel(completed.value.assignment.tariffId)}`
+  if (conditionsChanged.value && plan.value)
+    return `Условия ${tariffLabel(plan.value.id)} изменились`
+  if (retained.value && plan.value) return `${tariffLabel(plan.value.id)} на прежних условиях`
+  return plan.value ? `Вы выбрали ${tariffLabel(plan.value.id)}` : 'Тариф пока не выбран'
+})
 function viewGrowth() {
   selected.value = 'GROWTH'
   refusalOpen.value = false
 }
 function cancel() {
-  if (command.value) return
+  if (command.value || props.continuing) return
   emit('cancel', canContinue.value)
 }
 watch(
@@ -230,40 +277,38 @@ async function restoreRefusalFocus(event: Event) {
   if (target && !target.disabled) target.focus()
 }
 
-const termsLabel = (value: string) => {
-  const date = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
-  return date ? `Условия от ${date[3]}.${date[2]}.${date[1]}` : `Условия: ${value}`
-}
-const price = (value: number) =>
-  new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(value / 100)
 async function retry(): Promise<void> {
   await Promise.all([catalog.refetch(), current.refetch()])
 }
 async function complete(run: number): Promise<void> {
-  if (run !== epoch) return
+  if (run !== epoch || props.continuing || !allowed.value) return
   if (session.tenantId)
     await client.invalidateQueries({ queryKey: organizationKeys.onboarding(session.tenantId) })
   busy.value = false
   if (run === epoch) emit('complete')
 }
-async function readAccepted(run: number): Promise<void> {
+async function readAccepted(run: number, body: Schema<'SelectTariff'>): Promise<void> {
   const result = await current.refetch()
   if (run !== epoch) return
   if (result.isError) {
     error.value = result.error
     return
   }
-  command.value = null
-  rememberPending(null)
-  await complete(run)
+  const assignment = result.data?.assignment
+  if (!props.workspace && !assignment) {
+    error.value = new Error('Не получено действующее назначение')
+    return
+  }
+  await completeFromRead(run, assignment, body)
 }
 async function retryAcceptedRead(): Promise<void> {
-  if (!accepted.value || busy.value) return
+  const pending = command.value
+  if (!pending?.accepted || busy.value) return
   const run = epoch
   busy.value = true
   error.value = null
   try {
-    await readAccepted(run)
+    await readAccepted(run, pending.body)
   } finally {
     if (run === epoch) busy.value = false
   }
@@ -278,10 +323,19 @@ function matchesAssignment(
     assignment.revision > body.expectedRevision
   )
 }
-async function completeFromRead(run: number): Promise<void> {
+async function completeFromRead(
+  run: number,
+  assignment: Schema<'TariffAssignment'> | null | undefined,
+  body: Schema<'SelectTariff'>,
+): Promise<void> {
   command.value = null
   rememberPending(null)
-  await complete(run)
+  if (!props.workspace && assignment) {
+    selected.value = assignment.tariffId
+    completed.value = { assignment, matched: matchesAssignment(assignment, body) }
+  } else {
+    await complete(run)
+  }
 }
 async function reconcile(): Promise<void> {
   const pending = uncertain.value
@@ -299,7 +353,7 @@ async function reconcile(): Promise<void> {
     // В мастере для перехода дальше достаточно актуального назначения.
     // На сравнении из аккаунта совпадение не подтверждает исходную команду.
     if (!props.workspace && confirmedCurrent.value) {
-      await completeFromRead(run)
+      await completeFromRead(run, result.data?.assignment, pending.body)
       return
     }
     readChecked.value = true
@@ -309,14 +363,44 @@ async function reconcile(): Promise<void> {
     if (run === epoch) busy.value = false
   }
 }
+function reconsider(): void {
+  if (!checkedUnchanged.value || canReplay.value || activeAssignment.value || busy.value) return
+  command.value = null
+  rememberPending(null)
+  readChecked.value = false
+  replayBlocked.value = false
+  conditionsChanged.value = true
+}
 function continueWithCurrent(): void {
-  if (!uncertain.value || !confirmedCurrent.value || !canContinue.value || busy.value) return
-  void completeFromRead(epoch)
+  if (
+    !uncertain.value ||
+    !(props.workspace ? confirmedCurrent.value : readChecked.value && activeAssignment.value) ||
+    !canContinue.value ||
+    busy.value
+  )
+    return
+  const run = epoch
+  if (!props.workspace && activeAssignment.value) {
+    void completeFromRead(run, activeAssignment.value, uncertain.value.body).then(() =>
+      complete(run),
+    )
+  } else {
+    command.value = null
+    rememberPending(null)
+    void complete(run)
+  }
 }
 async function replay(): Promise<void> {
   const pending = uncertain.value
   const tenant = session.tenantId
-  if (!allowed.value || !pending || busy.value || !tenant) return
+  if (
+    !allowed.value ||
+    !pending ||
+    busy.value ||
+    !tenant ||
+    (!props.workspace && (!readChecked.value || !canReplay.value))
+  )
+    return
   const run = epoch
   busy.value = true
   error.value = null
@@ -326,19 +410,33 @@ async function replay(): Promise<void> {
       if (run !== epoch) return
       if (result.isError) throw result.error
       if (matchesAssignment(result.data?.assignment, pending.body)) {
-        await completeFromRead(run)
+        await completeFromRead(run, result.data?.assignment, pending.body)
         return
       }
+      const offers = await catalog.refetch()
+      if (run !== epoch) return
+      if (offers.isError) throw offers.error
+      if (!canReplay.value) return
     }
+    writeIssued.value = true
     await selectOrganizationTariff(tenant, pending.body, pending.key)
     if (run !== epoch) return
     command.value = { ...pending, accepted: true }
     rememberPending('accepted')
-    await readAccepted(run)
+    await readAccepted(run, pending.body)
   } catch (failure) {
-    if (run === epoch) error.value = failure
+    if (run === epoch) {
+      error.value = failure
+      if (!props.workspace && isApiError(failure) && !isUnknownResult(failure)) {
+        replayBlocked.value = true
+        if (failure.code === 'TARIFF_SELECTION_REQUIRED') await props.refreshStatus?.()
+      }
+    }
   } finally {
-    if (run === epoch) busy.value = false
+    if (run === epoch) {
+      busy.value = false
+      writeIssued.value = false
+    }
   }
 }
 async function confirm(): Promise<void> {
@@ -346,6 +444,7 @@ async function confirm(): Promise<void> {
     !allowed.value ||
     busy.value ||
     command.value ||
+    completed.value ||
     conditionsChanged.value ||
     blockers.value.length ||
     !plan.value ||
@@ -378,15 +477,19 @@ async function confirm(): Promise<void> {
     if (blockers.value.length) return
     submitted = true
     rememberPending('unknown')
+    writeIssued.value = true
     await selectOrganizationTariff(tenant, body, key)
     if (run !== epoch) return
     command.value = { body, key, accepted: true }
     rememberPending('accepted')
-    await readAccepted(run)
+    await readAccepted(run, body)
   } catch (failure) {
     if (run !== epoch) return
     error.value = failure
     if (accepted.value) return
+    if (isApiError(failure) && failure.code === 'TARIFF_SELECTION_REQUIRED')
+      await props.refreshStatus?.()
+    if (run !== epoch) return
     if (submitted && isUnknownResult(failure)) command.value = { body, key }
     else if (submitted) {
       rememberPending(null)
@@ -398,13 +501,22 @@ async function confirm(): Promise<void> {
       }
     }
   } finally {
-    if (run === epoch) busy.value = false
+    if (run === epoch) {
+      busy.value = false
+      writeIssued.value = false
+    }
   }
 }
 </script>
 
 <template>
-  <div ref="pageElement" class="plan-page" :class="workspace ? 'workspace-tariff' : ''">
+  <component
+    :is="workspace ? 'div' : 'form'"
+    ref="pageElement"
+    class="plan-page"
+    :class="{ 'workspace-tariff': workspace, 'onboarding-tariff': !workspace }"
+    @submit.prevent
+  >
     <DialogRoot v-if="refusal" :open="refusal">
       <DialogContent
         class="fixed inset-0 z-30 overflow-y-auto bg-canvas px-4 py-8 md:px-8 md:pt-[62px]"
@@ -446,7 +558,7 @@ async function confirm(): Promise<void> {
         :title="comparison ? 'Сравнить тарифы' : 'Выберите тариф'"
         description=""
       />
-      <template v-if="accepted">
+      <template v-if="accepted && (workspace || !busy)">
         <UiErrorState
           v-if="error"
           :error="error"
@@ -488,6 +600,7 @@ async function confirm(): Promise<void> {
           >
           <UiButton
             v-else-if="canContinue && !current.isFetching.value"
+            :loading="continuing"
             @click="emit('complete')"
             >{{ continueLabel ?? 'К точке и графику' }}</UiButton
           >
@@ -516,7 +629,11 @@ async function confirm(): Promise<void> {
           {{ tariffLabel(current.data.value.assignment.tariffId) }} ·
           {{ termsLabel(current.data.value.assignment.termsVersion) }}
         </p>
-        <div class="mb-3 flex items-center justify-between md:hidden">
+        <div v-if="freeNow && !workspace" class="mb-3 flex items-center justify-between md:hidden">
+          <span>Бесплатный доступ</span>
+          <span class="text-[28px] leading-[34px] font-semibold">0 ₽</span>
+        </div>
+        <div v-if="workspace" class="mb-3 flex items-center justify-between md:hidden">
           <span>В закрытой бете</span
           ><span class="text-[28px] leading-[34px] font-semibold"
             >0 ₽
@@ -526,8 +643,16 @@ async function confirm(): Promise<void> {
           >
         </div>
         <fieldset
-          :disabled="!allowed || busy || uncertain !== null || conditionsChanged"
+          :disabled="
+            !allowed ||
+            busy ||
+            continuing ||
+            uncertain !== null ||
+            conditionsChanged ||
+            completed !== null
+          "
           class="grid gap-2 md:grid-cols-3 md:gap-3"
+          :data-writing="!workspace && writing ? '' : undefined"
         >
           <legend class="sr-only">Тариф организации</legend>
           <label
@@ -555,34 +680,62 @@ async function confirm(): Promise<void> {
             />
             <div class="flex flex-col gap-4 max-md:hidden">
               <span class="text-xl leading-[26px] font-semibold">{{ tariffLabel(item.id) }}</span>
-              <span class="flex flex-col gap-1"
-                ><span class="text-base font-medium">В закрытой бете</span
-                ><span class="flex items-start gap-2"
-                  ><span class="text-[44px] leading-[54px] font-semibold">0 ₽</span
-                  ><span
-                    class="mt-1 rounded-full bg-success px-1.5 text-xs font-semibold text-white"
+              <span v-if="workspace" class="flex flex-col gap-1">
+                <span class="text-base font-medium">В закрытой бете</span>
+                <span class="flex items-start gap-2">
+                  <span class="text-[44px] leading-[54px] font-semibold">0 ₽</span>
+                  <span class="mt-1 rounded-full bg-success px-1.5 text-xs font-semibold text-white"
                     >BETA</span
-                  ></span
-                ></span
-              >
+                  >
+                </span>
+              </span>
+              <span v-else class="flex flex-col gap-1">
+                <template v-if="freeNow">
+                  <span class="text-base font-medium">Бесплатный доступ</span>
+                  <span class="text-[44px] leading-[54px] font-semibold">0 ₽</span>
+                  <span
+                    >Обычно <s>{{ price(item.monthlyPriceMinor) }} ₽/мес.</s></span
+                  >
+                </template>
+                <span v-else class="text-xl font-semibold"
+                  >{{ price(item.monthlyPriceMinor) }} ₽/мес.</span
+                >
+              </span>
               <span class="flex flex-col gap-2 border-t border-line pt-4 text-base"
+                ><span v-if="!workspace" class="font-semibold">
+                  {{ item.locationLimit }}
+                  {{
+                    plural(item.locationLimit, 'торговая точка', 'торговые точки', 'торговых точек')
+                  }} </span
                 ><span class="font-semibold"
-                  >{{ item.sourceLimit }} {{ item.sourceLimit < 5 ? 'слота' : 'слотов' }} Telegram и
-                  VK</span
+                  >{{ item.sourceLimit }}
+                  {{ plural(item.sourceLimit, 'слот', 'слота', 'слотов') }} Telegram и VK</span
                 ><span
                   >{{ item.messageThreshold.toLocaleString('ru-RU') }} сообщений в месяц</span
                 ></span
               >
             </div>
             <div class="md:hidden">
-              <span class="flex items-center justify-between gap-2"
-                ><span class="text-xl leading-[26px] font-semibold">{{
-                  tariffLabel(item.id)
-                }}</span></span
-              >
+              <span class="flex flex-wrap items-center justify-between gap-x-2">
+                <span class="text-xl leading-[26px] font-semibold">{{ tariffLabel(item.id) }}</span>
+                <span v-if="!workspace" class="text-sm font-semibold">
+                  <template v-if="freeNow"
+                    >Обычно <s>{{ price(item.monthlyPriceMinor) }} ₽/мес.</s></template
+                  >
+                  <template v-else>{{ price(item.monthlyPriceMinor) }} ₽/мес.</template>
+                </span>
+              </span>
               <p class="mt-1 text-base leading-[22px] text-secondary">
-                {{ item.sourceLimit }} слота ·
-                {{ item.messageThreshold.toLocaleString('ru-RU') }} сообщений в месяц
+                {{ item.sourceLimit }} {{ plural(item.sourceLimit, 'слот', 'слота', 'слотов') }} ·
+                <template v-if="workspace"
+                  >{{ item.messageThreshold.toLocaleString('ru-RU') }} сообщений в месяц</template
+                >
+                <template v-else
+                  >{{ item.locationLimit }}
+                  {{
+                    plural(item.locationLimit, 'торговая точка', 'торговые точки', 'торговых точек')
+                  }}</template
+                >
               </p>
             </div>
           </label>
@@ -604,7 +757,33 @@ async function confirm(): Promise<void> {
             >Я проверил новые условия</UiButton
           >
         </UiAlert>
-        <UiAlert tone="info" title="Срок бесплатного доступа" class="mt-6 max-md:mt-3"
+        <section v-if="!workspace" class="mt-3 grid gap-x-4 md:grid-cols-[1fr_auto]">
+          <h2 class="self-center font-semibold max-md:order-1">Функции во всех тарифах</h2>
+          <UiButton
+            variant="ghost"
+            class="tariff-help-trigger md:justify-self-end"
+            :disabled="busy || continuing"
+            @click="openHelp"
+          >
+            Подробнее о тарифах
+          </UiButton>
+          <p class="text-base max-md:order-2 md:col-span-2">
+            Radar и AI-анализ переписок, рекомендации, личные уведомления в Telegram, учёт
+            подтверждённых оплат клиентов и аналитика.
+          </p>
+        </section>
+        <UiAlert v-if="!workspace" tone="info" title="Срок бесплатного доступа" class="mt-3">
+          {{ periodCopy }}
+          <UiButton
+            v-if="freeAccess?.status === 'UNAVAILABLE'"
+            variant="ghost"
+            :disabled="busy || continuing"
+            :loading="current.isFetching.value"
+            @click="current.refetch()"
+            >Повторить чтение срока</UiButton
+          >
+        </UiAlert>
+        <UiAlert v-else tone="info" title="Срок бесплатного доступа" class="mt-6 max-md:mt-3"
           >Бета длится по 31 марта 2027 года. Доступ останется бесплатным по 14 апреля
           включительно.</UiAlert
         >
@@ -614,54 +793,81 @@ async function confirm(): Promise<void> {
           data-testid="tariff-state-panel"
         >
           <div class="flex flex-col gap-0 md:flex-row md:flex-wrap md:justify-between md:gap-2">
-            <h2 class="text-xl font-semibold">
-              {{
-                uncertain
-                  ? 'Результат пока неизвестен'
-                  : writing && plan
-                    ? `Сохраняем ${tariffLabel(plan.id)}`
-                    : conditionsChanged && plan
-                      ? `Условия ${tariffLabel(plan.id)} изменились`
-                      : retained && plan
-                        ? `${tariffLabel(plan.id)} на прежних условиях`
-                        : plan
-                          ? `Вы выбрали ${tariffLabel(plan.id)}`
-                          : 'Тариф пока не выбран'
-              }}
-            </h2>
+            <h2 class="text-xl font-semibold">{{ heading }}</h2>
             <p
-              v-if="displayedTerms"
+              v-if="displayedTerms || completed"
               class="text-[15px] leading-[22px] font-semibold text-[#46546c]"
             >
               {{
-                retained && current.data.value?.assignment
-                  ? declinedOffer
-                    ? `Предложение ${tariffLabel(declinedOffer.id)} ${termsLabel(declinedOffer.termsVersion).replace(/^Условия /, '')}`
-                    : termsLabel(current.data.value.assignment.termsVersion)
-                  : termsLabel(displayedTerms)
+                completed
+                  ? termsLabel(completed.assignment.termsVersion)
+                  : checkedUnchanged && uncertain
+                    ? `Предложение ${tariffLabel(uncertain.body.tariffId)} ${termsLabel(uncertain.body.termsVersion).replace(/^Условия /, '')}`
+                    : retained && current.data.value?.assignment
+                      ? declinedOffer
+                        ? `Предложение ${tariffLabel(declinedOffer.id)} ${termsLabel(declinedOffer.termsVersion).replace(/^Условия /, '')}`
+                        : termsLabel(current.data.value.assignment.termsVersion)
+                      : displayedTerms && termsLabel(displayedTerms)
               }}
             </p>
           </div>
-          <p v-if="uncertain" class="mt-2 text-base">
+          <p v-if="writing" class="mt-2 text-base">
+            <template v-if="writeIssued || accepted || workspace">
+              Запрос отправлен. Дождитесь результата. Повторное подтверждение не требуется.
+            </template>
+            <template v-else>Проверяем условия перед отправкой.</template>
+          </p>
+          <p v-else-if="completed" class="mt-2 text-base">
+            <template v-if="completed.matched">
+              Назначение {{ tariffLabel(completed.assignment.tariffId) }} подтверждено.
+              <template v-if="comparison">
+                Использовано {{ current.data.value?.locationUsed }} из
+                {{ current.data.value?.locationLimit }} точек. Данные, расход и период сохранены.
+              </template>
+              <template v-else
+                >Теперь можно перейти к точке и графику. Подписка и списание не
+                подключены.</template
+              >
+            </template>
+            <template v-else>Действует текущее назначение компании.</template>
+          </p>
+          <p v-else-if="checkedUnchanged && uncertain" class="mt-2 text-base">
+            Проверка завершена.
+            <template v-if="activeAssignment"
+              >Действует {{ tariffLabel(activeAssignment.tariffId) }}.</template
+            >
+            <template v-else>Назначение отсутствует.</template>
+            <template v-if="canReplay">
+              Можно повторить подтверждение {{ tariffLabel(uncertain.body.tariffId) }}.</template
+            >
+          </p>
+          <p v-else-if="uncertain" class="mt-2 text-base">
             Ответ на подтверждение {{ tariffLabel(uncertain.body.tariffId) }} не получен. Проверьте,
             какой тариф действует сейчас. Новый запрос на смену при проверке не отправляется.
           </p>
-          <p v-else-if="writing" class="mt-2 text-base">
-            Запрос отправлен. Дождитесь результата. Повторное подтверждение не требуется.
-          </p>
-          <p v-else-if="retained" class="mt-2 text-base">
-            Новые условия{{ declinedOffer ? ` ${tariffLabel(declinedOffer.id)}` : '' }} не приняты.
-            {{
-              current.data.value?.locationUsed === 0
-                ? 'Точек пока нет'
-                : `Используется точек: ${current.data.value?.locationUsed}`
-            }},
-            {{
-              current.data.value?.locationLimit === 1
-                ? 'доступна одна'
-                : `доступно ${current.data.value?.locationLimit ?? '—'}`
-            }}. Данные, расход и текущий период сохранены.
-          </p>
+          <div v-else-if="retained" class="mt-2 text-base">
+            <p>
+              Новые условия{{ declinedOffer ? ` ${tariffLabel(declinedOffer.id)}` : '' }} не
+              приняты.
+              {{
+                current.data.value?.locationUsed === 0
+                  ? 'Точек пока нет'
+                  : `Используется точек: ${current.data.value?.locationUsed}`
+              }},
+              {{
+                current.data.value?.locationLimit === 1
+                  ? 'доступна одна'
+                  : `доступно ${current.data.value?.locationLimit ?? '—'}`
+              }}. Данные, расход и текущий период сохранены.
+            </p>
+            <UiButton
+              v-if="canReviewCurrentOffer && allowed"
+              variant="ghost"
+              @click="reviewCurrentOffer"
+            >
+              Посмотреть новые условия
+            </UiButton>
+          </div>
           <template v-else-if="conditionsChanged">
             <p class="mt-2 text-base">
               До подтверждения
@@ -706,19 +912,23 @@ async function confirm(): Promise<void> {
             <p class="sr-only">Действующее назначение и данные компании сохранены.</p>
           </div>
           <p v-else-if="!plan" class="mt-2 text-base">
-            Выберите тариф, затем подтвердите его. В закрытой бете доступ по любому тарифу стоит 0
-            ₽.
+            Выберите тариф, затем подтвердите его.
+            <template v-if="workspace">В закрытой бете доступ по любому тарифу стоит 0 ₽.</template>
           </p>
           <p v-else class="mt-2 text-base">
-            Можно использовать до {{ plan.locationLimit }} точек. С 15 апреля для доступа
-            потребуется подписка. Данные компании сохранятся.
+            <template v-if="activeAssignment && !workspace">
+              Сейчас действует {{ tariffLabel(activeAssignment.tariffId) }}.
+            </template>
+            Можно использовать до {{ plan.locationLimit }} точек.
+            <template v-if="workspace">С 15 апреля для доступа потребуется подписка.</template>
+            Данные компании сохранятся.
             <template v-if="plan"
               >Оплата {{ price(plan.monthlyPriceMinor) }} ₽ в месяц — только с вашего отдельного
               согласия.</template
             >
           </p>
         </section>
-        <div v-if="!busy && !uncertain && !retained" class="mt-3 flex justify-end">
+        <div v-if="workspace && !busy && !uncertain && !retained" class="mt-3 flex justify-end">
           <UiButton variant="secondary" class="max-md:w-full" @click="openHelp"
             >Подробнее о тарифах</UiButton
           >
@@ -740,7 +950,7 @@ async function confirm(): Promise<void> {
             }}
           </p></UiAlert
         >
-        <p v-if="uncertain && readChecked" class="mt-3 text-sm">
+        <p v-if="workspace && uncertain && readChecked" class="mt-3 text-sm">
           <template v-if="confirmedCurrent">
             Сейчас действует {{ tariffLabel(uncertain.body.tariffId) }}. Ответ на исходную команду
             не получен.
@@ -770,36 +980,70 @@ async function confirm(): Promise<void> {
         </UiAlert>
       </template>
       <div
-        v-if="!accepted && !recoveryOnly"
+        v-if="(!accepted || (!workspace && busy)) && !recoveryOnly"
         class="onboarding-actions flex flex-wrap items-center justify-between gap-3"
         :class="workspace ? 'mt-6 md:mt-8 lg:mt-[62px]' : ''"
       >
         <p class="text-sm text-secondary max-md:hidden">
           {{
             comparison
-              ? `${organization.data.value?.name ?? 'Организация'} · Точки`
+              ? `${organization.data.value?.name ?? 'Организация'} · ${comparisonSource ?? 'Точки'}`
               : workspace || busy || uncertain
                 ? organization.data.value?.name
                 : 'Далее: Точка и график'
           }}
         </p>
-        <div class="flex flex-1 justify-end gap-3">
+        <div class="flex flex-1 justify-end gap-3" :class="{ 'max-md:flex-col': !workspace }">
           <UiButton
-            v-if="!busy && !uncertain"
+            v-if="!busy && !uncertain && !completed"
             class="tariff-cancel"
             :class="comparison ? 'md:w-[92px] md:px-0!' : ''"
             variant="secondary"
-            :disabled="busy || uncertain !== null"
+            :disabled="busy || continuing || uncertain !== null"
             @click="cancel"
             >{{ workspace || comparison ? 'Отмена' : 'Назад' }}</UiButton
           >
-          <UiButton v-if="uncertain" :loading="busy" :disabled="!allowed" @click="reconcile"
-            >Проверить назначение</UiButton
-          >
+          <template v-if="uncertain">
+            <UiButton
+              v-if="checkedUnchanged && activeAssignment"
+              :disabled="busy || !allowed"
+              :loading="continuing"
+              :variant="canReplay ? 'secondary' : 'primary'"
+              :class="{ 'max-md:hidden': comparison && canReplay }"
+              @click="continueWithCurrent"
+              >{{
+                comparison && canReplay ? 'Отмена' : (continueLabel ?? 'К точке и графику')
+              }}</UiButton
+            >
+            <UiButton
+              v-if="checkedUnchanged && canReplay"
+              :loading="busy"
+              :disabled="!allowed"
+              @click="replay"
+            >
+              Повторить подтверждение
+            </UiButton>
+            <UiButton
+              v-else-if="checkedUnchanged && !activeAssignment"
+              :disabled="busy || !allowed"
+              @click="reconsider"
+            >
+              Проверить новые условия
+            </UiButton>
+            <UiButton
+              v-else-if="!checkedUnchanged"
+              :loading="busy"
+              :disabled="!allowed"
+              @click="reconcile"
+            >
+              Проверить назначение
+            </UiButton>
+          </template>
           <UiButton
-            v-else-if="retained"
+            v-else-if="retained || completed"
             :disabled="!canContinue || loading || failed || busy"
-            @click="emit('complete')"
+            :loading="continuing"
+            @click="complete(epoch)"
             >{{ continueLabel ?? 'К точке и графику'
             }}<span class="flex size-5 items-center justify-center"
               ><img :src="arrowIcon" alt="" width="13.6" height="11.6" /></span
@@ -834,96 +1078,19 @@ async function confirm(): Promise<void> {
           ></UiButton>
         </div>
       </div>
-      <DialogRoot v-model:open="helpOpen">
-        <DialogPortal>
-          <DialogOverlay class="fixed inset-0 z-40 bg-[#202b3e]/32" />
-          <DialogContent
-            class="tariff-help vnext fixed top-1/2 left-1/2 z-50 flex -translate-x-1/2 -translate-y-1/2 flex-col rounded-[24px] bg-paper"
-            @close-auto-focus="closeHelp"
-            @keydown.capture="keepTabInside"
-          >
-            <header class="flex shrink-0 items-center justify-between gap-3">
-              <DialogTitle class="font-semibold">Условия тарифов</DialogTitle>
-              <DialogClose
-                class="flex size-11 shrink-0 items-center justify-center rounded-full border border-[#748298]"
-                aria-label="Закрыть окно"
-                ><img :src="closeIcon" alt=""
-              /></DialogClose>
-            </header>
-            <DialogDescription class="sr-only"
-              >Условия и ресурсы тарифов организации</DialogDescription
-            >
-            <div class="tariff-help-body min-h-0 flex-1 overflow-y-auto">
-              <p class="text-[#556176]">
-                {{ organization.data.value?.name
-                }}<template v-if="displayedTerms"> · {{ termsLabel(displayedTerms) }}</template>
-              </p>
-              <section v-if="plan" class="rounded-xl bg-info-pale px-4 py-3">
-                <h2 class="text-lg font-semibold">Вы выбрали {{ tariffLabel(plan.id) }}</h2>
-                <p class="mt-1">
-                  {{
-                    current.data.value?.assignment
-                      ? `Сейчас действует ${tariffLabel(current.data.value.assignment.tariffId)}. Изменения вступят в силу после подтверждения.`
-                      : 'Тариф ещё не назначен. Подтвердите выбор на шаге 2.'
-                  }}
-                </p>
-              </section>
-              <section>
-                <h2 class="font-semibold">В закрытой бете — 0 ₽</h2>
-                <p class="mt-1">
-                  Будущие цены указаны за организацию в месяц. Платная подписка подключается только
-                  с отдельного согласия владельца.
-                </p>
-              </section>
-              <section class="flex flex-col gap-2.5">
-                <div v-for="item in catalog.data.value?.items ?? []" :key="item.id">
-                  <h2 class="font-semibold">
-                    {{ tariffLabel(item.id) }} · {{ price(item.monthlyPriceMinor) }} ₽/мес.
-                  </h2>
-                  <p>
-                    {{ item.locationLimit }} {{ item.locationLimit === 1 ? 'точка' : 'точки' }} ·
-                    {{ item.seatLimit }} мест · {{ item.sourceLimit }} подключения
-                  </p>
-                  <p class="text-[#556176]">
-                    <template v-if="typeof item.conversationThreshold === 'number'"
-                      >{{ item.conversationThreshold.toLocaleString('ru-RU') }} диалогов ·</template
-                    >
-                    {{ item.messageThreshold.toLocaleString('ru-RU') }} сообщений в месяц
-                  </p>
-                </div>
-              </section>
-              <section>
-                <h2 class="font-semibold">Как считаются ресурсы</h2>
-                <p class="mt-1">
-                  Места включают действующие приглашения. Telegram и VK используют общий лимит: одна
-                  связь Telegram и одна VK занимают два подключения.
-                </p>
-                <p class="mt-1">
-                  Объёмы диалогов и сообщений — контрольные. При превышении или статусе «Данных пока
-                  нет» переписки и обработка рисков продолжаются.
-                </p>
-              </section>
-              <section>
-                <h2 class="font-semibold">Во всех тарифах</h2>
-                <p class="mt-1">
-                  Радар и AI-анализ переписок после подключения источника, рекомендации, учёт
-                  подтверждённых оплат клиентов и аналитика.
-                </p>
-                <p class="mt-1">
-                  Личные уведомления в Telegram не занимают место среди подключённых источников.
-                </p>
-              </section>
-            </div>
-            <footer class="flex shrink-0 justify-end">
-              <UiButton variant="secondary" class="border-[#748298]!" @click="helpOpen = false"
-                >Закрыть</UiButton
-              >
-            </footer>
-          </DialogContent>
-        </DialogPortal>
-      </DialogRoot>
+      <TariffConditions
+        :open="helpOpen"
+        :invoker="helpInvoker"
+        :organization-name="organization.data.value?.name"
+        :catalog="catalog.data.value"
+        :assignment="current.data.value?.assignment"
+        :free-access="current.data.value?.freeAccess"
+        :selected-plan="plan"
+        :onboarding="!workspace"
+        @close="helpOpen = false"
+      />
     </template>
-  </div>
+  </component>
 </template>
 
 <style scoped>
@@ -932,57 +1099,6 @@ async function confirm(): Promise<void> {
   width: 20px;
   height: 20px;
 }
-.tariff-help {
-  width: min(640px, calc(100vw - 32px));
-  height: min(900px, calc(100dvh - 64px));
-}
-.tariff-help > header {
-  padding: 24px 32px 20px;
-}
-.tariff-help > header > h2 {
-  font-size: 24px;
-  line-height: 30px;
-}
-.tariff-help-body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 0 32px;
-  font-size: 15px;
-  line-height: 22px;
-}
-.tariff-help > footer > button {
-  min-width: 138px;
-}
-.tariff-help > footer {
-  padding: 24px 32px 28px;
-}
-@media (min-width: 768px) and (max-width: 1023px) {
-  .tariff-help {
-    height: min(948px, calc(100dvh - 64px));
-  }
-}
-@media (max-width: 767px) {
-  .tariff-help {
-    height: min(690px, calc(100dvh - 32px));
-  }
-  .tariff-help > header {
-    padding: 10px 20px 12px;
-  }
-  .tariff-help > header > h2 {
-    font-size: 22px;
-  }
-  .tariff-help-body {
-    padding-inline: 20px;
-  }
-  .tariff-help > footer {
-    padding: 20px 20px 32px;
-  }
-  .tariff-help > footer > button {
-    width: 100%;
-  }
-}
-
 .no-plan-confirm:disabled {
   background: var(--color-canvas);
   color: var(--color-ink);
@@ -999,6 +1115,24 @@ async function confirm(): Promise<void> {
   box-shadow: 0 8px 24px rgb(60 88 125 / 10%);
 }
 
+fieldset[data-writing] .tariff-card {
+  cursor: wait;
+  color: var(--color-secondary);
+  box-shadow: none;
+}
+fieldset[data-writing] .tariff-card:not(.border-brand) {
+  border-color: var(--color-line);
+}
+.tariff-help-trigger {
+  padding-inline: 0;
+  font-size: 15px;
+}
+@media (max-width: 767px) {
+  .tariff-help-trigger {
+    justify-self: start;
+    height: 40px;
+  }
+}
 @media (min-width: 768px) and (max-width: 1023px) {
   .tariff-card {
     padding-left: 12px;
@@ -1012,6 +1146,9 @@ async function confirm(): Promise<void> {
 @media (min-width: 768px) {
   .tariff-card {
     min-height: 258px;
+  }
+  .onboarding-tariff .tariff-card {
+    min-height: 312px;
   }
 }
 @media (max-width: 767px) {

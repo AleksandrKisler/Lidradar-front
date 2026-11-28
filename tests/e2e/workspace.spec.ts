@@ -40,9 +40,10 @@ async function expectSelectedOnboardingLocation(page: Page): Promise<void> {
     'aria-describedby',
     'location-status-01990000-0000-7000-8000-000000000201',
   )
+  const isMobile = (page.viewportSize()?.width ?? 1440) < 768
   await expect(
     page.getByRole('heading', {
-      name: 'График · Студия на Тверской',
+      name: isMobile ? 'График · Студия на Тверской' : 'График точки «Студия на Тверской»',
       exact: true,
     }),
   ).toBeVisible()

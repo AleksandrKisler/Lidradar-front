@@ -264,7 +264,7 @@ test.describe('шаг 3 «Точка и график» (US-M02-04)', () => {
     await page.goto('/onboarding/location')
     await page.getByRole('button', { name: 'Изменить точку «Студия на Тверской»' }).click()
     const dialog = page.getByRole('dialog', { name: 'Изменить точку' })
-    await expect(dialog.getByLabel('Состояние точки')).toBeVisible()
+    await expect(dialog.getByRole('switch', { name: 'Точка активна', exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: 'Отмена' }).click()
     await expect(dialog).toBeHidden()
     await expect(page).toHaveURL(/\/onboarding\/location$/)

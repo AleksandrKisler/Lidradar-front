@@ -163,10 +163,19 @@ describe('серверный вход в мастер', () => {
     })
     let statusReads = 0
     const { router, wrapper } = await load('/onboarding/channel', read)
-    await vi.waitFor(() => expect(wrapper.text()).toContain('Не удалось проверить шаг настройки'))
+    await vi.waitFor(() =>
+      expect(wrapper.get('.onboarding-read-error [role="alert"] h2').text()).toBe(
+        'Не удалось загрузить данные',
+      ),
+    )
     expect(wrapper.find('#onboarding-source-form').exists()).toBe(false)
-    await wrapper.get('.onboarding-read-error button').trigger('click')
+    const retry = wrapper.get('.onboarding-read-error button')
+    expect(retry.text()).toBe('Повторить загрузку')
+    expect(retry.classes()).toContain('bg-brand')
+    expect(statusReads).toBe(1)
+    await retry.trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-services'))
+    expect(statusReads).toBeGreaterThan(1)
     expect(read.mock.calls.every(([request]) => request.method === 'GET')).toBe(true)
     wrapper.unmount()
   })

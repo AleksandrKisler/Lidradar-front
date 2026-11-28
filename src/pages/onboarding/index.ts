@@ -1,4 +1,5 @@
 export { default as CompanyPage } from './ui/CompanyPage.vue'
+export { default as OnboardingReadError } from './ui/OnboardingReadError.vue'
 export { default as OnboardingStepSkeleton } from './ui/OnboardingStepSkeleton.vue'
 export { default as OnboardingResumePage } from './ui/OnboardingResumePage.vue'
 export { default as LocationPage } from './ui/LocationPage.vue'

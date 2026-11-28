@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { accountOriginLocation } from '@/shared/lib'
 import { resolveAccess } from '../router/guards'
-import { UiAccessDenied, UiErrorState } from '@/shared/ui'
+import { UiAccessDenied } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import {
   useOnboardingQuery,
@@ -20,6 +20,7 @@ import {
   routeForStep,
   onboardingBackground,
   OnboardingStepSkeleton,
+  OnboardingReadError,
   TariffWaitingPage,
   canVisitOnboardingStep,
   needsOnboardingTariff,
@@ -322,20 +323,14 @@ watch(
         @select="selectStep"
       />
       <div ref="scrollHost" class="onboarding-content min-w-0 md:mt-[52px]">
-        <UiErrorState
-          v-if="failure"
-          class="onboarding-read-error"
-          :error="failure.error"
-          title="Не удалось проверить шаг настройки"
-          @retry="refresh"
-        />
+        <OnboardingReadError v-if="failure" @retry="refresh" />
         <OnboardingStepSkeleton
           v-else-if="step && (loading || (managedRoute && !facts))"
           :step="step"
         />
         <UiAccessDenied
           v-else-if="denied"
-          class="onboarding-read-error"
+          class="onboarding-access-denied"
           back-label="Вернуться в Radar"
           @back="router.push({ name: 'radar' })"
         />
@@ -485,7 +480,7 @@ watch(
   }
   .onboarding-content :deep(.onboarding-actions .ui-button),
   .onboarding-content :deep(.onboarding-actions .h-input),
-  .onboarding-read-error :deep(.ui-button) {
+  .onboarding-access-denied :deep(.ui-button) {
     height: auto;
     min-height: 40px;
   }

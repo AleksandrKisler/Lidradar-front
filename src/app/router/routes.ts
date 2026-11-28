@@ -149,7 +149,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'onboarding',
         name: 'onboarding',
         component: () => import('@/pages/onboarding').then((m) => m.OnboardingResumePage),
-        meta: { access: 'session', title: 'Начало работы' },
+        meta: { access: 'tenant', title: 'Начало работы' },
       },
       {
         path: 'onboarding/company',

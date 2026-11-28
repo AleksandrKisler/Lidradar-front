@@ -62,7 +62,18 @@ describe('QA-R1-01: изоляция форм мастера при смене �
             complete = resolve
           })
         if (path.endsWith('/organization/onboarding'))
-          return json({ complete: false, nextStep: 'SERVICES', steps: [], facts: {} })
+          return json({
+            complete: false,
+            nextStep: 'SERVICES',
+            steps: [
+              { key: 'ORGANIZATION', required: true, done: true },
+              { key: 'LOCATION', required: true, done: true },
+              { key: 'SERVICES', required: true, done: false },
+            ],
+            facts: {},
+          })
+        if (path.endsWith('/organization/tariff'))
+          return json({ required: false, assignment: null })
         if (path.endsWith('/services')) return json({ items: [] })
         if (path.endsWith('/locations')) return json({ items: [] })
         return json(organization)

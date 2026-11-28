@@ -11,3 +11,14 @@ export { default as PlanPage } from './ui/PlanPage.vue'
 export { default as onboardingBackground } from './ui/assets/onboarding-background.svg?no-inline'
 
 export { default as TariffWaitingPage } from './ui/TariffWaitingPage.vue'
+
+export {
+  canVisitOnboardingStep,
+  needsOnboardingTariff,
+  nextOnboardingStep,
+  provideOnboardingNavigation,
+  useOnboardingNavigation,
+  type OnboardingFacts,
+  type OnboardingNavigationRequest,
+} from './model/navigation'
+export { provideOnboardingTariffAction, useOnboardingTariffAction } from './model/tariff-action'

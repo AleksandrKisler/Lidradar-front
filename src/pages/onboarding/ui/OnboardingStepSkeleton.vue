@@ -13,7 +13,7 @@ const titles = {
   CHANNEL: 'Источник сообщений',
 }
 const descriptions = {
-  TARIFF: 'В закрытой бете доступ стоит 0 ₽ на любом тарифе.',
+  TARIFF: 'Загружаем условия для вашей компании.',
   LOCATION: 'Время ожидания ответа учитывается только в рабочие часы точки.',
   SERVICES: 'Цены из каталога помогут оценить потенциальную выручку студии.',
   CHANNEL: 'Выберите, откуда LidRadar будет получать переписку.',
@@ -29,7 +29,7 @@ const descriptions = {
       :wide="step === 'LOCATION' || step === 'SERVICES'"
       :class="{ 'items-start text-left md:items-center md:text-center': step === 'CHANNEL' }"
     />
-    <p class="sr-only" role="status">Проверяем сессию…</p>
+    <p class="sr-only" role="status">Проверяем шаг настройки…</p>
     <div aria-hidden="true">
       <div v-if="step === 'TARIFF'" class="grid gap-3 md:grid-cols-3">
         <div

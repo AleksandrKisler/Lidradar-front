@@ -20,6 +20,7 @@ const props = defineProps<{
   backTo?: RouteLocationRaw | undefined
   account?: boolean
   access?: boolean
+  onboarding?: boolean
 }>()
 
 const session = useSessionStore()
@@ -66,7 +67,7 @@ function onLoggedOut({ confirmed }: { confirmed: boolean }): void {
         class="account-brand flex shrink-0 items-center gap-2.5 text-xl leading-7 font-semibold text-ink"
         :class="account ? 'gap-3!' : undefined"
       >
-        <span v-if="account || access" class="grid size-7 place-items-center">
+        <span v-if="account || access || onboarding" class="grid size-7 place-items-center">
           <img :src="accountRadar" alt="" />
         </span>
         <UiIcon v-else name="radar" class="size-7" />LidRadar
@@ -92,6 +93,7 @@ function onLoggedOut({ confirmed }: { confirmed: boolean }): void {
       >
         {{ session.user?.displayName }}
       </p>
+      <slot name="onboarding-actions" />
       <RouterLink
         v-if="!account"
         :to="accountTo"
@@ -116,7 +118,10 @@ function onLoggedOut({ confirmed }: { confirmed: boolean }): void {
         <LogoutButton
           variant="plain"
           size="sm"
-          :class="account ? 'h-11! w-16 font-semibold! text-ink!' : 'md:-ml-2.5'"
+          :class="[
+            account ? 'h-11! w-16 font-semibold! text-ink!' : 'md:-ml-2.5',
+            onboarding ? 'font-normal! text-secondary!' : '',
+          ]"
           @logged-out="onLoggedOut"
         />
       </div>

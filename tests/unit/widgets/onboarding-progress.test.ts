@@ -67,4 +67,19 @@ describe('пять шагов начала работы V2', () => {
     expect(toggle.attributes('aria-expanded')).toBe('false')
     wrapper.unmount()
   })
+  it('использует разрешённые сервером шаги независимо от галочек', async () => {
+    const wrapper = mount(OnboardingProgress, {
+      props: {
+        status: status(['ORGANIZATION', 'CHANNEL']),
+        current: 'LOCATION',
+        available: ['ORGANIZATION', 'LOCATION', 'SERVICES'],
+      },
+    })
+    const buttons = wrapper.findAll('li button')
+    expect(buttons[4]!.attributes('disabled')).toBeDefined()
+    expect(circles(wrapper)[4]?.icon).toBe(true)
+    await buttons[3]!.trigger('click')
+    expect(wrapper.emitted('select')).toEqual([['SERVICES']])
+    wrapper.unmount()
+  })
 })

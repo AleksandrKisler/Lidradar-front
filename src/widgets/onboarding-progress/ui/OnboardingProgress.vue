@@ -14,6 +14,7 @@ const props = defineProps<{
   status: OnboardingStatus | null
   current: OnboardingStepKey | null
   disabled?: boolean
+  available?: readonly OnboardingStepKey[]
 }>()
 const emit = defineEmits<{ select: [step: OnboardingStepKey] }>()
 const expanded = ref(false)
@@ -24,6 +25,9 @@ const steps = computed(() =>
     label: onboardingStepLabel(key),
     done: isOnboardingStepDone(props.status, key),
     current: key === props.current,
+    available:
+      props.available?.includes(key) ??
+      (isOnboardingStepDone(props.status, key) || key === props.current),
   })),
 )
 const currentStep = computed(() => steps.value.find((step) => step.current) ?? null)
@@ -34,14 +38,18 @@ function select(key: OnboardingStepKey): void {
 </script>
 
 <template>
-  <nav aria-label="Шаги начала работы" class="relative flex flex-col gap-3 md:items-center">
+  <nav
+    aria-label="Шаги начала работы"
+    class="relative flex flex-col gap-2 md:items-center md:gap-3"
+    @keydown.esc="expanded = false"
+  >
     <div class="flex items-center justify-between gap-3">
       <p v-if="currentStep" class="text-sm leading-[22px] font-semibold text-secondary">
         Шаг {{ currentStep.number }} из {{ steps.length }}
       </p>
       <button
         type="button"
-        class="flex min-h-11 items-center gap-2 text-sm text-link md:hidden"
+        class="flex min-h-[26px] items-center gap-2 text-sm text-link md:hidden"
         :disabled="disabled"
         :aria-expanded="expanded"
         aria-controls="onboarding-all-steps"
@@ -74,7 +82,7 @@ function select(key: OnboardingStepKey): void {
           <button
             type="button"
             class="relative flex min-h-11 w-full items-center gap-3 rounded-control p-2 text-left disabled:cursor-default md:flex-col md:gap-2 md:p-0 md:text-center"
-            :disabled="disabled || (!step.done && !step.current)"
+            :disabled="disabled || !step.available"
             @click="select(step.key)"
           >
             <span

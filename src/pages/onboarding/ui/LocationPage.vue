@@ -114,7 +114,6 @@ let knownBeforeCreate = new Set<string>()
 /** Метка контекста при открытии окна: поздний ответ другой организации не применяется. */
 let dialogToken = -1
 const busy = computed(() => step.busy.value !== null || dialogBusy.value)
-onBeforeRouteLeave(() => !busy.value)
 /** Команда шага идёт: карточки приглушены целиком (Figma 10 — 0.55 слева, 0.60 справа), поля не сереют. */
 const saving = computed(() => step.busy.value !== null)
 const locked = computed(() => loading.value || busy.value || !hasLocationAccess.value)
@@ -338,6 +337,22 @@ async function offerComparison(event?: MouseEvent): Promise<void> {
   if (weeks.length || point) discardWarning.value = { run, weeks, point }
   else await goToTariffs()
 }
+
+onBeforeRouteLeave((to) => {
+  if (busy.value) return false
+  if (
+    !comparing.value &&
+    to.name === 'onboarding-plan' &&
+    to.query.from === 'locations' &&
+    (step.editedWeeks.value.length || step.retainedCreate.value)
+  ) {
+    const invoker = document.activeElement
+    if (invoker instanceof HTMLElement && invoker !== document.body) tariffInvoker.value = invoker
+    void offerComparison()
+    return false
+  }
+  return true
+})
 
 function selectLocation(id: string): void {
   step.select(id)

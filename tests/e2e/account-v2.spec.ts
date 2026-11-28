@@ -287,14 +287,15 @@ test('отмена сравнения возвращает в аккаунт и 
 }) => {
   const fixture = await accountFixture(page)
   await page.goto('/onboarding/company')
-  await page.getByLabel('Название компании').fill('Черновик названия')
+  const companyName = page.getByRole('textbox', { name: 'Название компании', exact: true })
+  await companyName.fill('Черновик названия')
   await page.getByTestId('account-link').click()
   await page.getByRole('link', { name: 'Сменить тариф' }).click()
   await page.getByRole('button', { name: 'Отмена', exact: true }).click()
   await expect(page).toHaveURL(/\/account$/)
   await page.getByRole('link', { name: 'Назад', exact: true }).click()
   await expect(page).toHaveURL(/\/onboarding\/company$/)
-  await expect(page.getByLabel('Название компании')).toHaveValue('Черновик названия')
+  await expect(companyName).toHaveValue('Черновик названия')
   expect(fixture.posts).toEqual([])
 })
 

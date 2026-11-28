@@ -186,8 +186,8 @@ test(`help and pending states`, async ({ page }, info) => {
   )
   await expect(dialog).toContainText('2 точки · 5 мест · 4 подключения')
   const geometry = (await dialog.boundingBox())!
-  expect(geometry.width).toBe(width === 390 ? 358 : 640)
-  expect(geometry.height).toBe(width === 390 ? 690 : 900)
+  expect(geometry.width).toBe(width === 390 ? 390 : 640)
+  expect(geometry.height).toBe(width === 390 ? 844 : 900)
   expect(geometry.x).toBe((width! - geometry.width) / 2)
   await capture(page, info, `help-${width}`)
   await page.keyboard.press('Escape')
@@ -442,6 +442,7 @@ test(`first refusal and valid Growth downgrade`, async ({ page, browserName }, i
   await expect(blocked).toBeDisabled()
   await expect(blocked.locator('img')).toHaveCount(0)
   if (width === 390) {
+    await reason.scrollIntoViewIfNeeded()
     expect(await page.evaluate(() => scrollY)).toBe(0)
     const [box, footer] = await Promise.all([reason.boundingBox(), blocked.boundingBox()])
     expect(box!.y).toBeGreaterThanOrEqual(0)

@@ -611,7 +611,7 @@ test.describe('владелец организации', () => {
     const name = page.getByLabel('Название подключения', { exact: true })
     await name.fill('Telegram · переписка клиентов')
     if ((page.viewportSize()?.width ?? 1280) < 768)
-      await page.locator('summary').filter({ hasText: 'Как подключить Telegram' }).click()
+      await page.locator('summary').filter({ hasText: 'Что настроить в Telegram' }).click()
     const instruction = page.getByRole('button', {
       name: 'Подробная инструкция со скриншотами',
       exact: true,

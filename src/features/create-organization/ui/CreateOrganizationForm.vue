@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/valibot'
 import { describeError, isApiError } from '@/shared/api'
-import { UiAlert, UiField, UiInput, UiSelect } from '@/shared/ui'
+import { UiAlert, UiField, UiIcon, UiInput, UiSelect } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import {
   CURRENCY_OPTIONS,
@@ -31,6 +31,8 @@ const props = defineProps<{
   draft?: CreateOrganizationValues | undefined
   fieldHelp?: Partial<Record<'defaultTimezone' | 'defaultCurrency', string>> | undefined
   acknowledge?: ((organization: Organization) => Promise<unknown>) | undefined
+  clearName?: boolean
+  namePlaceholder?: string
 }>()
 const emit = defineEmits<{
   created: [organization: Organization]
@@ -159,6 +161,12 @@ const onSubmit = handleSubmit(async (values) => {
   }
 })
 
+function clearOrganizationName(): void {
+  if (isSubmitting.value) return
+  name.value = ''
+  formEl.value?.querySelector<HTMLInputElement>('input[name="organization"]')?.focus()
+}
+
 /** Поля были заблокированы на время отправки: после неудачи фокус возвращается к первому полю с ошибкой. */
 async function submit(event?: Event): Promise<void> {
   // Повторная отправка при уже идущей не должна даже входить в проверку формы: она сбросила бы признак занятости.
@@ -181,29 +189,37 @@ async function submit(event?: Event): Promise<void> {
 
 <template>
   <div v-if="loading" class="flex flex-col gap-4 md:gap-6" role="status" aria-label="Загрузка">
-    <div class="flex flex-col rounded-card border border-line bg-paper px-5 md:px-[23px]">
+    <div
+      class="organization-fields-group"
+      :class="$slots['after-fields'] ? 'flex flex-col gap-4 md:gap-6' : 'contents'"
+    >
       <div
-        v-for="row in 3"
-        :key="row"
-        :class="row < 3 ? 'border-b border-hairline' : ''"
-        class="flex flex-col gap-2 py-3 md:grid md:grid-cols-[200px_minmax(0,1fr)] md:gap-0 md:py-[17px]"
+        class="organization-fields flex flex-col rounded-card border border-line bg-paper px-5 md:px-[23px]"
       >
-        <div class="flex h-5 items-center md:h-[46px]">
-          <div class="h-3 w-[210px] rounded-full md:w-[120px] bg-line" />
-        </div>
-        <div class="flex flex-col gap-2.5">
-          <div class="h-[46px] rounded-field bg-line" />
-          <div v-if="row > 1" class="flex flex-col gap-1">
-            <div
-              :class="[
-                'h-3 max-w-full rounded-full bg-line md:my-1',
-                row === 2 ? 'w-[322px] md:w-[348px]' : 'w-40 md:w-[348px]',
-              ]"
-            />
-            <div v-if="row === 2" class="h-3 w-[216px] rounded-full bg-line md:hidden" />
+        <div
+          v-for="row in 3"
+          :key="row"
+          :class="row < 3 ? 'border-b border-hairline' : ''"
+          class="flex flex-col gap-2 py-3 md:grid md:grid-cols-[200px_minmax(0,1fr)] md:gap-0 md:py-[17px]"
+        >
+          <div class="flex h-5 items-center md:h-[46px]">
+            <div class="h-3 w-[210px] rounded-full md:w-[120px] bg-line" />
+          </div>
+          <div class="flex flex-col gap-2.5">
+            <div class="h-[46px] rounded-field bg-line" />
+            <div v-if="row > 1" class="flex flex-col gap-1">
+              <div
+                :class="[
+                  'h-3 max-w-full rounded-full bg-line md:my-1',
+                  row === 2 ? 'w-[322px] md:w-[348px]' : 'w-40 md:w-[348px]',
+                ]"
+              />
+              <div v-if="row === 2" class="h-3 w-[216px] rounded-full bg-line md:hidden" />
+            </div>
           </div>
         </div>
       </div>
+      <slot name="after-fields" />
     </div>
     <slot :submitting="false" />
   </div>
@@ -214,30 +230,55 @@ async function submit(event?: Event): Promise<void> {
     novalidate
     @submit.prevent="submit"
   >
-    <div class="flex flex-col rounded-card border border-line bg-paper px-5 md:px-[23px]">
-      <UiField
-        v-for="field in fields"
-        :key="field.key"
-        v-slot="{ id, describedBy, invalid }"
-        class="py-3 md:py-[17px]"
-        :class="field.key !== 'defaultCurrency' ? 'border-b border-hairline' : ''"
-        row
-        :label="field.label"
-        :help="field.key === 'name' ? undefined : fieldHelp?.[field.key]"
-        :touch-help="field.key !== 'name' && Boolean(fieldHelp?.[field.key])"
-        :description="field.description"
-        :error="errors[field.key]"
+    <div
+      class="organization-fields-group"
+      :class="$slots['after-fields'] ? 'flex flex-col gap-4 md:gap-6' : 'contents'"
+    >
+      <div
+        class="organization-fields flex flex-col rounded-card border border-line bg-paper px-5 md:px-[23px]"
       >
-        <component
-          :is="field.key === 'name' ? UiInput : UiSelect"
-          :id="id"
-          v-model="field.value"
-          v-bind="field.attrs"
-          :described-by="describedBy"
-          :invalid="invalid"
-          :disabled="isSubmitting"
-        />
-      </UiField>
+        <UiField
+          v-for="field in fields"
+          :key="field.key"
+          v-slot="{ id, describedBy, invalid }"
+          class="py-3 md:py-[17px]"
+          :class="field.key !== 'defaultCurrency' ? 'border-b border-hairline' : ''"
+          row
+          :label="field.label"
+          :help="field.key === 'name' ? undefined : fieldHelp?.[field.key]"
+          :touch-help="field.key !== 'name' && Boolean(fieldHelp?.[field.key])"
+          :description="field.description"
+          :error="errors[field.key]"
+        >
+          <div :class="field.key === 'name' && clearName ? 'relative min-w-0' : 'contents'">
+            <component
+              :is="field.key === 'name' ? UiInput : UiSelect"
+              :id="id"
+              v-model="field.value"
+              v-bind="field.attrs"
+              :described-by="describedBy"
+              :invalid="invalid"
+              :placeholder="field.key === 'name' && !invalid ? namePlaceholder : undefined"
+              :disabled="isSubmitting"
+              :class="
+                field.key === 'name' && clearName && field.value && !isSubmitting
+                  ? 'pr-11!'
+                  : undefined
+              "
+            />
+            <button
+              v-if="field.key === 'name' && clearName && field.value && !isSubmitting"
+              type="button"
+              class="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-field text-secondary hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+              aria-label="Очистить название компании"
+              @click="clearOrganizationName"
+            >
+              <UiIcon name="close" class="size-5" aria-hidden="true" />
+            </button>
+          </div>
+        </UiField>
+      </div>
+      <slot name="after-fields" />
     </div>
     <UiAlert v-if="errorView" tone="danger" :title="errorView.title" :trace-id="traceId">
       {{ errorView.description }}

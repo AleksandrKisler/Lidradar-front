@@ -151,6 +151,9 @@ function acknowledge(created: Organization) {
     <CreateOrganizationForm
       v-else-if="editing || mayCreate || loading"
       :key="editingTenant ?? 'new'"
+      class="company-form"
+      clear-name
+      name-placeholder="Введите название компании"
       :loading="formLoading"
       :organization="editing ? organization.data.value : undefined"
       :draft="state?.company.value"
@@ -163,31 +166,35 @@ function acknowledge(created: Organization) {
       @created="onCreated"
       @saved="onSaved"
     >
-      <template #default="{ submitting }">
-        <div class="company-form-tail flex flex-col gap-5 md:gap-[30px]">
-          <div class="flex gap-3 rounded-control bg-action-pale p-5 md:px-[31px]">
-            <UiGlyph name="nav-dialogs" class="mt-0.5 size-5 shrink-0 text-secondary" />
-            <p class="text-note text-secondary">
-              <span class="font-medium text-ink">Вы управляете действиями.</span><br />
-              LidRadar помогает заметить риск. Когда и как ответить клиенту, решаете вы.
-            </p>
+      <template #after-fields>
+        <div
+          class="company-notice flex gap-3 rounded-field bg-action-pale p-4 text-base leading-[22px] text-ink md:px-8"
+        >
+          <UiGlyph name="nav-dialogs" class="size-5 shrink-0" />
+          <div class="min-w-0">
+            <p class="mb-1 font-semibold">Вы управляете действиями</p>
+            <p>LidRadar помогает заметить риск. Когда и как ответить клиенту, решаете вы.</p>
           </div>
+        </div>
+      </template>
+      <template #default="{ submitting }">
+        <div class="company-form-tail flex flex-col">
           <div
             class="onboarding-actions flex flex-col-reverse gap-2 md:flex-row md:items-center md:justify-between"
           >
-            <p class="text-sm leading-5 text-secondary">Далее: Тариф</p>
+            <p class="hidden text-sm leading-5 text-secondary md:block">Далее: Тариф</p>
             <div
               v-if="formLoading"
-              class="flex h-input items-center justify-center rounded-button bg-line text-field leading-5 font-medium text-muted md:w-[268px]"
+              class="flex h-input items-center justify-center rounded-button bg-line text-field leading-5 font-medium text-muted md:w-[342px]"
             >
               {{ actionLabel }}
             </div>
             <UiButton
               v-else
               type="submit"
-              class="md:min-w-[268px]"
+              class="w-full px-4! md:w-auto md:px-5!"
+              :class="submitting ? '' : 'md:min-w-[342px]'"
               :loading="submitting"
-              :block="false"
             >
               <template v-if="submitting">
                 <span aria-hidden="true">{{
@@ -240,67 +247,107 @@ function acknowledge(created: Organization) {
 }
 @media (max-width: 767px) {
   .onboarding-intro {
-    margin-bottom: 16px;
+    gap: 6px;
+    margin-bottom: 20px;
     align-items: stretch;
+  }
+  .onboarding-company .onboarding-intro :deep(> p) {
+    line-height: 24px;
   }
 }
 
-.onboarding-company :deep(form > div:first-child) {
+.company-form :deep(.organization-fields) {
   padding-inline: 32px;
 }
+.company-form :deep(.ui-field > p[id$='-description']) {
+  display: none;
+}
+.company-form :deep(.ui-field > p[id$='-error']) {
+  color: #9d293b;
+  font-weight: 600;
+}
+.company-form :deep(:is(input.ui-input, select.ui-select-chevron):disabled) {
+  background-color: var(--color-panel);
+  opacity: 1;
+}
+
+.company-form :deep(:is(input.ui-input, select.ui-select-chevron)) {
+  font-size: 15px;
+}
+.company-form :deep(input.ui-input::placeholder) {
+  color: var(--color-ink);
+}
+
 @media (min-width: 768px) {
-  .onboarding-company :deep(form) {
+  .company-form {
     flex: 1;
   }
   .company-form-tail {
     flex: 1;
   }
-  .company-form-tail .onboarding-actions {
+  .onboarding-company .company-form-tail .onboarding-actions {
     margin-top: auto;
-    margin-bottom: 7px;
   }
-
-  .onboarding-company :deep(.ui-field) {
+  .company-form :deep(.ui-field) {
     grid-template-columns: 240px minmax(0, 1fr);
+    column-gap: 0;
     padding-block: 32px;
   }
-  .onboarding-company :deep(.ui-field > p[id$='-description']) {
-    display: none;
+  .company-form :deep(.organization-fields-group) {
+    gap: 0;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background-color: var(--color-paper);
+    padding: 0 32px 24px;
+  }
+  .company-form :deep(.organization-fields) {
+    border: 0;
+    padding-inline: 0;
   }
 }
 @media (max-width: 767px) {
-  .onboarding-company :deep(form > div:first-child) {
-    padding: 4px 16px;
+  .company-form :deep(.organization-fields-group) {
+    gap: 12px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-field);
+    background-color: var(--color-paper);
+    padding: 8px 16px 16px;
   }
-  .onboarding-company :deep(.ui-field) {
-    border-bottom-width: 0;
-    padding-block: 16px;
+  .company-form :deep(.organization-fields) {
+    gap: 12px;
+    border: 0;
+    padding: 0;
   }
-  .onboarding-company :deep(.ui-field:nth-child(n + 2)) {
-    padding-block: 2px;
+  .company-form :deep(.ui-field) {
+    gap: 0;
+    border: 0;
+    padding: 0;
   }
-  .onboarding-company :deep(.ui-field label) {
+  .company-form :deep(.ui-field label) {
+    display: flex;
+    min-height: 44px;
     flex: none;
+    align-items: center;
   }
-  .onboarding-company :deep(.ui-field button[aria-label^='О поле']) {
-    justify-content: flex-start;
-    padding-left: 2px;
+  .company-form :deep(.ui-field button[aria-label^='О поле']) {
+    margin-left: -6px;
   }
-  .onboarding-company :deep(.ui-field > p[id$='-description']) {
-    display: none;
+  .company-form :deep(.ui-field button[aria-label^='О поле'] img) {
+    width: 24px;
+    height: 24px;
   }
-  .onboarding-company :deep(.onboarding-actions > p) {
-    display: none;
+  .company-form :deep(.ui-field > p[id$='-error']:not(:empty)) {
+    margin-top: 6px;
   }
-  .onboarding-company :deep(.onboarding-actions button) {
-    width: 100%;
+  .company-form :deep(.ui-field > p[id$='-error']:empty) {
+    margin-top: 0;
   }
 }
 @media (max-width: 359px) {
-  .onboarding-company :deep(.onboarding-actions button) {
+  .company-form-tail .onboarding-actions button {
     font-size: 14px;
     line-height: 20px;
-    padding-inline: 8px;
+    padding-inline: 8px !important;
     white-space: normal;
   }
 }

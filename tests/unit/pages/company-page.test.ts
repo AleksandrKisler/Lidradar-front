@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { routes } from '@/app/router/routes'
 import { ApiError } from '@/shared/api'
 import { fetchMe, useSessionStore } from '@/entities/session'
@@ -278,9 +278,87 @@ describe('страница «Компания» (шаг 1)', () => {
     expect(wrapper.text()).toContain('Для расчёта потенциала сделок и выручки.')
     expect(wrapper.text()).toContain('Далее: Тариф')
     expect(wrapper.get('button[type="submit"]').text()).toBe('Создать компанию и выбрать тариф')
-    expect(wrapper.text()).toContain('Вы управляете действиями.')
+    expect(wrapper.get('.company-notice p').text()).toBe('Вы управляете действиями')
     wrapper.unmount()
   })
+
+  it('подсказка следует за валютой, а очистка возвращает фокус и не отправляет форму', async () => {
+    const { wrapper } = await mountPage()
+    const form = wrapper.get('form')
+    const input = form.get<HTMLInputElement>('input[name="organization"]')
+    expect(input.attributes('placeholder')).toBe('Введите название компании')
+    expect(form.find('button[aria-label="Очистить название компании"]').exists()).toBe(false)
+    expect(form.get('.organization-fields-group').text()).toContain('Вы управляете действиями')
+    expect(form.get('.onboarding-actions button[type="submit"]').attributes('type')).toBe('submit')
+
+    const fields = form.findAll<HTMLSelectElement>('select')
+    const timezone = fields[0]!.element.value
+    const currency = fields[1]!.element.value
+    await input.setValue('Detail Lab')
+    await form.get('button[aria-label="Очистить название компании"]').trigger('click')
+    expect(input.element.value).toBe('')
+    expect(document.activeElement).toBe(input.element)
+    expect(fields[0]!.element.value).toBe(timezone)
+    expect(fields[1]!.element.value).toBe(currency)
+    expect(fetchMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each([false, true])(
+    'первая компания в реальной оболочке: ровно один POST и переход на тариф, сбой чтения=%s',
+    async (readFails) => {
+      const router = createRouter({ history: createMemoryHistory(), routes })
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      await router.push('/onboarding/company')
+      const wrapper = mount(RouterView, {
+        global: { plugins: [router, [VueQueryPlugin, { queryClient }]] },
+      })
+      fetchMock.mockImplementation(async (request) => {
+        const path = new URL(request.url).pathname
+        const data = path.endsWith('/organization/onboarding')
+          ? { complete: false, steps: [{ key: 'ORGANIZATION', required: true, done: true }] }
+          : path.endsWith('/organization/tariff')
+            ? { required: true, assignment: null }
+            : path.endsWith('/organization/tariffs')
+              ? { items: [] }
+              : company
+        return new Response(JSON.stringify(data), {
+          status: request.method === 'POST' ? 201 : 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      })
+      vi.mocked(fetchMe).mockResolvedValue({
+        user,
+        memberships: [{ tenantId: company.id, organizationName: company.name, role: 'OWNER' }],
+        canCreateOrganization: false,
+      })
+      if (readFails) {
+        vi.mocked(fetchMe).mockRejectedValueOnce(
+          new ApiError({ httpStatus: 503, code: 'UNAVAILABLE', traceId: 'shell-recovery' }),
+        )
+      }
+      await vi.waitFor(() => expect(wrapper.find('form').exists()).toBe(true))
+      await wrapper.get('input[name="organization"]').setValue(company.name)
+      await wrapper.get('select').setValue(company.defaultTimezone)
+      await wrapper.get('form').trigger('submit')
+      if (readFails) {
+        await vi.waitFor(() =>
+          expect(wrapper.get('[role="alert"]').text()).toContain('shell-recovery'),
+        )
+        expect(router.currentRoute.value.query).toEqual({ company: company.id })
+        expect(router.currentRoute.value.name).toBe('onboarding-company')
+        await wrapper.get('form').trigger('submit')
+      }
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-plan'))
+      expect(useSessionStore().tenantId).toBe(company.id)
+      expect(
+        fetchMock.mock.calls
+          .filter(([request]) => request.method !== 'GET')
+          .map(([request]) => request.method),
+      ).toEqual(['POST'])
+      wrapper.unmount()
+    },
+  )
 
   it('пустое название: «Введите название компании.», запрос не уходит, фокус на поле', async () => {
     const { wrapper } = await mountPage()
@@ -290,6 +368,10 @@ describe('страница «Компания» (шаг 1)', () => {
     expect(wrapper.text()).toContain('Введите название компании.')
     const input = wrapper.get('input[name="organization"]')
     expect(input.attributes('aria-invalid')).toBe('true')
+    expect(input.attributes('placeholder')).toBeUndefined()
+    expect(wrapper.get(`[id="${input.attributes('aria-describedby')}"]`).text()).toBe(
+      'Введите название компании.',
+    )
     expect(document.activeElement).toBe(input.element)
     wrapper.unmount()
   })
@@ -325,6 +407,7 @@ describe('страница «Компания» (шаг 1)', () => {
     expect(button.get('span[aria-hidden="true"]').text()).toBe('Создаём компанию…')
     expect(button.get('.sr-only').text()).toBe('Создать компанию и выбрать тариф')
     expect(wrapper.get('input[name="organization"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('button[aria-label="Очистить название компании"]').exists()).toBe(false)
     for (const select of wrapper.findAll('select')) {
       expect(select.attributes('disabled')).toBeDefined()
     }

@@ -964,10 +964,17 @@ function exit(): void {
             {{ warningText }}
           </DialogDescription>
           <div class="mt-6 flex flex-wrap justify-between gap-2">
-            <DialogClose as-child
-              ><UiButton variant="ghost" :disabled="comparing">Остаться</UiButton></DialogClose
+            <DialogClose as-child>
+              <UiButton class="source-warning-action" variant="ghost" :disabled="comparing">
+                Остаться
+              </UiButton>
+            </DialogClose>
+            <UiButton
+              class="source-warning-action source-warning-confirm"
+              variant="danger"
+              :loading="comparing"
+              @click="confirmCompare"
             >
-            <UiButton variant="danger" :loading="comparing" @click="confirmCompare">
               Сбросить и вернуться
             </UiButton>
           </div>
@@ -1029,6 +1036,17 @@ function exit(): void {
   flex-shrink: 0;
 }
 @media (max-width: 767px) {
+  .source-warning-action {
+    height: 40px;
+    padding-inline: 16px;
+  }
+  .source-warning-confirm {
+    margin-inline-start: auto;
+    background-color: #9d293b;
+  }
+  .source-warning-confirm:enabled:hover {
+    background-color: #842232;
+  }
   .channel-intro {
     align-items: stretch;
     margin-bottom: 4px;

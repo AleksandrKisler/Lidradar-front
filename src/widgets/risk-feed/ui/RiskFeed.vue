@@ -29,6 +29,7 @@ import {
   type RiskFilters,
 } from '@/entities/risk'
 import RiskCard from './RiskCard.vue'
+import disconnectedSource from './assets/source-disconnected.svg?no-inline'
 
 const props = defineProps<{
   tenantId: string
@@ -38,6 +39,9 @@ const props = defineProps<{
   timeZone: string
   /** Известно, что ни один источник сообщений не подключён. */
   sourceMissing?: boolean | undefined
+  /** Незавершённый шаг CHANNEL подтверждён свежим ответом для этого Radar. */
+  resumeSourceSetup?: boolean | undefined
+  sourceQuota?: string | undefined
   /** У пользователя есть право подключать источники. */
   canConnectSource?: boolean | undefined
   /** Число активных рисков по фильтрам из сводки; без него заголовок идёт без счётчика. */
@@ -188,6 +192,36 @@ onScopeDispose(() => clearInterval(timer))
       title="Не удалось загрузить риски"
       @retry="query.refetch()"
     />
+
+    <UiCard
+      v-else-if="!cards.length && sourceMissing && canConnectSource && resumeSourceSetup"
+      class="grid grid-cols-[minmax(0,1fr)_84px] items-center gap-x-2 gap-y-2.5 rounded-[24px] border-transparent p-4 md:grid-cols-[24px_minmax(0,1fr)_120px] md:gap-x-3 md:p-5 lg:grid-cols-[24px_minmax(0,1fr)_192px] lg:p-8"
+      :padded="false"
+    >
+      <h2
+        class="col-span-2 flex items-start gap-2 text-xl leading-[26px] font-semibold text-ink md:gap-3"
+      >
+        <UiIcon name="link-off" class="size-6 shrink-0" aria-hidden="true" />
+        Источник сообщений не подключён
+      </h2>
+      <p class="col-span-2 text-[15px] leading-[22px] text-ink md:col-span-1 md:col-start-2">
+        Подключите источник, чтобы видеть риски в переписке.
+        <template v-if="sourceQuota">{{ sourceQuota }}</template>
+      </p>
+      <RouterLink
+        :to="{ name: 'onboarding' }"
+        class="inline-flex min-h-10 items-center justify-center justify-self-start rounded-button border border-line bg-paper px-4 text-center text-[15px] font-semibold text-ink hover:bg-canvas max-md:w-full max-md:max-w-[228px] md:col-start-2 md:min-w-[214px]"
+      >
+        Подключить источник
+      </RouterLink>
+      <img
+        :src="disconnectedSource"
+        width="192"
+        height="128"
+        class="h-auto w-[84px] shrink-0 justify-self-end md:col-start-3 md:row-span-3 md:row-start-1 md:w-[120px] lg:w-[192px]"
+        alt=""
+      />
+    </UiCard>
 
     <UiCard v-else-if="!cards.length && sourceMissing" :padded="false">
       <UiEmptyState

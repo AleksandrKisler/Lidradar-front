@@ -2,6 +2,15 @@
 /** Шаг 5 V2. Ключи только в памяти поля до отправки; повтор VK использует repair того же ID. */
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import {
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+} from 'reka-ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { isApiError, isUnknownResult } from '@/shared/api'
 import { createUuid } from '@/shared/lib'
@@ -10,12 +19,16 @@ import {
   UiButton,
   UiChannelMark,
   UiErrorState,
+  UiGlyph,
   UiField,
   UiInput,
   UiPageIntro,
   UiPasswordInput,
   UiSelect,
   UiSpinner,
+  keepTabInside,
+  vnextClearIcon,
+  vnextCloseIcon,
 } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { useLocationsQuery } from '@/entities/location'
@@ -25,17 +38,24 @@ import {
   integrationKeys,
   repairVKConnection,
   useConnectionsQuery,
+  type ChannelConnection,
   type ConnectorProvider,
 } from '@/entities/integration'
 import { organizationKeys, useOrganizationQuery } from '@/entities/organization'
 import { TelegramInstructionDialog } from '@/features/connect-channel'
+import { TariffConditions } from '@/features/organization/select-tariff'
+import { useOnboardingNavigation } from '../model/navigation'
+import { useOnboardingState } from '../model/state'
+import { useOnboardingTariffAction } from '../model/tariff-action'
 import { tariffLabel, useOnboardingTariff } from '../model/tariff'
-import { sourceFailure, sourceReady, sourceView } from '../model/source-state'
+import { sourceFailure, sourceReady, sourceRepair, sourceView } from '../model/source-state'
 import vkLogo from './assets/vk.svg?no-inline'
 
 const router = useRouter()
 const session = useSessionStore()
 const queryClient = useQueryClient()
+const navigation = useOnboardingNavigation()
+const onboarding = useOnboardingState()
 const organization = useOrganizationQuery(() => session.tenantId)
 const locations = useLocationsQuery(() => session.tenantId)
 const organizationCaption = computed(() => {
@@ -46,13 +66,26 @@ const allowed = computed(() => session.can('integration.manage'))
 const connections = useConnectionsQuery(() => (allowed.value ? session.tenantId : null), {
   pollVK: true,
 })
-const { current: tariff } = useOnboardingTariff(() => (allowed.value ? session.tenantId : null))
+const { current: tariff, catalog } = useOnboardingTariff(() =>
+  allowed.value ? session.tenantId : null,
+)
+const confirmedTariff = computed(() =>
+  navigation
+    ? navigation.facts.value?.tariff
+    : tariff.isError.value
+      ? undefined
+      : tariff.data.value,
+)
 const provider = ref<'VK_COMMUNITY' | 'CONNECTED_BUSINESS_BOT'>('VK_COMMUNITY')
 const drafts = reactive({
   VK_COMMUNITY: { name: '', locationId: '', token: '' },
   CONNECTED_BUSINESS_BOT: { name: '', locationId: '', token: '' },
 })
 const draft = computed(() => drafts[provider.value])
+function clearField(field: 'name' | 'token', id: string): void {
+  draft.value[field] = ''
+  document.getElementById(id)?.focus()
+}
 const busy = ref(false)
 const error = ref<string | null>(null)
 const invalid = ref(false)
@@ -65,10 +98,42 @@ const pending = ref<{
 const repairIntent = ref<{ id: string; key: string; generation: number; replace: boolean } | null>(
   null,
 )
+const acceptedVK = ref<ChannelConnection | null>(null)
+const conditionsOpen = ref(false)
+const warningOpen = ref(false)
+const comparing = ref(false)
+const tariffTrigger = ref<HTMLElement | null>(null)
+const tariffReturnFocus = () => tariffTrigger.value
+const tariffConditionsData = computed(() => ({
+  ...(catalog.data.value ? { catalog: catalog.data.value } : {}),
+  assignment: confirmedTariff.value?.assignment ?? null,
+  ...(confirmedTariff.value?.freeAccess ? { freeAccess: confirmedTariff.value.freeAccess } : {}),
+}))
+const canCompare = computed(
+  () => provider.value === 'VK_COMMUNITY' && session.can('organization.manage'),
+)
+const canOpenConditions = computed(
+  () =>
+    allowed.value && !busy.value && !comparing.value && Boolean(confirmedTariff.value?.assignment),
+)
+function openConditions(invoker: HTMLElement): void {
+  if (!canOpenConditions.value) return
+  tariffTrigger.value = invoker
+  conditionsOpen.value = true
+}
+useOnboardingTariffAction(openConditions, canOpenConditions)
+
 const instruction = ref(false)
 const instructionTrigger = ref<HTMLButtonElement | null>(null)
 const instructionReturn = () => instructionTrigger.value
 const pageRoot = ref<HTMLElement | null>(null)
+function returnToTariffTrigger(event: Event): void {
+  const trigger = tariffReturnFocus()
+  if (trigger?.isConnected) {
+    event.preventDefault()
+    trigger.focus()
+  }
+}
 function openInstruction(event: MouseEvent): void {
   instructionTrigger.value = event.currentTarget as HTMLButtonElement
   instruction.value = true
@@ -76,29 +141,37 @@ function openInstruction(event: MouseEvent): void {
 const live = computed(() =>
   (connections.data.value ?? []).filter((item) => item.status !== 'DISCONNECTED'),
 )
-const connection = computed(
-  () => live.value.find((item) => item.provider === provider.value) ?? null,
+const vkConnection = computed(() => {
+  const saved = live.value.find((item) => item.provider === 'VK_COMMUNITY')
+  const accepted = acceptedVK.value
+  return accepted &&
+    (!saved ||
+      (saved.id === accepted.id && (saved.vk?.generation ?? 0) < (accepted.vk?.generation ?? 0)))
+    ? accepted
+    : (saved ?? null)
+})
+const connection = computed(() =>
+  provider.value === 'VK_COMMUNITY'
+    ? vkConnection.value
+    : (live.value.find((item) => item.provider === provider.value) ?? null),
 )
-const vkConnection = computed(
-  () => live.value.find((item) => item.provider === 'VK_COMMUNITY') ?? null,
-)
-const ready = computed(() => sourceReady(connection.value) && !connections.isError.value)
+const ready = computed(() => allowed.value && sourceReady(connection.value) && !failed.value)
 const view = computed(() => (connection.value ? sourceView(connection.value) : null))
-const replaceToken = computed(
+const repairAction = computed(() => sourceRepair(connection.value))
+const replaceToken = computed(() => repairAction.value === 'replace')
+const checking = computed(
   () =>
     connection.value?.provider === 'VK_COMMUNITY' &&
-    connection.value.vk?.nextAction === 'REPLACE_ACCESS_TOKEN',
+    ['CHECKING', 'RECOVERING'].includes(connection.value.vk?.phase ?? ''),
 )
 const loading = computed(
   () => allowed.value && (connections.isPending.value || locations.isPending.value),
 )
 const failed = computed(() => connections.isError.value || locations.isError.value)
-const full = computed(
-  () =>
-    tariff.data.value?.sourceLimit !== null &&
-    tariff.data.value?.sourceLimit !== undefined &&
-    tariff.data.value.sourceUsed >= tariff.data.value.sourceLimit,
-)
+const full = computed(() => {
+  const value = confirmedTariff.value
+  return value?.sourceLimit != null && value.sourceUsed >= value.sourceLimit
+})
 const options = computed(() =>
   (locations.data.value ?? [])
     .filter((item) => item.active)
@@ -118,8 +191,34 @@ const fieldsValid = computed(
     tokenValid.value &&
     options.value.some((item) => item.value === draft.value.locationId),
 )
+function defaults(key: keyof typeof drafts) {
+  const name = organization.data.value?.name
+  return {
+    name: name ? `${name} · ${key === 'VK_COMMUNITY' ? 'VK' : 'Telegram'}` : '',
+    locationId: options.value.length === 1 ? options.value[0]!.value : '',
+    token: '',
+  }
+}
+function hasDraft(key: keyof typeof drafts): boolean {
+  const entry = drafts[key]
+  if (entry.token) return true
+  const original = defaults(key)
+  return (
+    !live.value.some((item) => item.provider === key) &&
+    (entry.name !== original.name || entry.locationId !== original.locationId)
+  )
+}
+const warningText = computed(() => {
+  const vk = hasDraft('VK_COMMUNITY')
+  const telegram = hasDraft('CONNECTED_BUSINESS_BOT')
+  if (vk && !telegram)
+    return 'Несохранённые данные подключения VK будут сброшены. Если вы вернётесь к тарифам, ключ сообщества потребуется ввести заново.'
+  const sources = vk ? 'VK и Telegram' : 'Telegram'
+  return `Несохранённые данные подключения ${sources} будут сброшены. Сохранённые подключения останутся.`
+})
 let epoch = 0
-onBeforeRouteLeave(() => !busy.value)
+let reconcilingNavigation = false
+onBeforeRouteLeave(() => !busy.value || reconcilingNavigation)
 function clearTokens(): void {
   drafts.VK_COMMUNITY.token = ''
   drafts.CONNECTED_BUSINESS_BOT.token = ''
@@ -129,14 +228,23 @@ onBeforeUnmount(() => {
   clearTokens()
 })
 watch(
-  () => `${session.user?.id ?? ''}|${session.tenantId ?? ''}`,
+  [() => session.user?.id, () => session.tenantId, () => session.role, allowed],
   () => {
     epoch++
     clearTokens()
     pending.value = null
     repairIntent.value = null
+    acceptedVK.value = null
     error.value = null
+    invalid.value = false
     busy.value = false
+    reconcilingNavigation = false
+    comparing.value = false
+    conditionsOpen.value = false
+    warningOpen.value = false
+    tariffTrigger.value = null
+    instruction.value = false
+    instructionTrigger.value = null
     for (const item of Object.values(drafts)) {
       item.name = ''
       item.locationId = ''
@@ -149,35 +257,115 @@ watch(provider, () => {
   invalid.value = false
 })
 watch(
-  [() => organization.data.value?.name, options],
+  [
+    () => organization.data.value?.name,
+    options,
+    allowed,
+    () => session.tenantId,
+    () => session.user?.id,
+  ],
   () => {
-    for (const [key, value] of Object.entries(drafts)) {
-      if (!value.name && organization.data.value)
-        value.name = `${organization.data.value.name} · ${key === 'VK_COMMUNITY' ? 'VK' : 'Telegram'}`
-      if (!value.locationId && options.value.length === 1)
-        value.locationId = options.value[0]!.value
+    if (!allowed.value) return
+    for (const key of ['VK_COMMUNITY', 'CONNECTED_BUSINESS_BOT'] as const) {
+      const initial = defaults(key)
+      drafts[key].name ||= initial.name
+      drafts[key].locationId ||= initial.locationId
     }
   },
   { immediate: true },
 )
+watch(
+  () => acceptedVK.value?.id ?? null,
+  (id, _previous, onCleanup) => {
+    if (!id) return
+    // The list query polls VK once the connection appears in its response.
+    const timer = setInterval(() => void connections.refetch(), 4000)
+    onCleanup(() => clearInterval(timer))
+  },
+)
+watch(
+  () => connections.data.value,
+  (items) => {
+    const accepted = acceptedVK.value
+    if (
+      accepted &&
+      items?.some(
+        (item) =>
+          item.id === accepted.id &&
+          (item.status === 'DISCONNECTED' ||
+            (item.vk?.generation ?? 0) >= (accepted.vk?.generation ?? 0)),
+      )
+    )
+      acceptedVK.value = null
+    const command = pending.value
+    if (
+      command &&
+      items?.some((item) => item.provider === command.provider && item.status !== 'DISCONNECTED')
+    )
+      pending.value = null
+  },
+)
 async function refresh(): Promise<void> {
+  if (!allowed.value) return
   await Promise.all([connections.refetch(), locations.refetch(), tariff.refetch()])
 }
-async function publish(tenant: string): Promise<void> {
+async function publish(tenant: string, run: number): Promise<void> {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: integrationKeys.list(tenant) }),
     queryClient.invalidateQueries({ queryKey: organizationKeys.onboarding(tenant) }),
     tariff.refetch(),
   ])
+  if (run === epoch) await refreshNavigation(run)
+}
+async function refreshNavigation(run: number): Promise<void> {
+  if (!navigation) return
+  reconcilingNavigation = true
+  try {
+    await navigation.refresh()
+  } finally {
+    if (run === epoch) reconcilingNavigation = false
+  }
+}
+async function refreshAfterFailure(code: string, run: number): Promise<void> {
+  if (code === 'TARIFF_SELECTION_REQUIRED') {
+    if (navigation) await refreshNavigation(run)
+    else await refresh()
+    return
+  }
+  await refresh()
+  if (run === epoch && connection.value && pending.value?.provider === connection.value.provider)
+    pending.value = null
+}
+function markAccepted(result: ChannelConnection): void {
+  const { id, name, locationId, vk, capabilities, createdAt, updatedAt } = result
+  if (!vk) return
+  // Only a subsequent GET may establish health. The command response may also contain a secret.
+  acceptedVK.value = {
+    id,
+    name,
+    locationId,
+    capabilities,
+    createdAt,
+    updatedAt,
+    provider: 'VK_COMMUNITY',
+    status: 'DEGRADED',
+    vk: { ...vk, phase: 'CHECKING', nextAction: 'WAIT' },
+    lastErrorCode: null,
+    lastEventAt: null,
+    lastSuccessAt: null,
+    lastErrorAt: null,
+  }
 }
 async function connect(): Promise<void> {
   if (
     busy.value ||
+    comparing.value ||
     !allowed.value ||
     !session.tenantId ||
     loading.value ||
     failed.value ||
     full.value ||
+    !confirmedTariff.value ||
     connection.value
   )
     return
@@ -204,9 +392,9 @@ async function connect(): Promise<void> {
   busy.value = true
   error.value = null
   const token = form.token.trim()
-  clearTokens()
+  form.token = ''
   try {
-    await connectChannel(tenant, selected, {
+    const result = await connectChannel(tenant, selected, {
       name: intent.name,
       locationId: intent.locationId,
       clientRequestId: intent.key,
@@ -215,7 +403,8 @@ async function connect(): Promise<void> {
     if (run !== epoch) return
     pending.value = null
     invalid.value = false
-    await publish(tenant)
+    if (selected === 'VK_COMMUNITY') markAccepted(result)
+    await publish(tenant, run)
     if (run === epoch && provider.value === selected) {
       await nextTick()
       if (run === epoch && provider.value === selected)
@@ -225,7 +414,8 @@ async function connect(): Promise<void> {
     }
   } catch (failure) {
     if (run !== epoch) return
-    error.value = sourceFailure(isApiError(failure) ? failure.code : '')
+    const code = isApiError(failure) ? failure.code : ''
+    error.value = sourceFailure(code)
     if (
       !isUnknownResult(failure) &&
       !(
@@ -234,14 +424,23 @@ async function connect(): Promise<void> {
       )
     )
       pending.value = null
-    await refresh()
+    await refreshAfterFailure(code, run)
   } finally {
     if (run === epoch) busy.value = false
   }
 }
 async function repair(): Promise<void> {
   const item = connection.value
-  if (busy.value || !allowed.value || !session.tenantId || !item?.vk) return
+  if (
+    busy.value ||
+    comparing.value ||
+    !allowed.value ||
+    !session.tenantId ||
+    !item?.vk ||
+    !repairAction.value ||
+    failed.value
+  )
+    return
   if (replaceToken.value && !tokenValid.value) {
     invalid.value = true
     return
@@ -251,27 +450,35 @@ async function repair(): Promise<void> {
   busy.value = true
   error.value = null
   const token = draft.value.token.trim()
-  const intent = repairIntent.value ?? {
-    id: item.id,
-    key: createUuid(),
-    generation: item.vk.generation,
-    replace: replaceToken.value,
-  }
+  const previous = repairIntent.value
+  const intent =
+    previous?.id === item.id &&
+    previous.generation === item.vk.generation &&
+    previous.replace === replaceToken.value
+      ? previous
+      : {
+          id: item.id,
+          key: createUuid(),
+          generation: item.vk.generation,
+          replace: replaceToken.value,
+        }
   repairIntent.value = intent
-  clearTokens()
+  draft.value.token = ''
   try {
-    await repairVKConnection(tenant, item.id, {
+    const result = await repairVKConnection(tenant, item.id, {
       expectedGeneration: intent.generation,
       clientRequestId: intent.key,
       ...(intent.replace ? { vk: { accessToken: token } } : {}),
     })
     if (run === epoch) {
       repairIntent.value = null
-      await publish(tenant)
+      markAccepted(result)
+      await publish(tenant, run)
     }
   } catch (failure) {
     if (run !== epoch) return
-    error.value = sourceFailure(isApiError(failure) ? failure.code : '')
+    const code = isApiError(failure) ? failure.code : ''
+    error.value = sourceFailure(code)
     if (
       !isUnknownResult(failure) &&
       !(
@@ -280,9 +487,63 @@ async function repair(): Promise<void> {
       )
     )
       repairIntent.value = null
-    await refresh()
+    await refreshAfterFailure(code, run)
   } finally {
     if (run === epoch) busy.value = false
+  }
+}
+async function compare(): Promise<void> {
+  if (!canCompare.value || !allowed.value || busy.value || comparing.value) return
+  const run = epoch
+  comparing.value = true
+  try {
+    if (pending.value || repairIntent.value || vkConnection.value) {
+      const read = await connections.refetch()
+      if (run !== epoch) return
+      if (read.isError) {
+        error.value = 'Не удалось проверить сохранённое подключение. Повторите попытку.'
+        conditionsOpen.value = false
+        return
+      }
+    }
+    conditionsOpen.value = false
+    if (hasDraft('VK_COMMUNITY') || hasDraft('CONNECTED_BUSINESS_BOT')) {
+      await nextTick()
+      if (run === epoch) warningOpen.value = true
+    } else {
+      await goToTariffs()
+    }
+  } finally {
+    if (run === epoch) comparing.value = false
+  }
+}
+async function goToTariffs(): Promise<void> {
+  if (!onboarding || !canCompare.value || !allowed.value || busy.value) return
+  const run = epoch
+  const origin = onboarding.tariffOrigin.value
+  onboarding.tariffOrigin.value = 'channel'
+  try {
+    await router.push({ name: 'onboarding-plan', query: { from: 'channel' } })
+  } finally {
+    if (run === epoch) {
+      if (router.currentRoute.value.name === 'onboarding-plan') {
+        clearTokens()
+        warningOpen.value = false
+      } else {
+        onboarding.tariffOrigin.value = origin
+        if (!warningOpen.value) tariffReturnFocus()?.focus()
+      }
+    }
+  }
+}
+async function confirmCompare(): Promise<void> {
+  if (comparing.value) return
+  const run = epoch
+  comparing.value = true
+  try {
+    await goToTariffs()
+  } finally {
+    if (run === epoch) comparing.value = false
   }
 }
 function exit(): void {
@@ -296,7 +557,7 @@ function exit(): void {
       class="channel-intro"
       :measure="840"
       title="Источник сообщений"
-      :description="`Выберите, откуда LidRadar будет получать переписку${organization.data.value ? ` студии ${organization.data.value.name}` : ''}.`"
+      :description="`Выберите канал, чтобы настроить подключение${organization.data.value ? ` для студии ${organization.data.value.name}` : ''}.`"
     />
     <div class="source-controls mb-4">
       <p class="source-company min-w-0 text-base md:hidden">{{ organizationCaption }}</p>
@@ -313,6 +574,7 @@ function exit(): void {
           :key="item.key"
           type="button"
           :aria-pressed="provider === item.key"
+          :disabled="busy || comparing"
           :class="[
             'min-h-10 rounded-[20px] px-3 text-sm md:min-w-[110px] md:text-base',
             provider === item.key ? 'bg-brand font-semibold text-white' : 'text-ink',
@@ -328,28 +590,36 @@ function exit(): void {
         </button>
       </div>
       <p
-        v-if="tariff.data.value"
+        v-if="confirmedTariff"
         class="source-quota text-right text-sm font-semibold text-secondary"
       >
-        {{
-          tariff.data.value.assignment
-            ? tariffLabel(tariff.data.value.assignment.tariffId)
-            : 'Источники'
-        }}
-        · {{ tariff.data.value.sourceUsed }} из {{ tariff.data.value.sourceLimit ?? '—' }} слотов
+        <button
+          v-if="confirmedTariff.assignment"
+          type="button"
+          class="font-semibold text-link hover:underline"
+          :disabled="!canOpenConditions"
+          @click="openConditions($event.currentTarget as HTMLElement)"
+        >
+          {{ tariffLabel(confirmedTariff.assignment.tariffId) }}
+        </button>
+        <template v-else>Источники</template>
+        · <span class="max-md:hidden">занят</span> {{ confirmedTariff.sourceUsed }} из
+        {{ confirmedTariff.sourceLimit ?? '—' }} слотов
       </p>
       <p v-else class="source-quota text-right text-sm text-secondary">
         {{ tariff.isError.value ? 'Не удалось проверить лимит' : 'Проверяем лимит…' }}
       </p>
     </div>
     <UiAlert
-      v-if="provider === 'CONNECTED_BUSINESS_BOT' && vkConnection"
+      v-if="allowed && provider === 'CONNECTED_BUSINESS_BOT' && vkConnection && !failed"
       class="mb-4"
       :tone="sourceReady(vkConnection) && !connections.isError.value ? 'success' : 'info'"
       :title="
         sourceReady(vkConnection) && !connections.isError.value
           ? 'VK подключён'
-          : 'VK ожидает проверки'
+          : vkConnection.vk?.phase === 'ACTION_REQUIRED'
+            ? 'VK требует внимания'
+            : 'VK ожидает проверки'
       "
       >{{ vkConnection.name }}. Состояние сохранено на вкладке VK.</UiAlert
     >
@@ -367,15 +637,16 @@ function exit(): void {
     >
     <section v-else class="source-card rounded-[24px] border border-line bg-paper p-4 md:p-6">
       <template v-if="connection && view">
-        <div class="mb-5 flex items-center gap-3">
+        <div class="mb-4 flex items-center gap-3 md:mb-5">
           <img
             v-if="provider === 'VK_COMMUNITY'"
             :src="vkLogo"
+            class="shrink-0 max-md:order-2 max-md:ml-auto"
             width="28"
             height="28"
             alt=""
-          /><UiChannelMark v-else kind="telegram" />
-          <div>
+          /><UiChannelMark v-else kind="telegram" class="max-md:order-2 max-md:ml-auto" />
+          <div class="min-w-0 break-words">
             <h2 data-testid="source-connection-heading" tabindex="-1" class="text-xl font-semibold">
               {{ connection.name }}
             </h2>
@@ -387,40 +658,75 @@ function exit(): void {
             </p>
           </div>
         </div>
-        <UiAlert :tone="view.tone" :title="view.title">{{ view.text }}</UiAlert>
+        <UiAlert
+          class="source-status"
+          :tone="view.tone"
+          :title="view.title"
+          :icon="ready ? 'check' : undefined"
+        >
+          <template v-if="checking" #icon><UiGlyph name="clock" class="size-5" /></template>
+          {{ view.text }}
+        </UiAlert>
         <UiField
           v-if="replaceToken"
           v-slot="{ id, describedBy, invalid: fieldInvalid }"
           label="Новый ключ сообщества"
           :error="invalid && !tokenValid ? 'Вставьте новый ключ сообщества.' : undefined"
+          description="Скопируйте новый ключ в VK из раздела «Работа с API» → «Ключи доступа»."
           class="mt-4"
-          ><UiPasswordInput
-            :id="id"
-            v-model="draft.token"
-            indicator-only
-            autocomplete="new-password"
-            name="vkReplacementToken"
-            :described-by="describedBy"
-            :invalid="fieldInvalid"
-            :disabled="busy"
-        /></UiField>
-        <UiButton
-          v-if="provider === 'VK_COMMUNITY' && !ready"
-          variant="secondary"
-          class="mt-4"
-          :loading="busy"
-          @click="repair"
-          >{{ replaceToken ? 'Проверить новый ключ' : 'Повторить проверку' }}</UiButton
+          ><div class="relative [&_.ui-input]:pr-[66px] [&_span]:right-10">
+            <UiPasswordInput
+              :id="id"
+              v-model="draft.token"
+              indicator-only
+              autocomplete="new-password"
+              name="vkReplacementToken"
+              :described-by="describedBy"
+              :invalid="fieldInvalid"
+              :disabled="busy"
+            />
+            <button
+              v-if="draft.token && !busy"
+              class="source-field-clear"
+              type="button"
+              aria-label="Очистить ключ"
+              @click="clearField('token', id)"
+            >
+              <img :src="vnextClearIcon" alt="" />
+            </button></div
+        ></UiField>
+        <dl
+          v-if="connection.lastErrorCode === 'VK_LONG_POLL_DISABLED'"
+          class="mt-4 space-y-1 text-[15px] leading-[22px]"
         >
-        <p class="mt-5 text-sm text-secondary">
-          Управлять подключением можно в разделе «Настройки» → «Интеграции».
+          <dt class="font-semibold">Версия API</dt>
+          <dd>Включите Long Poll API и выберите версию 5.199.</dd>
+          <dt class="pt-2 font-semibold">Типы событий</dt>
+          <dd>Включите message_new (входящие сообщения) и message_reply (ответы сообщества).</dd>
+        </dl>
+        <p v-if="replaceToken" class="mt-4 text-[15px] leading-[22px] text-secondary">
+          После проверки ключ заменится в этом подключении. Дополнительный слот не потребуется.
+        </p>
+        <p
+          v-else-if="repairAction === 'settings'"
+          class="mt-4 text-[15px] leading-[22px] text-secondary"
+        >
+          Сохраните настройки в VK и проверьте подключение ещё раз. Оно продолжит занимать тот же
+          слот.
+        </p>
+        <p v-else class="mt-4 text-[15px] leading-[22px] text-secondary">
+          {{
+            checking
+              ? 'Текущий статус можно посмотреть в разделе «Настройки» → «Интеграции».'
+              : 'Управлять подключением можно в разделе «Настройки» → «Интеграции».'
+          }}
         </p>
       </template>
       <form v-else id="onboarding-source-form" novalidate @submit.prevent="connect">
         <div class="source-form-heading mb-4 flex items-center justify-between gap-3">
           <h2 class="text-xl font-semibold">
             <span class="md:hidden">{{
-              provider === 'VK_COMMUNITY' ? 'Сообщество VK' : 'Telegram'
+              provider === 'VK_COMMUNITY' ? 'Сообщество VK' : 'Подключение Telegram'
             }}</span
             ><span class="max-md:hidden">{{
               provider === 'VK_COMMUNITY' ? 'Подключение сообщества VK' : 'Подключение Telegram'
@@ -453,15 +759,27 @@ function exit(): void {
               v-slot="{ id, describedBy, invalid: fieldInvalid }"
               label="Название подключения"
               :error="invalid && !nameValid ? 'Укажите название до 200 символов.' : undefined"
-              ><UiInput
-                :id="id"
-                v-model="draft.name"
-                :maxlength="200"
-                :disabled="pending !== null"
-                name="connectionName"
-                :described-by="describedBy"
-                :invalid="fieldInvalid"
-            /></UiField>
+              ><div class="relative">
+                <UiInput
+                  :id="id"
+                  v-model="draft.name"
+                  class="pr-11"
+                  :maxlength="200"
+                  :disabled="pending !== null"
+                  name="connectionName"
+                  :described-by="describedBy"
+                  :invalid="fieldInvalid"
+                />
+                <button
+                  v-if="draft.name && !busy && !pending"
+                  class="source-field-clear"
+                  type="button"
+                  aria-label="Очистить название"
+                  @click="clearField('name', id)"
+                >
+                  <img :src="vnextClearIcon" alt="" />
+                </button></div
+            ></UiField>
           </div>
           <UiField
             v-slot="{ id, describedBy, invalid: fieldInvalid }"
@@ -473,32 +791,43 @@ function exit(): void {
                   : 'Проверьте формат токена бота.'
                 : undefined
             "
-            ><UiPasswordInput
-              :id="id"
-              v-model="draft.token"
-              indicator-only
-              autocomplete="new-password"
-              :name="provider === 'VK_COMMUNITY' ? 'vkToken' : 'botToken'"
-              :described-by="describedBy"
-              :invalid="fieldInvalid"
-              :disabled="busy"
-          /></UiField>
+            ><div class="relative [&_.ui-input]:pr-[66px] [&_span]:right-10">
+              <UiPasswordInput
+                :id="id"
+                v-model="draft.token"
+                indicator-only
+                autocomplete="new-password"
+                :name="provider === 'VK_COMMUNITY' ? 'vkToken' : 'botToken'"
+                :described-by="describedBy"
+                :invalid="fieldInvalid"
+                :disabled="busy"
+              />
+              <button
+                v-if="draft.token && !busy"
+                class="source-field-clear"
+                type="button"
+                aria-label="Очистить ключ или токен"
+                @click="clearField('token', id)"
+              >
+                <img :src="vnextClearIcon" alt="" />
+              </button></div
+          ></UiField>
         </fieldset>
         <p class="source-key-help mt-2 text-sm text-secondary">
           <span class="max-md:hidden">{{
             provider === 'VK_COMMUNITY'
               ? 'Ключ можно скопировать в разделе «Работа с API» → «Ключи доступа».'
-              : 'Токен выдаёт @BotFather. Включите Secretary Mode и выберите бота в автоматизации чатов.'
+              : 'Скопируйте API-токен своего бота в официальном @BotFather.'
           }}</span>
           <span class="md:hidden">{{
             provider === 'VK_COMMUNITY'
               ? 'VK → «Работа с API» → «Ключи доступа».'
-              : 'Токен выдаёт @BotFather.'
+              : 'Скопируйте API-токен бота в @BotFather.'
           }}</span>
         </p>
         <section class="mt-5 rounded-control bg-action-pale p-4 max-md:hidden md:p-5">
           <h3 class="mb-3 text-base font-semibold">
-            {{ provider === 'VK_COMMUNITY' ? 'Что настроить в VK' : 'Как подключить Telegram' }}
+            {{ provider === 'VK_COMMUNITY' ? 'Что настроить в VK' : 'Что настроить в Telegram' }}
           </h3>
           <dl
             v-if="provider === 'VK_COMMUNITY'"
@@ -517,27 +846,26 @@ function exit(): void {
               и message_reply (ответы сообщества).
             </dd>
           </dl>
-          <template v-else
-            ><ol class="flex list-decimal flex-col gap-2 pl-5 text-base">
-              <li>Создайте бота в @BotFather и получите токен.</li>
-              <li>Включите Secretary Mode в настройках бота.</li>
-              <li>
-                В Telegram откройте «Настройки» → «Изм.» → «Автоматизация чатов» и выберите бота.
-              </li>
-              <li>Вставьте токен и нажмите «Подключить».</li>
-            </ol>
-            <button
-              type="button"
-              class="mt-3 min-h-11 text-left text-link underline"
-              @click="openInstruction"
-            >
+          <template v-else>
+            <dl class="grid grid-cols-[130px_minmax(0,1fr)] gap-x-4 gap-y-3 text-base">
+              <dt class="font-semibold">Создание бота</dt>
+              <dd>В официальном @BotFather создайте бота и скопируйте его API-токен.</dd>
+              <dt class="font-semibold">Secretary Mode</dt>
+              <dd>В настройках созданного бота в @BotFather включите Secretary Mode.</dd>
+              <dt class="font-semibold">Выбор чатов</dt>
+              <dd>
+                В Telegram откройте «Настройки» → «Изм.» → «Автоматизация чатов». Выберите бота и
+                чаты с клиентами.
+              </dd>
+            </dl>
+            <UiButton variant="secondary" class="mt-3" @click="openInstruction">
               Подробная инструкция со скриншотами
-            </button></template
-          >
+            </UiButton>
+          </template>
         </section>
         <details class="source-tip mt-4 rounded-control bg-action-pale p-4 md:hidden">
           <summary class="cursor-pointer font-semibold text-link">
-            {{ provider === 'VK_COMMUNITY' ? 'Что настроить в VK' : 'Как подключить Telegram' }}
+            {{ provider === 'VK_COMMUNITY' ? 'Что настроить в VK' : 'Что настроить в Telegram' }}
           </summary>
           <p v-if="provider === 'VK_COMMUNITY'" class="mt-3 text-sm">
             Включите сообщения сообщества. Создайте ключ с правами «Сообщения сообщества» и
@@ -556,7 +884,7 @@ function exit(): void {
       </form>
     </section>
     <UiAlert
-      v-if="pending && !connection"
+      v-if="pending && !connection && !busy"
       tone="warning"
       title="Ответ подключения не получен"
       class="mt-4"
@@ -573,7 +901,10 @@ function exit(): void {
     }}</UiAlert>
     <div
       class="onboarding-actions channel-actions flex flex-wrap justify-end gap-3"
-      :class="ready || connection ? 'channel-actions-single' : ''"
+      :class="{
+        'channel-actions-single': ready || (connection && !repairAction && !checking),
+        'channel-actions-replacement': replaceToken,
+      }"
     >
       <UiButton
         variant="secondary"
@@ -582,19 +913,67 @@ function exit(): void {
         @click="router.push({ name: 'onboarding-services' })"
         >Назад</UiButton
       >
-      <UiButton v-if="!ready" variant="secondary" :disabled="busy" @click="exit"
+      <UiButton v-if="!ready" variant="secondary" :disabled="busy || comparing" @click="exit"
         >Подключу позже</UiButton
       >
       <UiButton v-if="ready" @click="exit">Перейти в Radar</UiButton>
+      <UiButton v-else-if="allowed && repairAction && !failed" :loading="busy" @click="repair">{{
+        replaceToken ? 'Сохранить и проверить' : 'Проверить снова'
+      }}</UiButton>
+      <UiButton v-else-if="allowed && checking && !failed" loading>Проверяем…</UiButton>
       <UiButton
         v-else-if="!connection"
         type="submit"
         form="onboarding-source-form"
         :loading="busy"
-        :disabled="loading || failed || !allowed || full || !tariff.data.value"
+        :disabled="loading || failed || !allowed || full || !confirmedTariff || comparing"
         >Подключить</UiButton
       >
     </div>
+    <TariffConditions
+      :open="conditionsOpen"
+      :invoker="tariffTrigger"
+      v-bind="tariffConditionsData"
+      :can-compare="canCompare"
+      onboarding
+      @close="conditionsOpen = false"
+      @compare="compare"
+    />
+    <DialogRoot v-model:open="warningOpen">
+      <DialogPortal>
+        <DialogOverlay class="fixed inset-0 z-40 bg-[#202b3e]/32" />
+        <DialogContent
+          class="source-warning vnext fixed inset-0 z-50 flex flex-col bg-paper px-5 pt-4 pb-8 md:inset-auto md:top-1/2 md:left-1/2 md:w-[min(640px,calc(100%-48px))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[24px] md:p-8"
+          @close-auto-focus="returnToTariffTrigger"
+          @escape-key-down="comparing && $event.preventDefault()"
+          @interact-outside="comparing && $event.preventDefault()"
+          @keydown.capture="keepTabInside"
+        >
+          <header class="flex items-center justify-between gap-3">
+            <DialogTitle class="text-2xl leading-8 font-semibold">
+              Вернуться без сохранения?
+            </DialogTitle>
+            <DialogClose
+              class="flex size-11 shrink-0 items-center justify-center rounded-full border border-line"
+              aria-label="Закрыть окно"
+              :disabled="comparing"
+              ><img :src="vnextCloseIcon" alt=""
+            /></DialogClose>
+          </header>
+          <DialogDescription class="mt-4 flex-1 text-[15px] leading-[22px] text-secondary">
+            {{ warningText }}
+          </DialogDescription>
+          <div class="mt-6 flex flex-wrap justify-between gap-2">
+            <DialogClose as-child
+              ><UiButton variant="ghost" :disabled="comparing">Остаться</UiButton></DialogClose
+            >
+            <UiButton variant="danger" :loading="comparing" @click="confirmCompare">
+              Сбросить и вернуться
+            </UiButton>
+          </div>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
     <TelegramInstructionDialog
       v-if="instruction"
       v-model:open="instruction"
@@ -628,6 +1007,15 @@ function exit(): void {
 .source-quota {
   min-width: 0;
 }
+.source-field-clear {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  display: grid;
+  width: 44px;
+  place-content: center;
+  border-radius: var(--radius-field);
+}
 .source-key-help {
   font-size: 16px;
   line-height: 22px;
@@ -658,6 +1046,9 @@ function exit(): void {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 8px;
   }
+  .source-controls {
+    margin-bottom: 12px;
+  }
   .source-company,
   .source-quota {
     order: 0;
@@ -675,6 +1066,29 @@ function exit(): void {
     min-width: 0;
     padding-inline: 4px;
     font-size: 16px;
+  }
+  .source-status {
+    border-color: transparent;
+    border-radius: 16px;
+    padding: 11px;
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .source-status :deep(> div) {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 4px 8px;
+  }
+  .source-status :deep(> div > div) {
+    display: contents;
+  }
+  .source-status :deep(.ui-alert-title) {
+    color: var(--color-ink);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .source-status :deep(.ui-alert-title + div) {
+    grid-column: 1 / -1;
   }
   .source-card :deep(.ui-field) {
     gap: 6px;
@@ -712,13 +1126,18 @@ function exit(): void {
   }
   .channel-actions {
     display: grid;
-    grid-template-columns: 160px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 160px) minmax(0, 1fr);
     gap: 10px;
   }
   .channel-actions :deep(button) {
     min-width: 0;
-    height: 48px;
+    height: 40px;
     padding-inline: 10px;
+    font-size: 15px;
+  }
+  .channel-actions.channel-actions-replacement {
+    grid-template-columns: minmax(0, 146px) minmax(0, 1fr);
+    gap: 8px;
   }
   .channel-actions.channel-actions-single {
     grid-template-columns: minmax(0, 1fr);

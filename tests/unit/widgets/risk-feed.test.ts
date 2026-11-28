@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { fetchMe, useSessionStore } from '@/entities/session'
 import { RiskFeed } from '@/widgets/risk-feed'
+import { RadarPage } from '@/pages/radar'
 import { riskDetailFixture } from '../fixtures/risk-detail'
 
 vi.mock('@/entities/session/api/auth-api', () => ({
@@ -91,8 +93,101 @@ describe('лента Radar: пустое состояние', () => {
     wrapper.unmount()
   })
 
+  it('следующий шаг «Источник» — действие в пустой ленте ведёт через серверное продолжение', async () => {
+    const wrapper = await mountFeed([], {
+      sourceMissing: true,
+      canConnectSource: true,
+      resumeSourceSetup: true,
+      sourceQuota: 'На тарифе Start занято 0 из 2 слотов.',
+    })
+    expect(wrapper.text()).toContain('Источник сообщений не подключён')
+    expect(wrapper.text()).toContain('На тарифе Start занято 0 из 2 слотов.')
+    expect(wrapper.get('img').attributes('src')).toContain('source-disconnected.svg')
+    const link = wrapper.get('a')
+    expect(link.text()).toBe('Подключить источник')
+    expect(JSON.parse(link.attributes('data-to')!)).toEqual({ name: 'onboarding' })
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['CHANNEL', 0, '/onboarding'],
+    ['SERVICES', 0, '/settings/integrations'],
+    ['CHANNEL', 1, null],
+  ] as const)(
+    'Radar: nextStep %s, подключений %d → href %s',
+    async (nextStep, liveConnections, href) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (request: Request) => {
+          const path = new URL(request.url).pathname
+          if (path.endsWith('/onboarding'))
+            return jsonResponse({
+              complete: false,
+              nextStep,
+              steps: [{ key: 'CHANNEL', required: true, done: liveConnections > 0 }],
+              facts: { liveConnections },
+            })
+          if (path.endsWith('/locations')) return jsonResponse({ items: [] })
+          if (path.endsWith('/summary')) return jsonResponse({ openRisks: 0, criticalRisks: 0 })
+          if (path.endsWith('/organization'))
+            return jsonResponse({
+              name: 'A',
+              defaultTimezone: 'UTC',
+              defaultCurrency: 'RUB',
+            })
+          if (path.endsWith('/tariff'))
+            return jsonResponse({
+              assignment: { tariffId: 'START' },
+              sourceUsed: 0,
+              sourceLimit: 2,
+            })
+          return jsonResponse({ items: [], nextCursor: null })
+        }),
+      )
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/radar', name: 'radar', component: RadarPage },
+          { path: '/onboarding', name: 'onboarding', component: { template: '<div />' } },
+          {
+            path: '/settings/integrations',
+            name: 'integrations',
+            component: { template: '<div />' },
+          },
+        ],
+      })
+      await router.push('/radar')
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const wrapper = mount(RadarPage, {
+        global: { plugins: [router, [VueQueryPlugin, { queryClient: client }]] },
+      })
+      try {
+        await vi.waitFor(() =>
+          expect(wrapper.findAll('a').some((link) => link.text() === 'Продолжить настройку')).toBe(
+            true,
+          ),
+        )
+        await vi.waitFor(() => {
+          const link = wrapper.findAll('a').find((item) => item.text() === 'Подключить источник')
+          if (href) expect(link?.attributes('href')).toBe(href)
+          else {
+            expect(wrapper.text()).toContain('Сейчас всё под контролем')
+            expect(link).toBeUndefined()
+          }
+        })
+      } finally {
+        wrapper.unmount()
+        client.clear()
+      }
+    },
+  )
+
   it('источник не подключён, а прав подключать нет: объяснение без кнопки', async () => {
-    const wrapper = await mountFeed([], { sourceMissing: true, canConnectSource: false })
+    const wrapper = await mountFeed([], {
+      sourceMissing: true,
+      canConnectSource: false,
+      resumeSourceSetup: true,
+    })
     expect(wrapper.text()).toContain('Источник сообщений не подключён')
     expect(wrapper.text()).toContain('подключает владелец организации')
     expect(wrapper.find('a').exists()).toBe(false)

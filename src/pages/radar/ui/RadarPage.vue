@@ -16,6 +16,8 @@ import {
   isOnboardingStepDone,
   useOnboardingQuery,
   useOrganizationQuery,
+  useOnboardingTariff,
+  tariffLabel,
 } from '@/entities/organization'
 import { useLocationsQuery } from '@/entities/location'
 import {
@@ -48,10 +50,36 @@ const onboarding = useOnboardingQuery(() =>
   session.can('location.manage') ? session.tenantId : null,
 )
 /** `true`, только когда сервер ответил и источник не подключён; пока неизвестно — `false`. */
-const sourceMissing = computed(
-  () =>
-    onboarding.data.value !== undefined && !isOnboardingStepDone(onboarding.data.value, 'CHANNEL'),
+const onboardingStatus = computed(() =>
+  session.can('location.manage') && onboarding.isSuccess.value ? onboarding.data.value : undefined,
 )
+const sourceMissing = computed(() => {
+  const data = onboardingStatus.value
+  return Boolean(
+    data &&
+    data.facts.liveConnections === 0 &&
+    data.steps.some((step) => step.key === 'CHANNEL') &&
+    !isOnboardingStepDone(data, 'CHANNEL'),
+  )
+})
+const resumeSourceSetup = computed(
+  () =>
+    session.can('integration.manage') &&
+    sourceMissing.value &&
+    onboarding.isFetchedAfterMount.value &&
+    !onboarding.isFetching.value &&
+    onboardingStatus.value?.nextStep === 'CHANNEL',
+)
+const { current: sourceTariff } = useOnboardingTariff(
+  () => (resumeSourceSetup.value ? tenantId.value : null),
+  { catalog: false },
+)
+const sourceQuota = computed(() => {
+  const tariff = sourceTariff.data.value
+  if (!sourceTariff.isSuccess.value || !tariff?.assignment || tariff.sourceLimit == null)
+    return undefined
+  return `На тарифе ${tariffLabel(tariff.assignment.tariffId)} занято ${tariff.sourceUsed} из ${tariff.sourceLimit} слотов.`
+})
 
 const currency = computed(() => organization.data.value?.defaultCurrency ?? null)
 const timeZone = computed(() => organization.data.value?.defaultTimezone ?? 'UTC')
@@ -89,6 +117,7 @@ function setStatus(next: RiskFeedStatus | null): void {
 
 function refresh(): void {
   void summary.refetch()
+  if (session.can('location.manage')) void onboarding.refetch()
   feed.value?.refresh()
 }
 </script>
@@ -156,6 +185,8 @@ function refresh(): void {
       :status="status"
       :time-zone="timeZone"
       :source-missing="sourceMissing"
+      :resume-source-setup="resumeSourceSetup"
+      :source-quota="sourceQuota"
       :can-connect-source="session.can('integration.manage')"
       :total="status ? undefined : summary.data.value?.openRisks"
       :location-names="locationNames"

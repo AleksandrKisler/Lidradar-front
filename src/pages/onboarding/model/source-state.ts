@@ -25,8 +25,8 @@ export function sourceView(connection: ChannelConnection) {
   if (connection.lastErrorCode === 'VK_LONG_POLL_DISABLED') {
     return {
       tone: 'warning' as const,
-      title: 'Long Poll выключен',
-      text: 'Включите Long Poll API версии 5.199 и события message_new и message_reply в настройках сообщества.',
+      title: 'Long Poll API выключен',
+      text: 'В управлении сообществом VK откройте «Работа с API» → «Long Poll API».',
     }
   }
   if (
@@ -35,8 +35,8 @@ export function sourceView(connection: ChannelConnection) {
   ) {
     return {
       tone: 'warning' as const,
-      title: 'У ключа нет нужных прав',
-      text: 'Создайте ключ с правами «Сообщения сообщества» и «Управление сообществом». Вставьте новый ключ ниже.',
+      title: 'Ключу не хватает прав',
+      text: 'В VK создайте ключ того же сообщества с правами «Сообщения сообщества» и «Управление сообществом».',
     }
   }
   if (connection.vk?.nextAction === 'CHECK_VK_SETTINGS') {
@@ -56,11 +56,17 @@ export function sourceView(connection: ChannelConnection) {
   return {
     tone: 'info' as const,
     title: 'Проверяем подключение',
-    text: 'Подключение сохранено. Проверяем настройки и ждём первого ответа VK. Можно продолжить настройку позже.',
+    text: 'Подключение создано. Проверяем настройки сообщества и ждём первого ответа VK.',
   }
 }
 export function sourceReady(connection: ChannelConnection | null): boolean {
   return connection !== null && sourceView(connection).tone === 'success'
+}
+export function sourceRepair(connection: ChannelConnection | null): 'replace' | 'settings' | null {
+  if (connection?.provider !== 'VK_COMMUNITY' || sourceReady(connection)) return null
+  if (connection.vk?.nextAction === 'REPLACE_ACCESS_TOKEN') return 'replace'
+  if (connection.vk?.nextAction === 'CHECK_VK_SETTINGS') return 'settings'
+  return null
 }
 export function sourceFailure(code: string): string {
   const messages: Record<string, string> = {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
@@ -6,6 +7,8 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { routes } from '@/app/router/routes'
 import { fetchMe, useSessionStore } from '@/entities/session'
 import { ChannelPage } from '@/pages/onboarding'
+import { provideOnboardingState } from '@/pages/onboarding/model/state'
+import { integrationKeys } from '@/entities/integration'
 
 vi.mock('@/entities/session/api/auth-api', () => ({ fetchMe: vi.fn(), logout: vi.fn() }))
 const user = {
@@ -112,15 +115,24 @@ describe('шаг 5 V2: источники сообщений', () => {
     const router = createRouter({ history: createMemoryHistory(), routes })
     await router.push('/onboarding/channel')
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const wrapper = mount(ChannelPage, {
-      global: { plugins: [router, [VueQueryPlugin, { queryClient: client }]] },
-    })
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          provideOnboardingState()
+          return () => h(ChannelPage)
+        },
+      }),
+      {
+        attachTo: document.body,
+        global: { plugins: [router, [VueQueryPlugin, { queryClient: client }]] },
+      },
+    )
     disposers.push(() => {
       wrapper.unmount()
       client.clear()
     })
     await settle()
-    return { wrapper, router }
+    return { wrapper, router, client }
   }
   it('VK и Telegram доступны, MAX/WhatsApp выключены, слот читается с сервера', async () => {
     const { wrapper } = await open()
@@ -130,7 +142,8 @@ describe('шаг 5 V2: источники сообщений', () => {
     expect(wrapper.get('.source-tip').attributes('open')).toBeUndefined()
     expect(button(wrapper, 'MAX').attributes('disabled')).toBeDefined()
     expect(button(wrapper, 'WhatsApp').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('Start · 0 из 2 слотов')
+    expect(button(wrapper, 'Start').exists()).toBe(true)
+    expect(wrapper.get('.source-quota').text()).toContain('0 из 2 слотов')
     expect(wrapper.get('input[name="vkToken"]').attributes('type')).toBe('password')
     expect(wrapper.text()).not.toContain('Callback URL')
     await button(wrapper, 'Telegram').trigger('click')
@@ -156,6 +169,8 @@ describe('шаг 5 V2: источники сообщений', () => {
     })
     expect(posts[0]!.body.clientRequestId).toEqual(expect.any(String))
     expect(wrapper.text()).toContain('Проверяем подключение')
+    expect(button(wrapper, 'Проверяем…').attributes('disabled')).toBeDefined()
+    expect(button(wrapper, 'Перейти в Radar')).toBeUndefined()
     expect(wrapper.html()).not.toContain('synthetic-vk-key')
   })
   it('ожидающий VK сохраняется при переключении на Telegram и после нового открытия', async () => {
@@ -172,12 +187,12 @@ describe('шаг 5 V2: источники сообщений', () => {
   it('ошибка Long Poll чинится через repair того же подключения без создания второго слота', async () => {
     list = [vk('ACTION_REQUIRED', 'CHECK_VK_SETTINGS', 'VK_LONG_POLL_DISABLED')]
     const { wrapper } = await open()
-    expect(wrapper.text()).toContain('Long Poll выключен')
+    expect(wrapper.text()).toContain('Long Poll API выключен')
     respond = async () => {
       list = [vk('READY', 'NONE')]
       return json(vk('READY', 'NONE'), 202)
     }
-    await button(wrapper, 'Повторить проверку').trigger('click')
+    await button(wrapper, 'Проверить снова').trigger('click')
     await settle()
     expect(posts).toHaveLength(1)
     expect(posts[0]!.path).toBe('/api/v1/integrations/c1/repair')
@@ -188,11 +203,14 @@ describe('шаг 5 V2: источники сообщений', () => {
   it('замена ключа требует новый секрет и отправляет его только в repair', async () => {
     list = [vk('ACTION_REQUIRED', 'REPLACE_ACCESS_TOKEN', 'VK_PERMISSIONS_REQUIRED')]
     const { wrapper } = await open()
-    expect(wrapper.text()).toContain('У ключа нет нужных прав')
-    await button(wrapper, 'Проверить новый ключ').trigger('click')
+    expect(wrapper.text()).toContain('Ключу не хватает прав')
+    const save = button(wrapper, 'Сохранить и проверить')
+    expect(save.element.closest('.onboarding-actions')).not.toBeNull()
+    expect(wrapper.text()).toContain('Дополнительный слот не потребуется')
+    await save.trigger('click')
     expect(posts).toHaveLength(0)
     await wrapper.get('input[name="vkReplacementToken"]').setValue('synthetic-replacement')
-    await button(wrapper, 'Проверить новый ключ').trigger('click')
+    await save.trigger('click')
     await settle()
     expect(posts[0]!.body).toMatchObject({
       expectedGeneration: 3,
@@ -222,6 +240,118 @@ describe('шаг 5 V2: источники сообщений', () => {
     await settle()
     expect(posts).toHaveLength(2)
     expect(posts[1]!.body.clientRequestId).toBe(posts[0]!.body.clientRequestId)
+  })
+
+  it('202 остаётся проверкой, пока список не подтвердит готовность; повторное создание недоступно', async () => {
+    respond = async () => json({ ...vk('READY', 'NONE'), webhookSecret: null }, 202)
+    const { wrapper, client } = await open()
+    await wrapper.get('input[name="vkToken"]').setValue('synthetic-key')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+    expect(wrapper.text()).toContain('Проверяем подключение')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(button(wrapper, 'Перейти в Radar')).toBeUndefined()
+    list = [vk('READY', 'NONE')]
+    await client.invalidateQueries({ queryKey: integrationKeys.list('t1') })
+    await settle()
+    expect(wrapper.text()).toContain('Подключено')
+    expect(button(wrapper, 'Перейти в Radar')).toBeDefined()
+    expect(posts).toHaveLength(1)
+  })
+  it.each(['роль', 'организация'])(
+    'при изменении контекста (%s) поздний ответ не публикуется, старый ключ не восстанавливается',
+    async (change) => {
+      let resolve!: (value: Response) => void
+      respond = () =>
+        new Promise((done) => {
+          resolve = done
+        })
+      const { wrapper } = await open()
+      await button(wrapper, 'Telegram').trigger('click')
+      await wrapper.get('input[name="botToken"]').setValue('synthetic-telegram-draft')
+      await button(wrapper, 'VK').trigger('click')
+      await wrapper.get('input[name="vkToken"]').setValue('synthetic-key')
+      await wrapper.get('form').trigger('submit')
+      await vi.waitFor(() => expect(resolve).toBeTypeOf('function'))
+      const session = useSessionStore()
+      const owner = { tenantId: 't1', organizationName: 'Студия', role: 'OWNER' as const }
+      if (change === 'роль') {
+        session.memberships = [{ ...owner, role: 'MANAGER' }]
+        await settle()
+        expect(wrapper.text()).toContain('Источник подключает владелец')
+        session.memberships = [owner]
+      } else {
+        session.memberships = [owner, { ...owner, tenantId: 't2' }]
+        expect(session.selectTenant('t2')).toBe(true)
+      }
+      await settle()
+      resolve(json({ ...vk('READY', 'NONE'), webhookSecret: null }, 202))
+      await settle()
+      expect(wrapper.text()).not.toContain('Подключено')
+      expect(wrapper.get('input[name="vkToken"]').element).toHaveProperty('value', '')
+      await button(wrapper, 'Telegram').trigger('click')
+      expect(wrapper.get('input[name="botToken"]').element).toHaveProperty('value', '')
+      expect(posts).toHaveLength(1)
+    },
+  )
+  it('условия открываются без записи; отмена предупреждения сохраняет ключ и возвращает фокус', async () => {
+    const { wrapper, router } = await open()
+    const token = wrapper.get('input[name="vkToken"]')
+    await token.setValue('synthetic-key')
+    const trigger = button(wrapper, 'Start')
+    await trigger.trigger('click')
+    await settle()
+    const portalButton = (label: string) =>
+      [...document.body.querySelectorAll('button')].find(
+        (element) => element.textContent?.trim() === label,
+      )!
+    expect(document.body.textContent).toContain('Это действующий тариф компании.')
+    portalButton('Назад к выбору тарифов').click()
+    await settle()
+    expect(document.body.textContent).toContain(
+      'Несохранённые данные подключения VK будут сброшены.',
+    )
+    portalButton('Остаться').click()
+    await settle()
+    expect(token.element).toHaveProperty('value', 'synthetic-key')
+    expect(document.activeElement).toBe(trigger.element)
+    expect(posts).toHaveLength(0)
+    expect(router.currentRoute.value.name).toBe('onboarding-channel')
+  })
+  it('подтверждение перечисляет черновики обеих вкладок и уходит к тарифу без мутации связи', async () => {
+    list = [vk('ACTION_REQUIRED', 'REPLACE_ACCESS_TOKEN', 'VK_PERMISSIONS_REQUIRED')]
+    const { wrapper, router } = await open()
+    await button(wrapper, 'Telegram').trigger('click')
+    await wrapper.get('input[name="botToken"]').setValue('synthetic-telegram-draft')
+    await button(wrapper, 'VK').trigger('click')
+    const token = wrapper.get('input[name="vkReplacementToken"]')
+    await token.setValue('synthetic-key')
+    await button(wrapper, 'Start').trigger('click')
+    await settle()
+    const portalButton = (label: string) =>
+      [...document.body.querySelectorAll('button')].find(
+        (element) => element.textContent?.trim() === label,
+      )!
+    portalButton('Назад к выбору тарифов').click()
+    await settle()
+    expect(document.body.textContent).toContain(
+      'Несохранённые данные подключения VK и Telegram будут сброшены.',
+    )
+    const removeGuard = router.beforeEach((to) =>
+      to.name === 'onboarding-plan' ? false : undefined,
+    )
+    portalButton('Сбросить и вернуться').click()
+    await settle()
+    expect(token.element).toHaveProperty('value', 'synthetic-key')
+    expect(router.currentRoute.value.name).toBe('onboarding-channel')
+    removeGuard()
+    portalButton('Сбросить и вернуться').click()
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.fullPath).toBe('/onboarding/plan?from=channel'),
+    )
+    expect(token.element).toHaveProperty('value', '')
+    expect(posts).toHaveLength(0)
+    expect(list).toHaveLength(1)
   })
   it('сбой чтения не превращается в успешное состояние; skip ведёт в Radar', async () => {
     listFailed = true

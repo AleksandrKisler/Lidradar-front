@@ -9,7 +9,7 @@ import { keepTabInside } from '@/shared/ui'
 import TariffConditions, { freeAccessCopy, price, termsLabel } from './TariffConditions.vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
-import { createUuid, plural } from '@/shared/lib'
+import { createUuid, parseInstant, plural } from '@/shared/lib'
 import { isApiError, isUnknownResult, type Schema } from '@/shared/api'
 import { UiAlert, UiButton, UiErrorState, UiPageIntro, UiSpinner } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
@@ -163,7 +163,47 @@ const writing = computed(
 )
 const freeAccess = computed(() => current.data.value?.freeAccess)
 const freeNow = computed(() => freeAccess.value?.status === 'KNOWN' && !freeAccess.value.expired)
-const periodCopy = computed(() => freeAccessCopy(freeAccess.value))
+const onboardingFreeAccess = computed(() => {
+  const free = freeAccess.value
+  const details = current.data.value?.freeAccessDetails
+  const fallback = { copy: freeAccessCopy(free), activeBeta: false }
+  if (props.workspace) return fallback
+  if (
+    free?.status === 'UNKNOWN' &&
+    details?.kind === 'FIRST_TARIFF_TRIAL' &&
+    details.state === 'PENDING_FIRST_SELECTION'
+  ) {
+    return {
+      copy: 'Пять недель с первого успешно сохранённого выбора тарифа.',
+      activeBeta: false,
+    }
+  }
+  if (free?.status !== 'KNOWN' || free.expired || details?.kind !== 'CLOSED_BETA') return fallback
+
+  const betaEndsAt = parseInstant(details.betaEndsAt)
+  const freeEndsAt = parseInstant(free.endsAt)
+  if (!betaEndsAt || !freeEndsAt) return fallback
+  try {
+    const formatter = new Intl.DateTimeFormat('ru-RU', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: free.timeZone,
+    })
+    // Серверные границы задают первый момент за пределами периода.
+    const lastDay = (end: Date) => formatter.format(end.getTime() - 1).replace(/\sг\./, '')
+    const participation = details.betaEnded ? 'участвовала' : 'участвует'
+    return {
+      copy: `Компания ${participation} в закрытой бете по ${lastDay(betaEndsAt)} включительно. Бесплатный доступ по ${lastDay(freeEndsAt)} включительно (${free.timeZone}).`,
+      activeBeta: !details.betaEnded,
+    }
+  } catch {
+    return fallback
+  }
+})
+const freePriceLabel = computed(() =>
+  onboardingFreeAccess.value.activeBeta ? 'В закрытой бете' : 'Бесплатный доступ',
+)
 const activeAssignment = computed(() => current.data.value?.assignment)
 const checkedUnchanged = computed(() => !props.workspace && !!uncertain.value && readChecked.value)
 const canReplay = computed(() => {
@@ -630,8 +670,16 @@ async function confirm(): Promise<void> {
           {{ termsLabel(current.data.value.assignment.termsVersion) }}
         </p>
         <div v-if="freeNow && !workspace" class="mb-3 flex items-center justify-between md:hidden">
-          <span>Бесплатный доступ</span>
-          <span class="text-[28px] leading-[34px] font-semibold">0 ₽</span>
+          <span>{{ freePriceLabel }}</span>
+          <span class="flex items-start gap-2">
+            <span class="text-[28px] leading-[34px] font-semibold">0 ₽</span>
+            <span
+              v-if="onboardingFreeAccess.activeBeta"
+              class="tariff-beta-badge mt-0.5"
+              aria-hidden="true"
+              >BETA</span
+            >
+          </span>
         </div>
         <div v-if="workspace" class="mb-3 flex items-center justify-between md:hidden">
           <span>В закрытой бете</span
@@ -691,8 +739,16 @@ async function confirm(): Promise<void> {
               </span>
               <span v-else class="flex flex-col gap-1">
                 <template v-if="freeNow">
-                  <span class="text-base font-medium">Бесплатный доступ</span>
-                  <span class="text-[44px] leading-[54px] font-semibold">0 ₽</span>
+                  <span class="text-base font-medium">{{ freePriceLabel }}</span>
+                  <span class="flex items-start gap-2">
+                    <span class="text-[44px] leading-[54px] font-semibold">0 ₽</span>
+                    <span
+                      v-if="onboardingFreeAccess.activeBeta"
+                      class="tariff-beta-badge"
+                      aria-hidden="true"
+                      >BETA</span
+                    >
+                  </span>
                   <span
                     >Обычно <s>{{ price(item.monthlyPriceMinor) }} ₽/мес.</s></span
                   >
@@ -773,7 +829,7 @@ async function confirm(): Promise<void> {
           </p>
         </section>
         <UiAlert v-if="!workspace" tone="info" title="Срок бесплатного доступа" class="mt-3">
-          {{ periodCopy }}
+          {{ onboardingFreeAccess.copy }}
           <UiButton
             v-if="freeAccess?.status === 'UNAVAILABLE'"
             variant="ghost"
@@ -1085,6 +1141,7 @@ async function confirm(): Promise<void> {
         :catalog="catalog.data.value"
         :assignment="current.data.value?.assignment"
         :free-access="current.data.value?.freeAccess"
+        :free-access-copy-override="workspace ? undefined : onboardingFreeAccess.copy"
         :selected-plan="plan"
         :onboarding="!workspace"
         @close="helpOpen = false"
@@ -1114,6 +1171,20 @@ async function confirm(): Promise<void> {
 .tariff-card {
   box-shadow: 0 8px 24px rgb(60 88 125 / 10%);
 }
+.tariff-beta-badge {
+  display: inline-flex;
+  width: 42px;
+  height: 18px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background-color: var(--color-success);
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
 
 fieldset[data-writing] .tariff-card {
   cursor: wait;
@@ -1134,6 +1205,11 @@ fieldset[data-writing] .tariff-card:not(.border-brand) {
   }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
+  .onboarding-tariff {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
   .tariff-card {
     padding-left: 12px;
     padding-right: 12px;

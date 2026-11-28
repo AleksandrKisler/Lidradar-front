@@ -39,6 +39,18 @@ const plans = ['START', 'GROWTH', 'PRO'].map((id, index) => ({
 }))
 const button = (wrapper: ReturnType<typeof mount>, label: string) =>
   wrapper.findAll('button').find((item) => item.text() === label)!
+const betaPeriod = {
+  status: 'KNOWN',
+  endsAt: '2027-04-14T19:00:00Z',
+  timeZone: 'Asia/Yekaterinburg',
+  expired: false,
+} as const
+const betaDetails = {
+  kind: 'CLOSED_BETA',
+  betaEndsAt: '2027-03-31T19:00:00Z',
+  betaEnded: false,
+} as const
+const betaFreeUntil = 'Бесплатный доступ по 14 апреля 2027 включительно (Asia/Yekaterinburg).'
 
 describe('шаг 2 V2: подтверждение бесплатных условий тарифа', () => {
   const cleanup: (() => void)[] = []
@@ -47,6 +59,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
   let assignment: unknown
   let required: boolean
   let freeAccess: Schema<'OrganizationTariff'>['freeAccess']
+  let freeAccessDetails: Schema<'OrganizationTariff'>['freeAccessDetails']
   let tariffReads: number
   let channelReady: boolean
   let currentRead: (() => Promise<Response>) | null
@@ -67,6 +80,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     assignment = null
     required = true
     freeAccess = undefined
+    freeAccessDetails = undefined
     tariffReads = 0
     channelReady = false
     currentRead = null
@@ -98,6 +112,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
                 seatLimit: 1,
                 ...usage,
                 freeAccess,
+                freeAccessDetails,
               })
         }
         if (path.endsWith('/onboarding'))
@@ -252,6 +267,8 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     expect(posts[0]!.key).toEqual(expect.any(String))
   })
   it('потеря ответа блокирует новую запись и сверяет подтверждённый тариф чтением', async () => {
+    freeAccess = betaPeriod
+    freeAccessDetails = { ...betaDetails, betaEnded: true }
     respond = async () => {
       throw new TypeError('network')
     }
@@ -268,7 +285,11 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     expect(wrapper.get('fieldset').attributes('disabled')).toBeDefined()
     assignment = { tariffId: 'GROWTH', termsVersion: 'terms-GROWTH', revision: 1 }
     await button(wrapper, 'Проверить назначение').trigger('click')
-    await advanceAfterAssignment(wrapper)
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid=tariff-state-panel]').text()).toContain('Назначен Growth'),
+    )
+    expect(wrapper.text()).toContain(betaFreeUntil)
+    await button(wrapper, 'К точке и графику').trigger('click')
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
     expect(posts).toHaveLength(1)
   })
@@ -604,6 +625,88 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     expect(router.currentRoute.value.name).toBe('onboarding-plan')
     expect(posts).toHaveLength(1)
   })
+  it.each([true, false])(
+    'показывает подтверждённую бету до назначения (required=%s)',
+    async (selectionRequired) => {
+      required = selectionRequired
+      freeAccess = betaPeriod
+      freeAccessDetails = betaDetails
+      const { wrapper } = await open()
+      const betaUntil = 'Компания участвует в закрытой бете по 31 марта 2027 включительно.'
+      expect(wrapper.text()).toContain(betaUntil)
+      expect(wrapper.text()).toContain(betaFreeUntil)
+      expect(wrapper.text()).toContain('0 ₽')
+      expect(wrapper.findAll('.tariff-beta-badge')).toHaveLength(4)
+      expect(wrapper.findAll('s').map((item) => item.text().replace(/\s/g, ' '))).toContain(
+        '1 990 ₽/мес.',
+      )
+      expect(button(wrapper, 'Подтвердить тариф').attributes('disabled')).toBeDefined()
+
+      await button(wrapper, 'Подробнее о тарифах').trigger('click')
+      await vi.waitFor(() => {
+        const dialog = document.body.querySelector('[role="dialog"]')
+        expect(dialog?.textContent).toContain(betaUntil)
+        expect(dialog?.textContent).toContain(betaFreeUntil)
+      })
+      expect(posts).toHaveLength(0)
+    },
+  )
+  it('показывает бесплатный доступ после завершения беты до истечения срока', async () => {
+    freeAccess = betaPeriod
+    freeAccessDetails = { ...betaDetails, betaEnded: true }
+    const { wrapper } = await open()
+    expect(wrapper.text()).toContain(
+      'Компания участвовала в закрытой бете по 31 марта 2027 включительно.',
+    )
+    expect(wrapper.text()).toContain(betaFreeUntil)
+    expect(wrapper.text()).toContain('0 ₽')
+    expect(wrapper.text()).not.toContain('В закрытой бете')
+    expect(wrapper.text()).not.toContain('Компания участвует')
+    expect(wrapper.find('.tariff-beta-badge').exists()).toBe(false)
+    expect(posts).toHaveLength(0)
+  })
+  it('показывает истечение подтверждённой беты по серверному признаку', async () => {
+    freeAccess = { ...betaPeriod, expired: true }
+    freeAccessDetails = { ...betaDetails, betaEnded: true }
+    const { wrapper } = await open()
+    expect(wrapper.text()).toContain(
+      'Бесплатный период закончился 15 апреля 2027 в 00:00 (Asia/Yekaterinburg).',
+    )
+    expect(wrapper.text()).not.toContain(betaFreeUntil)
+    expect(wrapper.findAll('s')).toHaveLength(0)
+    expect(wrapper.findAll('span').map((item) => item.text())).not.toContain('0 ₽')
+    expect(wrapper.find('.tariff-beta-badge').exists()).toBe(false)
+    expect(posts).toHaveLength(0)
+  })
+  it('показывает штатное ожидание пяти недель без даты и повторного чтения', async () => {
+    freeAccess = { status: 'UNKNOWN' }
+    freeAccessDetails = { kind: 'FIRST_TARIFF_TRIAL', state: 'PENDING_FIRST_SELECTION' }
+    const { wrapper } = await open()
+    const trialCopy = 'Пять недель с первого успешно сохранённого выбора тарифа.'
+    expect(wrapper.text()).toContain(trialCopy)
+    expect(wrapper.text()).not.toContain('Дата окончания')
+    expect(wrapper.text()).not.toContain('Повторить чтение срока')
+    expect(wrapper.findAll('s')).toHaveLength(0)
+    expect(wrapper.find('.tariff-beta-badge').exists()).toBe(false)
+    await button(wrapper, 'Подробнее о тарифах').trigger('click')
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain(trialCopy),
+    )
+    expect(posts).toHaveLength(0)
+  })
+  it('показывает подтверждённую границу начатых пяти недель без beta-подписей', async () => {
+    freeAccess = { ...betaPeriod, endsAt: '2027-05-10T19:00:00Z' }
+    freeAccessDetails = { kind: 'FIRST_TARIFF_TRIAL', state: 'STARTED' }
+    assignment = { tariffId: 'GROWTH', termsVersion: 'terms-GROWTH', revision: 1 }
+    const { wrapper } = await open()
+    expect(wrapper.text()).toContain(
+      'Бесплатный период закончится 11 мая 2027 в 00:00 (Asia/Yekaterinburg).',
+    )
+    expect(wrapper.text()).not.toContain('В закрытой бете')
+    expect(wrapper.text()).not.toContain('Пять недель с первого')
+    expect(wrapper.find('.tariff-beta-badge').exists()).toBe(false)
+    expect(posts).toHaveLength(0)
+  })
   it.each([
     [undefined, 'Дата окончания бесплатного периода пока недоступна.'],
     [{ status: 'UNKNOWN' }, 'Дата окончания бесплатного периода пока недоступна.'],
@@ -623,6 +726,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     const { wrapper } = await open()
     expect(wrapper.text()).toContain(copy)
     expect(wrapper.find('s').exists()).toBe(false)
+    expect(wrapper.find('.tariff-beta-badge').exists()).toBe(false)
     if (freeAccess?.status === 'UNAVAILABLE') {
       const readsBefore = tariffReads
       freeAccess = { status: 'NONE' }

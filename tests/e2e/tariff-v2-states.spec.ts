@@ -1,6 +1,9 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import type { components } from '../../src/shared/api/generated/schema'
 import { mockOwner, TENANT_ID, keepEventStreamOpen } from './fixtures/api'
 import { settingsTeamFixture } from './fixtures/settings-team'
+
+type OrganizationTariff = components['schemas']['OrganizationTariff']
 
 async function continueToLocation(page: Page): Promise<void> {
   await expect(page.getByTestId('tariff-state-panel')).toContainText('Назначен Growth')
@@ -46,7 +49,11 @@ const assigned = (tariffId = 'START') => ({
   selectedBy: '01990000-0000-7000-8000-000000000101',
   selectedAt: '2026-10-25T11:30:00Z',
 })
-async function fixture(page: Page, current: ReturnType<typeof assigned> | null = null) {
+async function fixture(
+  page: Page,
+  current: ReturnType<typeof assigned> | null = null,
+  access: Pick<OrganizationTariff, 'freeAccess' | 'freeAccessDetails'> = {},
+) {
   await mockOwner(page, { events: 'silent' })
   await keepEventStreamOpen(page)
   const state = {
@@ -78,6 +85,7 @@ async function fixture(page: Page, current: ReturnType<typeof assigned> | null =
     const plan = state.catalog.find((item) => item.id === state.assignment?.tariffId)
     return route.fulfill({
       json: {
+        ...access,
         required: state.assignment === null,
         assignment: state.assignment,
         ...state.usage,
@@ -152,6 +160,69 @@ async function capture(page: Page, info: TestInfo, state: string) {
     animations: 'disabled',
   })
 }
+test.describe('подтверждённая бета компании', () => {
+  test.use({ timezoneId: 'Pacific/Kiritimati' })
+
+  test('бесплатные условия видны до явного подтверждения тарифа', async ({ page }) => {
+    const mobile = test.info().project.use.isMobile
+    if (!mobile) await page.setViewportSize({ width: 1440, height: 1100 })
+    const f = await fixture(page, null, {
+      freeAccess: {
+        status: 'KNOWN',
+        endsAt: '2027-04-14T19:00:00Z',
+        timeZone: 'Asia/Yekaterinburg',
+        expired: false,
+      },
+      freeAccessDetails: {
+        kind: 'CLOSED_BETA',
+        betaEndsAt: '2027-03-31T19:00:00Z',
+        betaEnded: false,
+      },
+    })
+    await page.goto('/onboarding/plan')
+    const betaUntil = 'Компания участвует в закрытой бете по 31 марта 2027 включительно.'
+    const freeUntil = 'Бесплатный доступ по 14 апреля 2027 включительно (Asia/Yekaterinburg).'
+    await expect(page.getByText(betaUntil, { exact: false })).toBeVisible()
+    await expect(page.getByText(freeUntil, { exact: false })).toBeVisible()
+    await expect(
+      page.getByText('0 ₽', { exact: true }).filter({ visible: true }).first(),
+    ).toBeVisible()
+    await expect(
+      page.locator('s').filter({ hasText: /^1\s990 ₽\/мес\.$/, visible: true }),
+    ).toBeVisible()
+    const badges = page.getByText('BETA', { exact: true }).filter({ visible: true })
+    const confirm = page.getByRole('button', { name: 'Подтвердить тариф', exact: true })
+    await expect(badges).toHaveCount(mobile ? 1 : 3)
+    await expect(confirm).toBeDisabled()
+    if (!mobile) {
+      await page.setViewportSize({ width: 834, height: 1194 })
+      await expect(badges).toHaveCount(3)
+      // Общая оболочка оставляет под действием 40 px.
+      await expect
+        .poll(async () => {
+          const box = await confirm.boundingBox()
+          return box && 1194 - box.y - box.height
+        })
+        .toBe(40)
+      await page.setViewportSize({ width: 1440, height: 1100 })
+    }
+    expect(f.posts).toHaveLength(0)
+
+    const help = page.getByRole('button', { name: 'Подробнее о тарифах', exact: true })
+    await help.click()
+    const dialog = page.getByRole('dialog', { name: 'Условия тарифов', exact: true })
+    await expect(dialog).toContainText(betaUntil)
+    await expect(dialog).toContainText(freeUntil)
+    await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    await expect(help).toBeFocused()
+    await page.getByRole('radio', { name: 'Growth', exact: true }).check()
+    expect(f.posts).toHaveLength(0)
+
+    await page.getByRole('button', { name: 'Подтвердить Growth', exact: true }).click()
+    await continueToLocation(page)
+    expect(f.posts).toHaveLength(1)
+  })
+})
 test(`help and pending states`, async ({ page }, info) => {
   const [width, height] = test.info().project.use.isMobile ? [390, 844] : [1440, 1100]
 

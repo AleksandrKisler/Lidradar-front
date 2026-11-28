@@ -63,6 +63,7 @@ const props = withDefaults(
     canCompare?: boolean
     organizationName?: string | undefined
     freeAccess?: Schema<'OrganizationTariff'>['freeAccess']
+    freeAccessCopyOverride?: string | undefined
     selectedPlan?: Schema<'TariffPlan'> | null | undefined
   }>(),
   {
@@ -72,6 +73,7 @@ const props = withDefaults(
     onboarding: true,
     organizationName: undefined,
     freeAccess: undefined,
+    freeAccessCopyOverride: undefined,
     selectedPlan: undefined,
   },
 )
@@ -154,7 +156,7 @@ function closeHelp(event: Event) {
             <h2 class="font-semibold">
               {{ onboarding ? 'Стоимость и бесплатный доступ' : 'В закрытой бете — 0 ₽' }}
             </h2>
-            <p v-if="onboarding">{{ freeAccessCopy(freeAccess) }}</p>
+            <p v-if="onboarding">{{ freeAccessCopyOverride ?? freeAccessCopy(freeAccess) }}</p>
             <p class="mt-1">
               Будущие цены указаны за организацию в месяц. Платная подписка подключается только с
               отдельного согласия владельца.

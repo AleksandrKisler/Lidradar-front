@@ -2595,6 +2595,29 @@ export interface components {
             seatLimit: number | null;
             sourceUsed: number;
             sourceLimit: number | null;
+            /** @description Confirmed free access classification. It is omitted when classification is unknown, the read fails, or no period applies. Older servers may omit this field. */
+            freeAccessDetails?: {
+                /**
+                 * @description This company has a KNOWN free access period based on its creation date.
+                 * @constant
+                 */
+                kind: "CLOSED_BETA";
+                /**
+                 * Format: date-time
+                 * @description First instant outside the beta itself, in RFC 3339 UTC. The free access endsAt is a separate boundary.
+                 */
+                betaEndsAt: string;
+                /** @description The server clock has reached or passed betaEndsAt at the time of this read. */
+                betaEnded: boolean;
+            } | {
+                /** @constant */
+                kind: "FIRST_TARIFF_TRIAL";
+                /**
+                 * @description PENDING_FIRST_SELECTION pairs with UNKNOWN before the first saved selection; STARTED pairs with KNOWN after it.
+                 * @enum {string}
+                 */
+                state: "PENDING_FIRST_SELECTION" | "STARTED";
+            };
             /** @description Free access for the selected organization, including before tariff selection. Older servers may omit this field. */
             freeAccess?: {
                 /** @constant */

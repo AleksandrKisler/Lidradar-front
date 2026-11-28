@@ -2150,6 +2150,29 @@ components:
         seatLimit: { type: [integer, 'null'], minimum: 1 }
         sourceUsed: { type: integer, minimum: 0 }
         sourceLimit: { type: [integer, 'null'], minimum: 1 }
+        freeAccessDetails:
+          description: Confirmed free access classification. It is omitted when classification is unknown, the read fails, or no period applies. Older servers may omit this field.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [kind, betaEndsAt, betaEnded]
+              properties:
+                kind: { type: string, const: CLOSED_BETA, description: This company has a KNOWN free access period based on its creation date. }
+                betaEndsAt:
+                  type: string
+                  format: date-time
+                  pattern: 'Z$'
+                  description: First instant outside the beta itself, in RFC 3339 UTC. The free access endsAt is a separate boundary.
+                betaEnded: { type: boolean, description: The server clock has reached or passed betaEndsAt at the time of this read. }
+            - type: object
+              additionalProperties: false
+              required: [kind, state]
+              properties:
+                kind: { type: string, const: FIRST_TARIFF_TRIAL }
+                state:
+                  type: string
+                  enum: [PENDING_FIRST_SELECTION, STARTED]
+                  description: PENDING_FIRST_SELECTION pairs with UNKNOWN before the first saved selection; STARTED pairs with KNOWN after it.
         freeAccess:
           description: Free access for the selected organization, including before tariff selection. Older servers may omit this field.
           oneOf:

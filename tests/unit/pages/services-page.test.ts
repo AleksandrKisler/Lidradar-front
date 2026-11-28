@@ -5,7 +5,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { fetchMe, useSessionStore } from '@/entities/session'
-import { ServicesPage } from '@/pages/onboarding'
+import { tariffLabel } from '@/entities/organization'
+import { ServicesPage, provideOnboardingTariffAction } from '@/pages/onboarding'
+import type { Schema } from '@/shared/api'
 import {
   provideOnboardingNavigation,
   type OnboardingNavigationRequest,
@@ -48,6 +50,18 @@ async function settle(): Promise<void> {
   await flushPromises()
 }
 
+const proAssignment = { tariffId: 'PRO', termsVersion: '2026-11-28' } as const
+const proPlan = {
+  ...proAssignment,
+  id: 'PRO',
+  monthlyPriceMinor: 349000,
+  sourceLimit: 8,
+  messageThreshold: 40000,
+  locationLimit: 3,
+  seatLimit: 10,
+  currency: 'RUB',
+}
+
 const readiness = (done: boolean) => json({ steps: [{ key: 'SERVICES', required: true, done }] })
 
 describe('страница «Услуги» (шаг 4)', () => {
@@ -56,6 +70,8 @@ describe('страница «Услуги» (шаг 4)', () => {
   let createResponse: () => Promise<Response>
   let statusResponse: (tenant: string | null) => Promise<Response>
   let statusReads: (string | null)[]
+  let assignedTariff: Pick<Schema<'TariffAssignment'>, 'tariffId' | 'termsVersion'> | null
+  let catalogReads: (string | null)[]
   let posts: unknown[]
 
   beforeEach(async () => {
@@ -63,6 +79,8 @@ describe('страница «Услуги» (шаг 4)', () => {
     localStorage.clear()
     posts = []
     statusReads = []
+    catalogReads = []
+    assignedTariff = null
     statusResponse = async () => readiness(true)
     vi.mocked(fetchMe).mockResolvedValue({
       user,
@@ -88,7 +106,11 @@ describe('страница «Услуги» (шаг 4)', () => {
           return statusResponse(tenant)
         }
         if (path === '/api/v1/organization/tariff')
-          return json({ required: false, assignment: null })
+          return json({ required: false, assignment: assignedTariff })
+        if (path === '/api/v1/organization/tariffs') {
+          catalogReads.push(tenant)
+          return json({ items: [proPlan] })
+        }
         if (path === '/api/v1/locations') return locationsResponse()
         if (path === '/api/v1/organization')
           return json({
@@ -137,7 +159,8 @@ describe('страница «Услуги» (шаг 4)', () => {
       setup() {
         const session = useSessionStore()
         provideOnboardingState()
-        provideOnboardingNavigation(
+        const tariffAction = provideOnboardingTariffAction()
+        const { facts, pending } = provideOnboardingNavigation(
           computed<OnboardingNavigationRequest | null>(() => {
             const { tenantId, role, user } = session
             if (
@@ -151,7 +174,25 @@ describe('страница «Услуги» (шаг 4)', () => {
           }),
           async () => {},
         )
-        return () => h(RouterView)
+        return () => {
+          const action = tariffAction.value
+          const tariff = facts.value?.tariff.assignment?.tariffId
+          return [
+            tariff && action
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    'aria-label': `Условия тарифа ${tariffLabel(tariff)}`,
+                    disabled: pending.value || !action.enabled(),
+                    onClick: (event: MouseEvent) => action.open(event.currentTarget as HTMLElement),
+                  },
+                  tariffLabel(tariff),
+                )
+              : null,
+            h(RouterView),
+          ]
+        }
       },
     })
     const wrapper = mount(wizard, {
@@ -245,6 +286,7 @@ describe('страница «Услуги» (шаг 4)', () => {
   })
 
   it('пустые цены уходят как null; «Добавляем…» сохраняет имя кнопки; форма очищается после успеха', async () => {
+    assignedTariff = proAssignment
     let finish: (response: Response) => void = () => {}
     createResponse = () => new Promise((resolve) => (finish = resolve))
     const { wrapper, router, continueButton } = await mountPage()
@@ -254,6 +296,10 @@ describe('страница «Услуги» (шаг 4)', () => {
     expect(continueButton().element.disabled).toBe(true)
     await router.push('/onboarding/channel')
     expect(router.currentRoute.value.name).toBe('onboarding-services')
+    const tariffButton = wrapper.get<HTMLButtonElement>('button[aria-label="Условия тарифа Pro"]')
+    expect(tariffButton.element.disabled).toBe(true)
+    await tariffButton.trigger('click')
+    expect(catalogReads).toEqual([])
     const busy = wrapper.get('button[aria-busy="true"]')
     expect(busy.get('span[aria-hidden="true"]').text()).toBe('Добавляем…')
     expect(busy.get('.sr-only').text()).toBe('Добавить услугу')
@@ -566,6 +612,39 @@ describe('страница «Услуги» (шаг 4)', () => {
     expect(wrapper.get<HTMLInputElement>('input[name="serviceName"]').element.value).toBe(
       'Черновик',
     )
+    wrapper.unmount()
+  })
+
+  it('условия действующего тарифа открываются лениво, сохраняют маршрут и поля и возвращают фокус', async () => {
+    assignedTariff = proAssignment
+    const { wrapper, router } = await mountPage()
+    const input = wrapper.get<HTMLInputElement>('input[name="serviceName"]')
+    await input.setValue('Черновик')
+    const trigger = wrapper.get<HTMLButtonElement>('button[aria-label="Условия тарифа Pro"]')
+    expect(trigger.text()).toBe('Pro')
+    expect(catalogReads).toEqual([])
+    trigger.element.focus()
+    await trigger.trigger('click')
+    await settle()
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
+    expect(dialog?.textContent).toContain('Условия тарифов')
+    expect(dialog?.textContent).toContain('Условия от 28.11.2026')
+    expect(dialog?.textContent).toContain('Pro ·')
+    expect(dialog?.textContent).not.toContain('Назад к выбору тарифов')
+    expect(catalogReads).toEqual(['t-1'])
+    const close = dialog?.querySelector<HTMLButtonElement>('button[aria-label="Закрыть окно"]')
+    expect(close).toBeDefined()
+    close?.click()
+    await settle()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(trigger.element)
+    expect(input.element.value).toBe('Черновик')
+    expect(router.currentRoute.value.name).toBe('onboarding-services')
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.every(([request]) => request instanceof Request && request.method === 'GET'),
+    ).toBe(true)
     wrapper.unmount()
   })
 })

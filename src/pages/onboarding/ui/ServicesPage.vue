@@ -1,15 +1,23 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { UiButton, UiErrorState, UiPageIntro, UiIcon } from '@/shared/ui'
 import { isApiError } from '@/shared/api'
 import { useSessionStore } from '@/entities/session'
-import { isOnboardingStepDone, useOrganizationQuery } from '@/entities/organization'
+import {
+  fetchTariffCatalog,
+  isOnboardingStepDone,
+  onboardingTariffKeys,
+  useOrganizationQuery,
+} from '@/entities/organization'
 import { useLocationsQuery } from '@/entities/location'
 import { formatPriceRange, useServicesQuery, type ServiceCatalogItem } from '@/entities/service'
 import { ServiceForm } from '@/features/manage-services'
+import { TariffConditions } from '@/features/organization/select-tariff'
 import { useOnboardingNavigation } from '../model/navigation'
 import { useOnboardingState } from '../model/state'
+import { useOnboardingTariffAction } from '../model/tariff-action'
 
 const router = useRouter()
 const session = useSessionStore()
@@ -19,6 +27,8 @@ const serviceForm = useTemplateRef('serviceForm')
 const saving = ref(false)
 const checking = ref(false)
 const contextVersion = ref(0)
+const tariffInvoker = shallowRef<HTMLElement | null>(null)
+const conditionsOpen = ref(false)
 let mounted = true
 let refreshAfterSubmit: 'saved' | 'tariff' | null = null
 
@@ -29,6 +39,22 @@ onBeforeRouteLeave(() => !saving.value)
 
 const tenant = computed(() => (session.can('service.manage') ? session.tenantId : null))
 const organization = useOrganizationQuery(tenant)
+const confirmedTariff = computed(() => navigation?.facts.value?.tariff)
+const canOpenConditions = computed(
+  () =>
+    Boolean(tenant.value && confirmedTariff.value?.assignment) && !saving.value && !checking.value,
+)
+const tariffCatalog = useQuery({
+  queryKey: computed(() => onboardingTariffKeys.catalog(tenant.value ?? '')),
+  queryFn: ({ queryKey: [, tenantId], signal }) => fetchTariffCatalog(tenantId, signal),
+  enabled: computed(() => conditionsOpen.value && canOpenConditions.value),
+})
+useOnboardingTariffAction((invoker) => {
+  if (!canOpenConditions.value) return
+  tariffInvoker.value = invoker
+  conditionsOpen.value = true
+}, canOpenConditions)
+
 const locations = useLocationsQuery(tenant)
 const services = useServicesQuery(tenant)
 const loading = computed(() => services.isPending.value || locations.isPending.value)
@@ -61,6 +87,8 @@ watch(
   () => {
     contextVersion.value++
     pageIndex.value = 0
+    conditionsOpen.value = false
+    tariffInvoker.value = null
     saving.value = false
     checking.value = false
     refreshAfterSubmit = null
@@ -333,5 +361,14 @@ async function readReadiness(continueAfterRead = false) {
         </div>
       </template>
     </ServiceForm>
+    <TariffConditions
+      :open="conditionsOpen && canOpenConditions"
+      :invoker="tariffInvoker"
+      :assignment="confirmedTariff?.assignment ?? null"
+      :free-access="confirmedTariff?.freeAccess"
+      :catalog="tariffCatalog.data.value"
+      :organization-name="organization.data.value?.name"
+      @close="conditionsOpen = false"
+    />
   </div>
 </template>

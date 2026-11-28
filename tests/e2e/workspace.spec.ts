@@ -659,6 +659,9 @@ test.describe('владелец организации', () => {
   test('«Подключу позже» → Radar с баннером → «Продолжить настройку» ведёт обратно на шаг 5', async ({
     page,
   }) => {
+    await page.route('**/api/v1/risks**', (route) =>
+      route.fulfill({ json: { items: [], nextCursor: null } }),
+    )
     await page.goto('/onboarding/channel')
     await page.getByRole('button', { name: 'Подключу позже' }).click()
     await expect(page).toHaveURL(/\/radar$/)

@@ -191,6 +191,44 @@ async function box(locator: Locator) {
   return value
 }
 
+test('Доступ V2: юридические ссылки планшета доступны только в футере', async ({ page }) => {
+  await mockAccess(page)
+  await page.goto('/login')
+  const legal = page.getByRole('navigation', { name: 'Юридические документы' })
+  const footer = page.getByRole('contentinfo')
+  for (const width of [390, 767, 768, 834, 1023, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 1194 })
+    await expect(legal).toHaveCount(1)
+    await expect(footer.getByRole('navigation', { name: 'Юридические документы' })).toBeVisible()
+    await expect(page.locator('.auth-card-legal')).toBeHidden()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+  await page.setViewportSize({ width: 834, height: 1194 })
+  const terms = legal.getByRole('link', { name: 'Пользовательское соглашение' })
+  const privacy = legal.getByRole('link', { name: 'Политика конфиденциальности' })
+  expect(Math.abs((await box(terms)).y - (await box(privacy)).y)).toBeLessThan(2)
+  await page.getByRole('link', { name: 'У меня есть приглашение' }).focus()
+  await page.keyboard.press('Tab')
+  await expect(terms).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(privacy).toBeFocused()
+  for (const [link, href] of [
+    [terms, '/legal/terms.html'],
+    [privacy, '/legal/privacy.html'],
+  ] as const) {
+    await expect(link).toHaveAttribute('href', href)
+    await expect(link).toHaveAttribute('rel', 'noopener')
+    const popup = page.waitForEvent('popup')
+    await link.click()
+    const documentPage = await popup
+    await expect(documentPage).toHaveURL(new RegExp(href + '$'))
+    await documentPage.close()
+  }
+  await page.goto('/register')
+  await expect(page.getByTestId('register-legal').getByRole('link')).toHaveCount(2)
+  await expect(footer.getByRole('navigation', { name: 'Юридические документы' })).toBeVisible()
+})
+
 test.describe('US-M01-01 · вход и выбор сценария (T01, T02)', () => {
   test('T01: две ссылки входа; A/C по ответу режима; приглашение в обоих режимах без запроса режима', async ({
     page,
@@ -352,15 +390,18 @@ test.describe('US-M01-01 · общая форма A/B3 и закрытая C (T0
     await expect(codeInput(page)).toHaveValue('')
   })
 
-  test('T07: C — warning над карточкой, всё отключено, Enter и клик не отправляют; вход, правовые и приглашение активны', async ({
+  test('T07: C — warning внутри карточки над заголовком, всё отключено, Enter и клик не отправляют; вход, правовые и приглашение активны', async ({
     page,
   }) => {
     const state = await mockAccess(page, { mode: 'invite_only' })
     await page.goto('/register')
     const warning = page.getByRole('alert').filter({ hasText: 'Регистрация закрыта' })
     await expect(warning).toContainText('Доступ только по приглашению.')
-    const card = page.locator('.rounded-card').filter({ has: heading(page) })
-    expect((await box(warning)).y + (await box(warning)).height).toBeLessThan((await box(card)).y)
+    const card = page.locator('.auth-card').filter({ has: heading(page) })
+    await expect(card.getByRole('alert').filter({ hasText: 'Регистрация закрыта' })).toHaveCount(1)
+    expect((await box(warning)).y + (await box(warning)).height).toBeLessThan(
+      (await box(heading(page))).y,
+    )
     for (const label of ['Имя', 'Электронная почта'])
       await expect(page.getByLabel(label)).toBeDisabled()
     await expect(page.getByLabel('Пароль', { exact: true })).toBeDisabled()
@@ -678,7 +719,7 @@ test.describe('US-M01-01 · ссылки, загрузка и контекст �
       await json(route, 401, failure('UNAUTHENTICATED'))
     })
     await page.goto(`/register?flow=invite&code=${CODE}`)
-    await expect(page.getByText('Загружаем форму…')).toBeVisible()
+    await expect(page.getByText('Код проверится автоматически после ввода.')).toBeVisible()
     await expect(codeInput(page)).toHaveCount(0)
     expect(page.url()).toContain(CODE)
     expect(state.checks).toEqual([])
@@ -944,11 +985,13 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
     await expect(block).toContainText(
       'Не удалось получить результат регистрации. Попробуйте войти или восстановить пароль.',
     )
-    await expect(block.getByRole('link', { name: 'Войти' })).toHaveAttribute('href', '/login')
-    await expect(block.getByRole('link', { name: 'Восстановить пароль' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Войти', exact: true })).toHaveAttribute(
       'href',
-      '/forgot-password',
+      '/login',
     )
+    await expect(
+      page.getByRole('link', { name: 'Восстановить пароль', exact: true }),
+    ).toHaveAttribute('href', '/forgot-password')
     await expect(submitButton(page)).toBeDisabled()
     await page.keyboard.press('Enter')
     expect(lost.registers).toHaveLength(1)
@@ -1010,8 +1053,10 @@ test.describe('US-M01-01/02 · отправка, отказ и исход (T21�
           await expect(page).toHaveURL(/\/onboarding\/company$/)
           expect(state.registers).toHaveLength(1)
         } else {
-          await expect(block.getByRole('link', { name: 'Войти', exact: true })).toBeVisible()
-          await expect(block.getByRole('link', { name: 'Восстановить пароль' })).toBeVisible()
+          await expect(page.getByRole('link', { name: 'Войти', exact: true })).toBeVisible()
+          await expect(
+            page.getByRole('link', { name: 'Восстановить пароль', exact: true }),
+          ).toBeVisible()
         }
       })
     }

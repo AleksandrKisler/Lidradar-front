@@ -57,24 +57,27 @@ async function openWorkspace(): Promise<void> {
   </UiCard>
   <div v-else>
     <UiPageIntro
+      class="access-intro"
       title="Принять приглашение"
-      description="Введите код, который передал владелец организации. Она появится в списке рабочих пространств с ролью, которую назначил владелец."
+      description="Введите код от владельца. Организация появится в ваших рабочих пространствах с назначенной вам ролью."
+      description-mobile="Вы получите доступ к организации с ролью, которую назначил владелец."
     />
-    <UiCard :padded="false" class="p-[19px] md:p-[27px]">
+    <UiCard :padded="false" class="max-md:border-0 max-md:bg-transparent md:p-6">
       <AcceptInvitationForm :loading="loading" @accepted="accepted = $event" />
     </UiCard>
-    <p class="mt-[42px] text-sm leading-5 text-secondary">
+    <p class="mt-6 text-center text-[15px] leading-[22px] text-secondary md:mt-7">
       <RouterLink
         v-if="loading || session.memberships.length > 0"
         :to="{ name: 'workspaces' }"
-        class="text-link hover:underline"
+        class="inline-flex min-h-11 items-center font-semibold text-link hover:underline"
       >
-        Вернуться к рабочим пространствам
+        <span class="md:hidden">К рабочим пространствам</span>
+        <span class="hidden md:inline">Вернуться к рабочим пространствам</span>
       </RouterLink>
       <RouterLink
         v-else-if="session.canCreateOrganization"
         :to="{ name: 'onboarding-company' }"
-        class="text-link hover:underline"
+        class="inline-flex min-h-11 items-center font-semibold text-link hover:underline"
       >
         Создать свою организацию
       </RouterLink>

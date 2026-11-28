@@ -115,7 +115,12 @@ function useAnotherAddress(): void {
     <UiButton variant="secondary" block @click="useAnotherAddress">Ввести другой адрес</UiButton>
   </div>
   <form v-else ref="formEl" class="flex flex-col gap-4" novalidate @submit.prevent="onSubmit">
-    <UiField v-slot="{ id, describedBy, invalid }" label="Электронная почта" :error="errors.email">
+    <UiField
+      v-slot="{ id, describedBy, invalid }"
+      label="Электронная почта"
+      description-class="font-semibold text-[#9d293b]!"
+      :error="errors.email"
+    >
       <UiInput
         :id="id"
         v-model="email"
@@ -128,6 +133,7 @@ function useAnotherAddress(): void {
         :invalid="invalid"
         :maxlength="254"
         :disabled="isSubmitting"
+        class="md:disabled:bg-panel md:disabled:opacity-100"
       />
     </UiField>
 

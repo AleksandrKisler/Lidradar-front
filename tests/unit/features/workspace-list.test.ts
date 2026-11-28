@@ -119,7 +119,9 @@ describe('WorkspaceList: выбор рабочего пространства', 
     expect(wrapper.find('ul').exists()).toBe(false)
     expect(wrapper.find('button').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Студия')
-    expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe('Загрузка')
+    expect(wrapper.get('[role="status"]').attributes('aria-label')).toBe(
+      'Загрузка списка рабочих пространств',
+    )
     wrapper.unmount()
   })
 })

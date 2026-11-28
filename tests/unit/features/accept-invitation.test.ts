@@ -85,10 +85,10 @@ describe('AcceptInvitationForm', () => {
     expect(wrapper.text()).toContain(message)
     expect(wrapper.text()).not.toContain('no such code')
     expect(input.attributes('aria-invalid')).toBe('true')
-    // Подсказка о формате остаётся рядом с ошибкой, обе связаны с полем.
+    // Ошибка заменяет подсказку и остаётся связанной с полем.
     const described = input.attributes('aria-describedby')!.split(' ')
-    expect(described).toHaveLength(2)
-    expect(wrapper.get(`[id="${described[1]}"]`).text()).toBe(message)
+    expect(described).toHaveLength(1)
+    expect(wrapper.get(`[id="${described[0]}"]`).text()).toBe(message)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(wrapper.emitted('accepted')).toBeUndefined()
     wrapper.unmount()

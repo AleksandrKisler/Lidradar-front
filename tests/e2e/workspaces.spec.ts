@@ -113,6 +113,53 @@ test.describe('несколько организаций (US-M01-08)', () => {
   })
 })
 
+test('AC-M01-08-13: cold GET 503 восстанавливает список тем же чтением', async ({ page }) => {
+  await mockTwoOrganizations(page)
+  let reads = 0
+  let adminReads = 0
+  let releaseRetry!: () => void
+  const retryResponse = new Promise<void>((resolve) => {
+    releaseRetry = resolve
+  })
+  await page.route('**/api/v1/admin/me', (route) => {
+    adminReads += 1
+    return route.fallback()
+  })
+  await page.route('**/api/v1/auth/me', async (route) => {
+    reads += 1
+    if (reads === 1)
+      return json(route, 503, { error: { code: 'UNAVAILABLE', message: '', traceId: 'offline' } })
+    await retryResponse
+    return route.fallback()
+  })
+  try {
+    await page.goto('/workspaces')
+    await expect(page.getByRole('alert')).toContainText('Не удалось загрузить пространства')
+    await expect(page.getByRole('list', { name: 'Рабочие пространства' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Аккаунт' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Выйти' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Администрирование' })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Повторить' }).click()
+    await expect(
+      page.getByRole('status', { name: 'Загрузка списка рабочих пространств' }),
+    ).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Выберите рабочее пространство' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Аккаунт' })).toHaveCount(0)
+    expect(adminReads).toBe(0)
+  } finally {
+    releaseRetry()
+  }
+  const list = page.getByRole('list', { name: 'Рабочие пространства' })
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.getByText('Владелец')).toBeVisible()
+  await expect(list.getByText('Менеджер')).toBeVisible()
+  await expect(list.locator('[aria-current="true"]')).toHaveCount(0)
+  await expect(page).toHaveURL(/\/workspaces$/)
+  await expect(page.getByRole('link', { name: 'Аккаунт' })).toBeVisible()
+  expect(reads).toBe(2)
+})
+
 test.describe('приглашение (US-M01-08, US-M02-07)', () => {
   test('без членств и без права создавать организацию: подсказка вместо формы, раздел компании недоступен', async ({
     page,

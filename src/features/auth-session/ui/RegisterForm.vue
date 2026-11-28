@@ -51,6 +51,11 @@ const emit = defineEmits<{
   'retry-session': []
 }>()
 
+const recoveryLinks = [
+  { route: 'login', label: 'Войти' },
+  { route: 'forgot-password', label: 'Восстановить пароль' },
+]
+
 const closed = computed(() => props.variant === 'closed')
 const busy = computed(() => ['submitting', 'account-created', 'reconciling'].includes(props.status))
 const locked = computed(() => ['session-error', 'outcome-unknown'].includes(props.status))
@@ -154,50 +159,54 @@ onMounted(() => {
   }
 })
 
-/** Отключённое поле закрытой формы (UI Kit `State=Disabled`, 665:3946). */
-const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-ink'
+/** Отключённое поле формы (UI Kit `State=Disabled`, 665:3946). */
+const inactiveField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-ink'
 </script>
 
 <template>
-  <form v-if="loading" class="flex flex-col gap-4" role="status" aria-label="Загрузка">
-    <div class="flex flex-col gap-2">
-      <p class="text-base leading-5 font-medium text-ink">Имя</p>
-      <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
-    </div>
-    <div class="flex flex-col gap-2">
-      <p class="text-base leading-5 font-medium text-ink">Электронная почта</p>
-      <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
-    </div>
-    <div class="flex flex-col gap-2">
-      <p class="text-base leading-5 font-medium text-ink">Пароль</p>
-      <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
-      <p class="text-note text-secondary">Не меньше {{ PASSWORD_MIN_LENGTH }} символов.</p>
-    </div>
-    <div
-      class="flex h-input items-center justify-center rounded-button bg-panel text-field leading-[22px] font-semibold text-ink"
-    >
-      Создать аккаунт
-    </div>
-    <p class="text-note leading-[22px] text-secondary">
-      Создавая аккаунт, вы принимаете
-      <a
-        href="/legal/terms.html"
-        target="_blank"
-        rel="noopener"
-        class="font-medium text-link hover:underline"
-        >Пользовательское соглашение</a
+  <div v-if="loading" class="flex flex-col gap-6">
+    <slot name="header" />
+    <form class="flex flex-col gap-4" role="status" aria-label="Загрузка">
+      <div class="flex flex-col gap-2">
+        <p class="text-base leading-5 font-medium text-ink">Имя</p>
+        <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
+      </div>
+      <div class="flex flex-col gap-2">
+        <p class="text-base leading-5 font-medium text-ink">Электронная почта</p>
+        <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
+      </div>
+      <div class="flex flex-col gap-2">
+        <p class="text-base leading-5 font-medium text-ink">Пароль</p>
+        <div class="h-input rounded-field bg-line motion-safe:animate-pulse" />
+        <p class="text-note text-secondary">Не меньше {{ PASSWORD_MIN_LENGTH }} символов.</p>
+      </div>
+      <div
+        class="flex h-input items-center justify-center rounded-button bg-panel text-field leading-[22px] font-semibold text-ink"
       >
-      и подтверждаете, что ознакомились с
-      <a
-        href="/legal/privacy.html"
-        target="_blank"
-        rel="noopener"
-        class="font-medium text-link hover:underline"
-        >Политикой обработки персональных данных</a
-      >.
-    </p>
-  </form>
+        Создать аккаунт
+      </div>
+      <p class="text-note leading-[22px] text-secondary">
+        Создавая аккаунт, вы принимаете
+        <a
+          href="/legal/terms.html"
+          target="_blank"
+          rel="noopener"
+          class="font-medium text-link hover:underline"
+          >Пользовательское соглашение</a
+        >
+        и подтверждаете, что ознакомились с
+        <a
+          href="/legal/privacy.html"
+          target="_blank"
+          rel="noopener"
+          class="font-medium text-link hover:underline"
+          >Политикой обработки персональных данных</a
+        >.
+      </p>
+    </form>
+  </div>
   <div v-else class="flex flex-col gap-6">
+    <slot v-if="feedback?.kind !== 'unknown'" name="header" />
     <div
       v-if="feedback"
       ref="feedbackEl"
@@ -216,19 +225,21 @@ const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-i
       >
         {{ feedback.text }}
       </UiAlert>
-      <UiAlert v-else-if="feedback.kind === 'unknown'" tone="warning">
-        <p>Не удалось получить результат регистрации. Попробуйте войти или восстановить пароль.</p>
-        <p class="mt-2 flex flex-wrap gap-x-6 gap-y-1">
-          <RouterLink :to="{ name: 'login' }" class="font-medium text-link hover:underline"
-            >Войти</RouterLink
-          >
+      <template v-else-if="feedback.kind === 'unknown'">
+        <UiAlert tone="warning" icon="error" title="Результат регистрации неизвестен">
+          Не удалось получить результат регистрации. Попробуйте войти или восстановить пароль.
+        </UiAlert>
+        <div class="mt-2 flex flex-wrap gap-x-4 md:hidden">
           <RouterLink
-            :to="{ name: 'forgot-password' }"
-            class="font-medium text-link hover:underline"
-            >Восстановить пароль</RouterLink
+            v-for="link in recoveryLinks"
+            :key="link.route"
+            :to="{ name: link.route }"
+            class="inline-flex min-h-11 items-center text-note font-semibold text-link hover:underline"
           >
-        </p>
-      </UiAlert>
+            {{ link.label }}
+          </RouterLink>
+        </div>
+      </template>
       <UiAlert v-else tone="warning" title="Аккаунт создан">
         <p>Не удалось загрузить сессию. Повторите загрузку — регистрироваться заново не нужно.</p>
         <UiButton class="mt-3" variant="secondary" size="sm" @click="emit('retry-session')"
@@ -237,6 +248,7 @@ const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-i
       </UiAlert>
     </div>
 
+    <slot v-if="feedback?.kind === 'unknown'" name="header" />
     <form ref="formEl" class="flex flex-col gap-4" novalidate @submit.prevent="onSubmit">
       <UiField v-slot="{ id, describedBy, invalid }" label="Имя" :error="errors.displayName">
         <UiInput
@@ -249,12 +261,13 @@ const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-i
           :invalid="invalid"
           :maxlength="200"
           :disabled="fieldsDisabled"
-          :class="closed ? closedField : ''"
+          :class="fieldsDisabled ? inactiveField : ''"
         />
       </UiField>
       <UiField
         v-slot="{ id, describedBy, invalid }"
         label="Электронная почта"
+        description-class="font-semibold text-[#9d293b]!"
         :error="errors.email"
       >
         <UiInput
@@ -269,7 +282,7 @@ const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-i
           :invalid="invalid"
           :maxlength="254"
           :disabled="fieldsDisabled"
-          :class="closed ? closedField : ''"
+          :class="fieldsDisabled ? inactiveField : ''"
         />
       </UiField>
       <UiField
@@ -279,7 +292,7 @@ const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-i
         :description="`Не меньше ${PASSWORD_MIN_LENGTH} символов.`"
         :error="errors.password"
       >
-        <div :class="closed ? '[&_button]:opacity-100' : ''">
+        <div :class="fieldsDisabled ? '[&_button]:opacity-100' : ''">
           <UiPasswordInput
             :id="id"
             v-model="password"
@@ -290,7 +303,7 @@ const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-i
             :described-by="describedBy"
             :invalid="invalid"
             :disabled="fieldsDisabled"
-            :class="closed ? closedField : ''"
+            :class="fieldsDisabled ? inactiveField : ''"
           />
         </div>
       </UiField>
@@ -304,7 +317,7 @@ const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-i
         block
         :loading="busy"
         :disabled="closed || locked || waiting"
-        :class="closed ? 'disabled:bg-panel disabled:text-ink disabled:opacity-100' : ''"
+        :class="closed || locked ? 'disabled:bg-panel disabled:text-ink disabled:opacity-100' : ''"
       >
         <!-- Figma «Отправка»: «Создаём аккаунт…», доступное имя остаётся «Создать аккаунт». -->
         <template v-if="busy">
@@ -332,5 +345,18 @@ const closedField = 'disabled:bg-panel! disabled:opacity-100! placeholder:text-i
         >.
       </p>
     </form>
+    <div
+      v-if="feedback?.kind === 'unknown'"
+      class="hidden flex-wrap gap-x-4 border-t border-line pt-2 md:flex"
+    >
+      <RouterLink
+        v-for="link in recoveryLinks"
+        :key="link.route"
+        :to="{ name: link.route }"
+        class="inline-flex min-h-11 items-center text-note font-semibold text-link hover:underline"
+      >
+        {{ link.label }}
+      </RouterLink>
+    </div>
   </div>
 </template>

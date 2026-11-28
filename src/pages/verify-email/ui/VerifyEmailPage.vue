@@ -146,7 +146,7 @@ function proceed(): void {
     </template>
 
     <template v-else>
-      <AuthCardHeader eyebrow="Подтверждение почты" title="Подтверждение почты" />
+      <AuthCardHeader title="Подтверждение почты" />
       <div class="flex flex-col gap-4">
         <UiAlert tone="danger" :title="failureView().title">
           {{ failureView().description }}

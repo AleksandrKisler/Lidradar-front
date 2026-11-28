@@ -16,7 +16,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { test, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 
 const REVISION = process.env.US_M01_01_REVISION ?? 'local'
 const ROOT = resolve(process.env.VISUAL_OUT ?? 'artifacts/frontend-v2', 'us-m01-01', REVISION)
@@ -124,7 +124,8 @@ async function fillAccount(
 async function toDetails(page: Page): Promise<void> {
   await page.goto('/register?flow=invite')
   await page.getByLabel('Код приглашения').fill(CODE)
-  await page.getByText('Приглашение проверено. Заполните данные для создания аккаунта.').waitFor()
+  await visible(page.getByText('Приглашение проверено', { exact: true }))
+  await visible(page.getByText('Заполните данные для создания аккаунта.', { exact: true }))
 }
 
 const visible = async (locator: Locator) => locator.waitFor({ state: 'visible' })
@@ -150,6 +151,11 @@ const STATES: Record<string, (page: Page) => Promise<void>> = {
     await mock(page)
     await page.goto('/register?flow=invite')
     await codeMessage(page, 'Код проверится автоматически после ввода.')
+    const wide = page.viewportSize()!.width >= 768
+    await expect(page.getByLabel('Код приглашения', { exact: true })).toHaveAttribute(
+      'placeholder',
+      wide ? 'Вставьте код приглашения' : 'Вставьте код',
+    )
   },
   'b2-empty': async (page) => {
     await mock(page)
@@ -173,7 +179,7 @@ const STATES: Record<string, (page: Page) => Promise<void>> = {
   'b2-skeleton': async (page) => {
     await mock(page, { me: 'pending' })
     await page.goto('/register?flow=invite')
-    await visible(page.getByText('Загружаем форму…'))
+    await visible(page.getByText('Код проверится автоматически после ввода.'))
   },
   'b2-403': async (page) => {
     await mock(page, { check: (route) => json(route, 403, failure('INVITATION_INVALID')) })

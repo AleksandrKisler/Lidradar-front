@@ -11,6 +11,7 @@
  * там же, где находится пользователь.
  */
 import { computed, onMounted, ref, useId, watch } from 'vue'
+import { useMediaQuery } from '@/shared/lib'
 import { UiIcon, UiInput, UiSpinner } from '@/shared/ui'
 import invitationArrow from './assets/invitation-arrow.svg?no-inline'
 import { INVITATION_CODE_MESSAGES } from '../model/schemas'
@@ -37,6 +38,7 @@ const emit = defineEmits<{
   check: []
 }>()
 
+const wide = useMediaQuery('(min-width: 768px)')
 const id = useId()
 const messageId = `${id}-message`
 const fieldEl = ref<HTMLDivElement | null>(null)
@@ -122,14 +124,21 @@ onMounted(() => {
 <template>
   <div v-if="loading" class="flex flex-col gap-2" role="status" aria-label="Загрузка">
     <p class="text-base leading-5 font-medium text-ink">Код приглашения</p>
-    <div class="relative h-input rounded-field border border-line bg-canvas">
+    <div
+      class="relative h-input rounded-field border border-line bg-canvas md:border-transparent md:bg-line"
+    >
       <span class="absolute top-px right-px flex size-11 items-center justify-center">
-        <span class="flex size-9 items-center justify-center rounded-lg bg-line text-muted">
+        <span
+          class="flex size-9 items-center justify-center rounded-lg bg-line text-muted md:bg-panel"
+        >
           <UiIcon name="arrow-forward" class="size-5" />
         </span>
       </span>
     </div>
-    <p class="text-base leading-[22px] text-secondary">Загружаем форму…</p>
+    <p class="text-base leading-[22px] text-secondary">
+      43 символа. Скопируйте и вставьте код целиком.<br />
+      Код проверится автоматически после ввода.
+    </p>
   </div>
   <form v-else class="flex flex-col gap-2" novalidate @submit.prevent="onSubmit">
     <label :for="id" class="text-base leading-5 font-medium text-ink">Код приглашения</label>
@@ -143,7 +152,7 @@ onMounted(() => {
         autocapitalize="off"
         autocorrect="off"
         enterkeyhint="go"
-        placeholder="Вставьте код приглашения"
+        :placeholder="wide ? 'Вставьте код приглашения' : 'Вставьте код'"
         :maxlength="128"
         :invalid="invalid"
         :described-by="messageId"
@@ -187,7 +196,11 @@ onMounted(() => {
     </div>
     <div
       :id="messageId"
-      :class="['invitation-code-message', messageTone[message.tone]]"
+      :class="[
+        'invitation-code-message',
+        status === 'format' ? 'font-semibold text-[#9d293b]' : messageTone[message.tone],
+        { 'invitation-code-message-ready': status === 'idle' },
+      ]"
       data-testid="invitation-code-message"
     >
       <p v-for="line in message.lines" :key="line">{{ line }}</p>
@@ -206,6 +219,10 @@ onMounted(() => {
   .invitation-code-message {
     min-height: 88px;
     font-size: 16px;
+  }
+  .invitation-code-message-ready {
+    min-height: 66px;
+    font-size: 15px;
   }
 }
 @media (max-width: 359px) {

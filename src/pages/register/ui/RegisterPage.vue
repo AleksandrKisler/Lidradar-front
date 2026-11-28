@@ -2,7 +2,7 @@
 /**
  * Регистрация US-M01-01 на одном маршруте `/register` (Figma 691:3945 и сетки 461:5460/5475/5490):
  * A — открытая регистрация, B2 — код приглашения, B3 — данные после проверенного кода,
- * C — общая регистрация закрыта (warning над карточкой). Переходы, проверка кода, контекст
+ * C — общая регистрация закрыта (warning внутри карточки). Переходы, проверка кода, контекст
  * приглашения и результат отправки — в `useRegistrationFlow`; форма данных общая для A/B3/C.
  *
  * `loading` — каркас до первичной загрузки сессии (`App.vue`). В этом режиме модель не создаётся:
@@ -41,7 +41,7 @@ const skeleton = computed(
 const isCodeStep = computed(() => view.value === 'invite-code')
 const busy = computed(() => flow?.submitBusy.value ?? false)
 
-const title = computed(() => (isCodeStep.value ? 'Регистрация по приглашению' : 'Создать аккаунт'))
+const unknownOutcome = computed(() => flow?.submitStatus.value === 'outcome-unknown')
 
 /** Ссылка к шагу приглашения: в A/C и при сбое режима — переход на B2, в B3 — сброс проверки. */
 const switchLink = computed(() => {
@@ -81,43 +81,32 @@ const announcement = computed(() =>
     class="registration-vnext flex flex-col gap-6"
     :class="isCodeStep ? 'registration-code-step' : ''"
   >
-    <UiAlert v-if="view === 'closed'" tone="warning" icon="error" title="Регистрация закрыта">
-      Доступ только по приглашению.
-    </UiAlert>
-    <UiAlert v-if="view === 'invite-details'" tone="success" title="Приглашение проверено">
-      Заполните данные для создания аккаунта.
-    </UiAlert>
     <UiCard :padded="false" class="auth-card flex flex-col gap-6 p-6 md:p-8">
-      <div class="flex flex-col gap-2">
-        <h1 class="text-metric font-semibold text-ink">{{ title }}</h1>
-        <p v-if="skeleton && !isCodeStep" class="text-base text-secondary">
-          Загружаем форму регистрации…
-        </p>
-        <p v-else-if="isCodeStep" class="text-base text-secondary">
+      <UiAlert v-if="view === 'closed'" tone="warning" icon="error" title="Регистрация закрыта">
+        Доступ только по приглашению.
+      </UiAlert>
+      <UiAlert
+        v-if="view === 'invite-details' && !unknownOutcome"
+        tone="success"
+        title="Приглашение проверено"
+      >
+        Заполните данные для создания аккаунта.
+      </UiAlert>
+      <div v-if="isCodeStep" class="flex flex-col gap-2">
+        <h1 class="text-metric font-semibold text-ink">Регистрация по приглашению</h1>
+        <p class="text-base text-secondary">
           Вставьте код приглашения. Мы проверим его автоматически, и вы сможете создать аккаунт.
         </p>
-        <p v-else-if="view === 'open'" class="text-base text-secondary">
-          Заполните имя, электронную почту и пароль, чтобы создать аккаунт.
-        </p>
-        <div v-if="switchLink" class="flex h-[46px] items-center">
-          <template v-if="!switchActive">
-            <span class="text-note font-semibold text-link opacity-45">{{ switchLink }}</span>
-          </template>
-          <button
-            v-else-if="view === 'invite-details'"
-            type="button"
-            class="text-left text-note font-semibold text-link hover:underline"
-            @click="flow?.useOtherInvitation()"
-          >
-            {{ switchLink }}
-          </button>
-          <RouterLink
-            v-else-if="flow"
-            :to="flow.inviteLocation.value"
-            class="text-note font-semibold text-link hover:underline"
-            >{{ switchLink }}</RouterLink
-          >
-        </div>
+      </div>
+      <div v-else-if="view === 'mode-error' && flow" class="flex flex-col gap-2">
+        <h1 class="text-metric font-semibold text-ink">Создать аккаунт</h1>
+        <RouterLink
+          v-if="switchActive"
+          :to="flow.inviteLocation.value"
+          class="flex h-[46px] items-center text-note font-semibold text-link hover:underline"
+        >
+          {{ switchLink }}
+        </RouterLink>
       </div>
 
       <InvitationCodeForm
@@ -150,9 +139,39 @@ const announcement = computed(() =>
         @edit="flow?.onDraftEdited()"
         @submit="(values) => flow?.submit(values)"
         @retry-session="flow?.retrySession()"
-      />
+      >
+        <template #header>
+          <div class="flex flex-col gap-2">
+            <h1 class="text-metric font-semibold text-ink">Создать аккаунт</h1>
+            <p v-if="skeleton" class="text-base text-secondary">Загружаем форму регистрации…</p>
+            <p v-else-if="view === 'open'" class="text-base text-secondary">
+              Заполните имя, электронную почту и пароль, чтобы создать аккаунт.
+            </p>
+            <div v-if="switchLink" class="flex h-[46px] items-center">
+              <template v-if="!switchActive">
+                <span class="text-note font-semibold text-link opacity-45">{{ switchLink }}</span>
+              </template>
+              <button
+                v-else-if="view === 'invite-details'"
+                type="button"
+                class="text-left text-note font-semibold text-link hover:underline"
+                @click="flow?.useOtherInvitation()"
+              >
+                {{ switchLink }}
+              </button>
+              <RouterLink
+                v-else-if="flow"
+                :to="flow.inviteLocation.value"
+                class="text-note font-semibold text-link hover:underline"
+                >{{ switchLink }}</RouterLink
+              >
+            </div>
+          </div>
+        </template>
+      </RegisterForm>
 
       <p
+        v-if="!unknownOutcome"
         class="register-signin flex min-h-[46px] items-center justify-center text-center text-note text-secondary"
       >
         <span

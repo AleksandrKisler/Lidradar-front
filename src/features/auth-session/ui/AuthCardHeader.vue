@@ -5,7 +5,7 @@
  * `danger` окрашивает надпись в красный — признак отклонённой ссылки.
  */
 defineProps<{
-  eyebrow: string
+  eyebrow?: string
   title: string
   description?: string | undefined
   danger?: boolean | undefined
@@ -15,6 +15,7 @@ defineProps<{
 <template>
   <div class="flex flex-col gap-1.5">
     <p
+      v-if="eyebrow"
       data-testid="auth-eyebrow"
       :class="['text-[15px] leading-[22px] font-semibold', danger ? 'text-danger' : 'text-ink']"
     >

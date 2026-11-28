@@ -19,6 +19,7 @@ const props = defineProps<{
   loading?: boolean
   backTo?: RouteLocationRaw | undefined
   account?: boolean
+  access?: boolean
 }>()
 
 const session = useSessionStore()
@@ -45,7 +46,11 @@ function onLoggedOut({ confirmed }: { confirmed: boolean }): void {
 
 <template>
   <header
-    :class="{ 'account-header-back': backTo, 'account-header-profile': account }"
+    :class="{
+      'account-header-back': backTo,
+      'account-header-profile': account,
+      'account-header-access': access,
+    }"
     class="account-header flex min-h-20 items-center justify-between gap-4 px-4 py-3 md:px-8 lg:px-12"
   >
     <div class="account-header-brand flex shrink-0 items-center gap-3">
@@ -61,7 +66,7 @@ function onLoggedOut({ confirmed }: { confirmed: boolean }): void {
         class="account-brand flex shrink-0 items-center gap-2.5 text-xl leading-7 font-semibold text-ink"
         :class="account ? 'gap-3!' : undefined"
       >
-        <span v-if="account" class="grid size-7 place-items-center">
+        <span v-if="account || access" class="grid size-7 place-items-center">
           <img :src="accountRadar" alt="" />
         </span>
         <UiIcon v-else name="radar" class="size-7" />LidRadar
@@ -74,7 +79,7 @@ function onLoggedOut({ confirmed }: { confirmed: boolean }): void {
       <RouterLink
         v-if="isPlatformAdmin"
         :to="{ name: 'admin-overview' }"
-        class="text-link hover:underline"
+        class="account-header-admin text-link hover:underline"
       >
         Администрирование
       </RouterLink>
@@ -120,6 +125,50 @@ function onLoggedOut({ confirmed }: { confirmed: boolean }): void {
 </template>
 
 <style scoped>
+.account-header-access .account-header-nav {
+  column-gap: 12px;
+}
+.account-header-access .account-header-brand {
+  gap: 12px;
+}
+.account-header-access .account-header-brand :deep(img) {
+  transform: scale(1.4);
+}
+.account-header-access [data-testid='account-link'],
+.account-header-access .account-header-nav :deep(button) {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 8px;
+  font-weight: 400;
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .account-header-access {
+    min-height: 72px;
+  }
+}
+@media (max-width: 767px) {
+  .account-header-access {
+    min-height: 66px;
+    gap: 8px;
+    padding: 10px 16px 0 24px;
+  }
+  .account-header-access .account-header-name {
+    display: none;
+  }
+  .account-header-access .account-header-nav {
+    column-gap: 2px;
+  }
+  .account-header-access .account-header-admin {
+    flex-basis: 100%;
+    text-align: right;
+  }
+  .account-header-access .account-header-nav :deep(button) {
+    padding-inline: 8px;
+  }
+}
+
 .account-header-profile .account-header-nav {
   column-gap: 20px;
   font-size: 15px;

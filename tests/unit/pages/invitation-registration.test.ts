@@ -155,17 +155,19 @@ describe('страницы регистрации по приглашениям'
     wrapper.unmount()
   })
 
-  it('обычный /register в invite_only: warning над карточкой, форма недоступна, ссылки активны', async () => {
+  it('обычный /register в invite_only: warning внутри карточки над заголовком, форма недоступна, ссылки активны', async () => {
     registrationApi('invite_only')
     const { wrapper } = await mountRegister('/register')
     const warning = wrapper.get('[role="alert"]')
     expect(warning.text()).toContain('Регистрация закрыта')
     expect(warning.text()).toContain('Доступ только по приглашению.')
-    // Warning — сосед карточки и стоит перед ней, а не внутри формы.
+    // Баннер в карточке перед заголовком и вне формы.
     const card = wrapper.get('h1').element.closest('.rounded-card')!
-    expect(card.contains(warning.element)).toBe(false)
+    expect(card.contains(warning.element)).toBe(true)
+    expect(wrapper.get('form').element.contains(warning.element)).toBe(false)
     expect(
-      warning.element.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+      warning.element.compareDocumentPosition(wrapper.get('h1').element) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
     expect(wrapper.text()).not.toContain('Заполните имя')
     expect(wrapper.text()).not.toContain('Приглашение проверено')
@@ -184,9 +186,7 @@ describe('страницы регистрации по приглашениям'
     const calls = registrationApi()
     const { wrapper } = await mountRegister('/register?flow=invite')
     expect(wrapper.get('h1').text()).toBe('Регистрация по приглашению')
-    expect(wrapper.get('input[name="invite-code"]').attributes('placeholder')).toBe(
-      'Вставьте код приглашения',
-    )
+    expect(wrapper.get('input[name="invite-code"]').attributes('placeholder')).toBe('Вставьте код')
     expect(calls).toEqual([])
     wrapper.unmount()
   })
@@ -213,9 +213,9 @@ describe('страницы регистрации по приглашениям'
       ([key]) => key,
     )
     expect(touched.filter((key) => String(key).includes('invitation'))).toEqual([])
-    // Каркас B2 по адресу: подпись поля и «Загружаем форму…», без поля ввода.
+    // Каркас B2 по адресу: подпись поля и подсказка формата, без поля ввода.
     expect(wrapper.text()).toContain('Регистрация по приглашению')
-    expect(wrapper.text()).toContain('Загружаем форму…')
+    expect(wrapper.text()).toContain('Код проверится автоматически после ввода.')
     expect(wrapper.find('input').exists()).toBe(false)
     wrapper.unmount()
 
@@ -258,7 +258,7 @@ describe('страницы регистрации по приглашениям'
     await settle()
     await settle()
     // Каркас B2: запросов режима и проверки нет, адрес с кодом не тронут.
-    expect(wrapper.text()).toContain('Загружаем форму…')
+    expect(wrapper.text()).toContain('Код проверится автоматически после ввода.')
     expect(calls).toEqual([])
     finishBoot(new ApiError({ httpStatus: 401, code: 'UNAUTHENTICATED' }))
     await navigation

@@ -5,7 +5,7 @@
  * Ошибка сети или сервера на старте не считается выходом из системы —
  * предлагается повтор, после которого выполняется исходный переход.
  */
-import { defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { UiErrorState, UiSpinner } from '@/shared/ui'
 // Каркас входа нужен только при первой загрузке на /login: остаётся отдельными чанками.
@@ -66,6 +66,13 @@ if (initialOnboardingStep) {
 }
 const plainSkeletonPage =
   plainSkeletonPages[window.location.pathname as keyof typeof plainSkeletonPages] ?? null
+const isInitialWorkspaces = window.location.pathname === '/workspaces'
+const showWorkspacesReadError = computed(
+  () => isInitialWorkspaces && session.status === 'error' && !retrying.value,
+)
+const showPlainBoot = computed(
+  () => !session.booted || (isInitialWorkspaces && (session.status === 'error' || retrying.value)),
+)
 
 async function retry(): Promise<void> {
   retrying.value = true
@@ -82,8 +89,14 @@ async function retry(): Promise<void> {
   <AuthLayout v-if="!session.booted && skeletonPage">
     <component :is="skeletonPage" loading />
   </AuthLayout>
-  <PlainLayout v-else-if="!session.booted && plainSkeletonPage" loading>
-    <component :is="plainSkeletonPage" loading />
+  <PlainLayout v-else-if="showPlainBoot && plainSkeletonPage" loading>
+    <WorkspacesPage
+      v-if="isInitialWorkspaces"
+      :loading="!showWorkspacesReadError"
+      :load-failed="showWorkspacesReadError"
+      @retry-load="retry"
+    />
+    <component :is="plainSkeletonPage" v-else loading />
   </PlainLayout>
   <OnboardingLayout
     v-else-if="initialOnboardingPending && initialOnboardingStep && session.status !== 'error'"

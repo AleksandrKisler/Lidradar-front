@@ -131,6 +131,9 @@ const registration = computed(() => route.name === 'register')
   box-shadow: none;
   background: transparent;
 }
+:deep(.ui-button[aria-busy='true'] > svg) {
+  order: 1;
+}
 @media (min-width: 768px) {
   .auth-layout {
     padding: 32px;
@@ -213,6 +216,25 @@ const registration = computed(() => route.name === 'register')
   .radar-core {
     left: 136px;
     top: 136px;
+  }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .auth-footer {
+    display: flex;
+    width: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 16px;
+  }
+  .auth-legal {
+    display: flex;
+    flex-flow: row wrap;
+    gap: 0 24px;
+    font-weight: 600;
+  }
+  .auth-layout :deep(.auth-card-legal) {
+    display: none;
   }
 }
 @media (min-width: 1024px) {

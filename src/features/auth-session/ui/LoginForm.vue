@@ -115,6 +115,7 @@ async function onSubmit(event?: Event): Promise<void> {
       <UiField
         v-slot="{ id, describedBy, invalid }"
         label="Электронная почта"
+        description-class="font-semibold text-[#9d293b]!"
         :error="errors.email"
       >
         <UiInput
@@ -132,7 +133,12 @@ async function onSubmit(event?: Event): Promise<void> {
         />
       </UiField>
       <div>
-        <UiField v-slot="{ id, describedBy, invalid }" label="Пароль" :error="errors.password">
+        <UiField
+          v-slot="{ id, describedBy, invalid }"
+          label="Пароль"
+          description-class="font-semibold text-[#9d293b]!"
+          :error="errors.password"
+        >
           <UiPasswordInput
             :id="id"
             v-model="password"

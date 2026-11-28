@@ -127,11 +127,13 @@ const submitLabel = computed(() =>
         :described-by="describedBy"
         :invalid="invalid"
         :disabled="isSubmitting"
+        class="md:disabled:bg-panel md:disabled:opacity-100"
       />
     </UiField>
     <UiField
       v-slot="{ id, describedBy, invalid }"
       label="Повторите пароль"
+      description-class="md:font-semibold md:text-[#9d293b]!"
       :error="errors.confirmation"
     >
       <UiPasswordInput
@@ -144,6 +146,7 @@ const submitLabel = computed(() =>
         :described-by="describedBy"
         :invalid="invalid"
         :disabled="isSubmitting"
+        class="md:disabled:bg-panel md:disabled:opacity-100"
       />
     </UiField>
 

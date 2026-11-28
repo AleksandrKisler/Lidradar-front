@@ -6,14 +6,16 @@
  */
 import { isNavigationFailure, NavigationFailureType, useRoute, useRouter } from 'vue-router'
 import { sanitizeReturnPath } from '@/shared/lib'
-import { UiPageIntro } from '@/shared/ui'
+import { UiAlert, UiButton, UiIcon, UiPageIntro } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { WorkspaceList } from '@/features/select-workspace'
 
 defineProps<{
   /** Первичная загрузка: каркас списка без данных (Figma «Первичная загрузка»). */
   loading?: boolean
+  loadFailed?: boolean
 }>()
+const emit = defineEmits<{ retryLoad: [] }>()
 
 const route = useRoute()
 const router = useRouter()
@@ -36,15 +38,28 @@ async function openTarget(): Promise<void> {
 <template>
   <div>
     <UiPageIntro
+      class="access-intro"
       narrow
       title="Выберите рабочее пространство"
       description="Данные организаций разделены. Выберите пространство, с которым хотите работать сейчас."
+      description-mobile="У каждой организации свои данные."
     />
-    <WorkspaceList :loading="loading" :open="openTarget" />
+    <div v-if="loadFailed" class="flex flex-col gap-4">
+      <UiAlert tone="danger" title="Не удалось загрузить пространства">
+        Проверьте подключение и обновите список.
+      </UiAlert>
+      <UiButton
+        class="w-full min-h-10 h-10! md:h-input! md:w-auto md:self-start"
+        @click="emit('retryLoad')"
+      >
+        Повторить
+      </UiButton>
+    </div>
+    <WorkspaceList v-else :loading="loading" :open="openTarget" />
     <div
-      class="mt-[26px] flex flex-col items-center gap-2 border-t border-hairline pt-6 text-center text-sm leading-5 text-secondary md:mt-9 md:gap-0 md:pt-[27px]"
+      class="mt-6 flex flex-col items-center gap-2 text-center text-[15px] leading-[22px] text-secondary md:mt-7"
     >
-      <p v-if="session.canCreateOrganization && !loading" class="mb-2">
+      <p v-if="session.canCreateOrganization && !loading && !loadFailed">
         Нужно новое пространство?
         <RouterLink
           :to="{ name: 'onboarding-company', query: { new: '1' } }"
@@ -53,10 +68,15 @@ async function openTarget(): Promise<void> {
           Создать организацию
         </RouterLink>
       </p>
-      <p class="flex flex-col items-center gap-5 md:flex-row md:gap-2.5">
-        Получили код от владельца?
-        <RouterLink :to="{ name: 'invitations-accept' }" class="text-link hover:underline">
-          Принять приглашение
+      <p class="flex items-center gap-2">
+        <span class="hidden md:inline">Получили код от владельца?</span>
+        <RouterLink
+          :to="{ name: 'invitations-accept' }"
+          class="inline-flex min-h-11 items-center gap-2 font-semibold text-link hover:underline md:min-h-[46px]"
+        >
+          <span class="md:hidden">Ввести код приглашения</span>
+          <span class="hidden md:inline">Принять приглашение</span>
+          <UiIcon name="arrow-forward" class="hidden size-5 text-brand md:block" />
         </RouterLink>
       </p>
     </div>

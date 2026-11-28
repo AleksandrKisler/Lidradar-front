@@ -4,11 +4,11 @@
  * `200` обязательно перечитывается `/auth/me` — членство не собирается на
  * клиенте из ответа. Неизвестный код (`404`) объясняется нейтрально под полем.
  */
-import { computed, nextTick, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/valibot'
 import { describeError, isApiError } from '@/shared/api'
-import { UiAlert, UiButton, UiField, UiInput } from '@/shared/ui'
+import { UiAlert, UiButton, UiField, UiGlyph, UiInput } from '@/shared/ui'
 import { useSessionStore, type MembershipSummary } from '@/entities/session'
 import { acceptInvitation } from '@/entities/team'
 import { acceptInvitationSchema } from '../model/schema'
@@ -28,6 +28,7 @@ const [code] = defineField('code')
 
 const submitError = ref<unknown>(null)
 const formEl = useTemplateRef<HTMLFormElement>('formEl')
+const codeHelpId = useId()
 /**
  * Код принят (`200`), а перечитать членства не удалось: приглашение уже использовано, повторять
  * отправку кода нельзя — повторяется только чтение `/auth/me`.
@@ -109,49 +110,52 @@ async function retryRefresh(): Promise<void> {
 </script>
 
 <template>
-  <div v-if="loading" class="flex flex-col gap-6" role="status" aria-label="Загрузка">
-    <div class="flex flex-col gap-2.5">
-      <div class="flex h-[22px] items-center"><div class="h-3 w-40 rounded-full bg-line" /></div>
-      <div class="h-[46px] rounded-field bg-line" />
-      <div class="flex flex-col">
-        <div class="flex h-5 items-center">
-          <div class="h-3 w-[322px] max-w-full rounded-full md:w-[336px] bg-line" />
-        </div>
-        <div class="flex h-5 items-center md:hidden">
-          <div class="h-3 w-[216px] rounded-full bg-line" />
-        </div>
-      </div>
+  <div v-if="loading" class="flex flex-col gap-6 md:gap-5" role="status" aria-label="Загрузка">
+    <div class="flex flex-col gap-2">
+      <div class="h-3.5 w-[138px] rounded-full bg-line" />
+      <div class="h-input rounded-field bg-line" />
+      <div class="h-3 w-full max-w-[280px] rounded-full bg-line md:max-w-[220px]" />
+      <div class="h-3 w-[62px] rounded-full bg-line md:hidden" />
     </div>
     <div
-      class="flex flex-col gap-3 border-t border-hairline pt-5 md:flex-row md:items-center md:justify-between"
+      class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:border-t md:border-line md:pt-5"
     >
-      <div class="flex flex-col">
-        <div class="flex h-5 items-center"><div class="h-3 w-36 rounded-full bg-line" /></div>
-        <div class="mt-1 flex h-5 items-center">
-          <div class="h-3 w-[156px] rounded-full bg-line" />
-        </div>
+      <div class="hidden flex-col gap-2 md:flex">
+        <div class="h-3 w-36 rounded-full bg-line" />
+        <div class="h-3 w-[156px] rounded-full bg-line" />
       </div>
-      <div class="h-[46px] rounded-button md:w-[200px] bg-line" />
+      <div class="h-input rounded-button bg-line md:w-[170px]" />
     </div>
   </div>
-  <form v-else ref="formEl" class="flex flex-col gap-6" novalidate @submit.prevent="submit">
+  <form
+    v-else
+    ref="formEl"
+    class="flex flex-col gap-6 md:gap-5"
+    novalidate
+    @submit.prevent="submit"
+  >
     <UiField
       v-slot="{ id, describedBy, invalid }"
       label="Код приглашения"
-      description="43 символа. Скопируйте и вставьте код целиком."
-      roomy
+      :description-class="unknownCode && !errors.code ? 'font-semibold text-[#9d293b]!' : undefined"
       :error="codeError"
     >
       <UiInput
         :id="id"
         v-model="code"
         name="code"
+        placeholder="Вставьте код целиком"
         autocomplete="off"
         spellcheck="false"
-        :described-by="describedBy"
+        :described-by="invalid ? describedBy : codeHelpId"
         :invalid="invalid"
         :disabled="isSubmitting"
+        class="disabled:bg-panel disabled:opacity-100"
       />
+      <p v-if="!invalid" :id="codeHelpId" class="text-secondary">
+        <span class="md:hidden">Одноразовый код из 43 символов действует 7 дней.</span>
+        <span class="hidden md:inline">Код состоит из 43 символов.</span>
+      </p>
     </UiField>
     <UiAlert
       v-if="acceptedMembership && errorView"
@@ -179,13 +183,20 @@ async function retryRefresh(): Promise<void> {
       </template>
     </UiAlert>
     <div
-      class="flex flex-col gap-3 border-t border-hairline pt-5 md:flex-row md:items-center md:justify-between"
+      class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:border-t md:border-line md:pt-5"
     >
-      <div class="text-sm leading-5">
-        <p class="text-ink">Код действует 7 дней</p>
-        <p class="mt-1 text-secondary">Используется один раз</p>
+      <div class="hidden items-center gap-2.5 text-[15px] leading-[22px] md:flex">
+        <UiGlyph name="clock" class="size-5 text-ink" />
+        <div>
+          <p class="font-semibold text-ink">Код действует 7 дней</p>
+          <p class="text-secondary">Используется один раз</p>
+        </div>
       </div>
-      <UiButton type="submit" class="md:w-[200px]" :loading="isSubmitting">
+      <UiButton
+        type="submit"
+        class="w-full md:w-[170px] [&>svg]:order-last"
+        :loading="isSubmitting"
+      >
         <template v-if="isSubmitting">
           <span aria-hidden="true">Проверяем…</span><span class="sr-only">Присоединиться</span>
         </template>

@@ -40,7 +40,7 @@ describe('исходное состояние (AC-B02)', () => {
     const form = mountForm()
     expect(form.get('label').text()).toBe('Код приглашения')
     expect(form.get('label').attributes('for')).toBe(input(form).attributes('id'))
-    expect(input(form).attributes('placeholder')).toBe('Вставьте код приглашения')
+    expect(input(form).attributes('placeholder')).toBe('Вставьте код')
     expect(
       message(form)
         .findAll('p')
@@ -155,10 +155,10 @@ describe('тексты и вид состояний B2', () => {
     expect(message(form).text()).toBe('Слишком много проверок. Повторите через 29 с.')
   })
 
-  it('плейсхолдер загрузки: «Загружаем форму…», без поля и действия', () => {
+  it('плейсхолдер загрузки: инструкция формата без поля и действия', () => {
     const form = mountForm({ loading: true })
     expect(form.text()).toContain('Код приглашения')
-    expect(form.text()).toContain('Загружаем форму…')
+    expect(form.text()).toContain('Код проверится автоматически после ввода.')
     expect(form.find('input').exists()).toBe(false)
     expect(form.find('button').exists()).toBe(false)
     expect(form.get('[role="status"]').attributes('aria-label')).toBe('Загрузка')

@@ -609,77 +609,79 @@ const focusRing =
               Загружаем точки…
             </p>
             <p v-else-if="drafts.length === 0" class="pt-3 text-secondary">Точек пока нет</p>
-            <ul v-else class="schedule-selector" role="group" aria-label="Выбор графика">
-              <li
-                v-for="draft in drafts"
-                :key="draft.id"
-                class="schedule-item"
-                :class="{
-                  'schedule-item-selected': draft.id === selected?.id,
-                  'schedule-item-invalid': !isDraftValid(draft),
-                }"
-              >
-                <div class="flex min-w-0 items-stretch">
-                  <button
-                    type="button"
-                    data-testid="location-card"
-                    class="schedule-choice flex min-w-0 flex-1 items-center gap-2 rounded-control text-left text-ink"
-                    :class="focusRing"
-                    :aria-pressed="draft.id === selected?.id"
-                    :aria-describedby="`location-status-${draft.id}`"
-                    :title="draft.name"
-                    :disabled="busy"
-                    @click="selectLocation(draft.id)"
-                  >
-                    <span class="schedule-name">{{ draft.name }}</span>
-                    <span
-                      v-if="draft.id !== selected?.id && !isDraftValid(draft)"
-                      class="flex min-w-4 shrink-0 items-center justify-center rounded-full bg-danger-ink text-[11px] font-bold text-white"
-                      title="График заполнен неверно. Покажите график, чтобы исправить ошибку."
-                      aria-hidden="true"
-                      >!</span
+            <div v-else role="group" aria-label="Выбор графика">
+              <ul class="schedule-selector" role="list">
+                <li
+                  v-for="draft in drafts"
+                  :key="draft.id"
+                  class="schedule-item"
+                  :class="{
+                    'schedule-item-selected': draft.id === selected?.id,
+                    'schedule-item-invalid': !isDraftValid(draft),
+                  }"
+                >
+                  <div class="flex min-w-0 items-stretch">
+                    <button
+                      type="button"
+                      data-testid="location-card"
+                      class="schedule-choice flex min-w-0 flex-1 items-center gap-2 rounded-control text-left text-ink"
+                      :class="focusRing"
+                      :aria-pressed="draft.id === selected?.id"
+                      :aria-describedby="`location-status-${draft.id}`"
+                      :title="draft.name"
+                      :disabled="busy"
+                      @click="selectLocation(draft.id)"
                     >
-                    <span :id="`location-status-${draft.id}`" class="sr-only">
-                      {{ isDraftValid(draft) ? 'График заполнен' : 'График заполнен неверно' }}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    class="flex size-[42px] shrink-0 items-center justify-center rounded-control text-link disabled:opacity-45"
-                    :class="focusRing"
-                    :aria-label="`Изменить точку «${draft.name}»`"
-                    :disabled="locked"
-                    @click="openEdit(draft.id, $event)"
-                  >
-                    <UiGlyph name="pencil" class="size-[18px]" /><span class="sr-only"
-                      >Изменить «{{ draft.name }}»</span
+                      <span class="schedule-name">{{ draft.name }}</span>
+                      <span
+                        v-if="draft.id !== selected?.id && !isDraftValid(draft)"
+                        class="flex min-w-4 shrink-0 items-center justify-center rounded-full bg-danger-ink text-[11px] font-bold text-white"
+                        title="График заполнен неверно. Покажите график, чтобы исправить ошибку."
+                        aria-hidden="true"
+                        >!</span
+                      >
+                      <span :id="`location-status-${draft.id}`" class="sr-only">
+                        {{ isDraftValid(draft) ? 'График заполнен' : 'График заполнен неверно' }}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="flex size-[42px] shrink-0 items-center justify-center rounded-control text-link disabled:opacity-45"
+                      :class="focusRing"
+                      :aria-label="`Изменить точку «${draft.name}»`"
+                      :disabled="locked"
+                      @click="openEdit(draft.id, $event)"
                     >
-                  </button>
-                </div>
-                <div v-if="draft.id === selected?.id && selectedLocation" class="max-md:hidden">
-                  <details class="threshold-details">
-                    <summary
-                      class="rounded-control bg-canvas px-2 py-2 text-center text-xs font-medium text-link"
-                    >
-                      Пороги ожидания
-                    </summary>
-                    <dl class="mt-2 space-y-1 text-xs text-secondary">
-                      <div class="flex justify-between gap-2">
-                        <dt>Нет ответа</dt>
-                        <dd>{{ selectedLocation.responseThresholdMinutes }} мин</dd>
-                      </div>
-                      <div class="flex justify-between gap-2">
-                        <dt>Следующий шаг</dt>
-                        <dd>{{ selectedLocation.agreementThresholdMinutes }} мин</dd>
-                      </div>
-                    </dl>
-                  </details>
-                  <p class="mt-2 flex items-center gap-1 text-xs text-secondary">
-                    <UiGlyph name="point-active" class="size-2 text-success-ink" />Активна
-                  </p>
-                </div>
-              </li>
-            </ul>
+                      <UiGlyph name="pencil" class="size-[18px]" /><span class="sr-only"
+                        >Изменить «{{ draft.name }}»</span
+                      >
+                    </button>
+                  </div>
+                  <div v-if="draft.id === selected?.id && selectedLocation" class="max-md:hidden">
+                    <details class="threshold-details">
+                      <summary
+                        class="rounded-control bg-canvas px-2 py-2 text-center text-xs font-medium text-link"
+                      >
+                        Пороги ожидания
+                      </summary>
+                      <dl class="mt-2 space-y-1 text-xs text-secondary">
+                        <div class="flex justify-between gap-2">
+                          <dt>Нет ответа</dt>
+                          <dd>{{ selectedLocation.responseThresholdMinutes }} мин</dd>
+                        </div>
+                        <div class="flex justify-between gap-2">
+                          <dt>Следующий шаг</dt>
+                          <dd>{{ selectedLocation.agreementThresholdMinutes }} мин</dd>
+                        </div>
+                      </dl>
+                    </details>
+                    <p class="mt-2 flex items-center gap-1 text-xs text-secondary">
+                      <UiGlyph name="point-active" class="size-2 text-success-ink" />Активна
+                    </p>
+                  </div>
+                </li>
+              </ul>
+            </div>
             <p v-if="quotaFull" class="sr-only" role="status">
               {{ upgrade === 'Pro' ? 'Для третьей точки нужен Pro' : 'Достигнут лимит точек.' }}
             </p>

@@ -25,6 +25,7 @@ function createState() {
     key: string
     accepted?: true
   } | null>(null)
+  const tariffOrigin = shallowRef<'channel' | null>(null)
   const company = shallowRef<CreateOrganizationValues>()
   const service = shallowRef<ServiceValues>()
   watch(
@@ -33,6 +34,7 @@ function createState() {
     () => {
       tariff.value = null
       tariffCommand.value = null
+      tariffOrigin.value = null
       company.value = undefined
       service.value = undefined
     },
@@ -41,6 +43,7 @@ function createState() {
   return {
     tariff,
     tariffCommand,
+    tariffOrigin,
     company,
     service,
     location: useLocationStep({
@@ -53,16 +56,20 @@ function createState() {
 const stateKey: InjectionKey<ReturnType<typeof createState>> = Symbol('onboarding-state')
 const active = new WeakMap<Router, { state: ReturnType<typeof createState>; scope: EffectScope }>()
 
-export function provideOnboardingState(): void {
+export function provideOnboardingState(): ReturnType<typeof createState> {
   const router = useRouter()
   const session = useSessionStore()
   let journey = active.get(router)
   if (!journey) {
     const scope = effectScope(true)
-    journey = { state: scope.run(createState)!, scope }
+    const state = scope.run(createState)!
+    journey = { state, scope }
     active.set(router, journey)
-    const stopOutsideJourney = router.afterEach((to, _from, failure) => {
+    const stopOutsideJourney = router.afterEach((to, from, failure) => {
       if (failure) return
+      if (from.name === 'onboarding-plan' && to.name !== 'onboarding-plan') {
+        state.tariffOrigin.value = null
+      }
       const comparison =
         to.name === 'settings-tariff' &&
         to.query.from === 'account' &&
@@ -92,6 +99,7 @@ export function provideOnboardingState(): void {
     if (active.get(router)?.scope === scope) active.delete(router)
     scope.stop()
   })
+  return journey.state
 }
 export function useOnboardingState() {
   return inject(stateKey, null)

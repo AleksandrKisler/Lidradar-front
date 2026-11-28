@@ -43,7 +43,7 @@ const props = defineProps<{ loadingStep?: OnboardingStepKey }>()
 const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
-provideOnboardingState()
+const onboardingState = provideOnboardingState()
 const account = computed(() => route.name === 'account')
 const background = computed(() => {
   if (!account.value) return { '--onboarding-glow': `url(${onboardingBackground})` }
@@ -64,6 +64,12 @@ const tariffLocationLayout = computed(() =>
   ['TARIFF', 'LOCATION'].includes(props.loadingStep ?? route.meta.onboardingStep ?? ''),
 )
 const step = computed(() => props.loadingStep ?? route.meta.onboardingStep)
+const pageKey = computed(() => {
+  const user = session.user?.id ?? ''
+  // В форме компании tenant появляется после создания, до завершения перехода на тариф.
+  if (step.value === 'ORGANIZATION') return user
+  return `${user}:${session.tenantId ?? ''}:${session.role ?? ''}`
+})
 const managedRoute = computed(
   () =>
     !loading.value &&
@@ -160,6 +166,15 @@ const accountBack = computed(() => {
 })
 const backTo = computed(() => {
   if (loading.value || !step.value || (managedRoute.value && !facts.value)) return undefined
+  if (
+    step.value === 'TARIFF' &&
+    route.query.from === 'channel' &&
+    onboardingState.tariffOrigin.value === 'channel' &&
+    session.can('integration.manage') &&
+    facts.value &&
+    canVisitOnboardingStep(facts.value, 'CHANNEL')
+  )
+    return { name: routeForStep('CHANNEL') }
   if (
     route.meta.onboardingStep === 'TARIFF' &&
     route.query.from === 'locations' &&
@@ -331,9 +346,7 @@ watch(
           :inert="managedRoute && (pending || !facts)"
           :aria-busy="pending || undefined"
         >
-          <RouterView
-            :key="`${session.user?.id ?? ''}:${session.tenantId ?? ''}:${session.role ?? ''}`"
-          />
+          <RouterView :key="pageKey" />
         </div>
       </div>
     </main>

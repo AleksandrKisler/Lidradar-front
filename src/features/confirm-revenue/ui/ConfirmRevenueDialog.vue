@@ -10,12 +10,12 @@
  * диалог нельзя закрыть. Конфликт атрибуции требует сверки: владельцу с правом
  * аналитики — через существующую аналитику, менеджеру — через владельца.
  */
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/valibot'
 import { describeError, isApiError } from '@/shared/api'
-import { formatDateTime, formatMoney, parseAmount } from '@/shared/lib'
+import { formatDateTime, formatMoney, parseAmount, useMediaQuery } from '@/shared/lib'
 import {
   UiAlert,
   UiButton,
@@ -54,7 +54,7 @@ function defaults() {
   return {
     amount: props.evidence.suggestedAmount ?? '',
     currency: props.evidence.currency,
-    attributionType: evidenceComplete.value ? 'RECOVERED' : '',
+    attributionType: '',
     actionId: props.evidence.actions[0]?.id ?? '',
     confirmed: false,
   }
@@ -97,14 +97,42 @@ const session = useSessionStore()
 // Менеджер аналитику не читает: ссылка ведёт только туда, где раздел доступен.
 const canOpenAnalytics = computed(() => session.can('analytics.read'))
 
-const alreadyAttributed = computed(
-  () =>
-    record.status.value === 'error' &&
-    isApiError(record.error.value) &&
-    record.error.value.code === 'RECOVERED_ALREADY_ATTRIBUTED',
+const mobile = useMediaQuery('(max-width: 767px)')
+const attributionErrorId = useId()
+const confirmedErrorId = useId()
+const stoppedCode = computed(() =>
+  record.draft.value?.state === 'stopped' ? record.draft.value.reason : null,
 )
+const reviewing = ref(false)
+const stoppedTitle = computed(() => {
+  switch (stoppedCode.value) {
+    case 'RECOVERED_ALREADY_ATTRIBUTED':
+      return 'По сделке уже есть возвращённая выручка'
+    case 'IDEMPOTENCY_KEY_EXPIRED':
+      return 'Срок безопасного повтора истёк'
+    case 'IDEMPOTENCY_CONFLICT':
+      return 'Данные отправки отличаются'
+    default:
+      return null
+  }
+})
+const submittedPayment = computed(() => {
+  const body = record.draft.value?.body
+  if (!body) return null
+  return {
+    amount: formatMoney(body.amount, body.currency) ?? `${body.amount} ${body.currency}`,
+    attribution: attributionLabel(body.attributionType),
+  }
+})
 const errorView = computed(() => {
-  if (record.status.value !== 'error' || !record.error.value || alreadyAttributed.value) return null
+  if (record.status.value !== 'error' || !record.error.value) return null
+  if (
+    stoppedCode.value &&
+    isApiError(record.error.value) &&
+    record.error.value.code === stoppedCode.value
+  ) {
+    return null
+  }
   if (isApiError(record.error.value) && record.error.value.code === 'INVALID_ARGUMENT') {
     return {
       title: 'Подтверждение не принято',
@@ -121,9 +149,37 @@ const success = computed(() => {
   const { confirmation, replayed } = record.result.value
   return {
     replayed,
-    amount: formatMoney(confirmation.revenue.amount, confirmation.revenue.currency) ?? '',
+    amount:
+      formatMoney(confirmation.revenue.amount, confirmation.revenue.currency) ??
+      `${confirmation.revenue.amount} ${confirmation.revenue.currency}`,
+    unknown: confirmation.attribution.type === 'UNKNOWN',
     attribution: attributionLabel(confirmation.attribution.type),
   }
+})
+
+const dialogTitle = computed(() =>
+  success.value
+    ? 'Подтверждение оплаты'
+    : stoppedTitle.value
+      ? 'Сверка оплаты'
+      : 'Подтвердить оплату',
+)
+const showPaymentResult = computed(() => !!success.value || !!stoppedTitle.value)
+const paymentContext = computed(
+  () =>
+    [props.evidence.contactName?.trim(), props.evidence.serviceName?.trim()]
+      .filter(Boolean)
+      .join(' · ') || `Сделка ${props.evidence.opportunityId}`,
+)
+const resultBody = ref<HTMLElement | null>(null)
+const paymentForm = ref<HTMLFormElement | null>(null)
+
+watch(dialogTitle, async () => {
+  if (!open.value) return
+  await nextTick()
+  if (!open.value) return
+  if (resultBody.value) resultBody.value.focus({ preventScroll: true })
+  else paymentForm.value?.querySelector<HTMLElement>('[name="amount"]')?.focus()
 })
 
 /** Тело запроса из проверенных значений: идентификаторы цепочки — только для RECOVERED. */
@@ -151,22 +207,33 @@ const commandLocked = computed(
   () =>
     isSubmitting.value ||
     record.isPending.value ||
-    record.canRetry.value ||
-    ['conflict', 'expired'].includes(record.draft.value?.state ?? ''),
+    record.commandBlocked.value ||
+    !!record.draft.value,
 )
-const submit = handleSubmit(async (formValues) => {
-  if (alreadyAttributed.value) return
-  const result = await record.submit(bodyFrom(formValues))
-  if (result) emit('confirmed', result.confirmation)
-})
+let invalidSubmit = false
+const submit = handleSubmit(
+  async (formValues) => {
+    const result = await record.submit(bodyFrom(formValues))
+    if (result) emit('confirmed', result.confirmation)
+  },
+  () => {
+    invalidSubmit = true
+  },
+)
 
 async function onSubmit(event: Event) {
-  if (isSubmitting.value) return
+  if (commandLocked.value) return
+  const form = event.target
+  invalidSubmit = false
   isSubmitting.value = true
   try {
     await submit(event)
   } finally {
     isSubmitting.value = false
+  }
+  if (invalidSubmit && form instanceof HTMLFormElement) {
+    await nextTick()
+    form.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus()
   }
 }
 
@@ -179,20 +246,20 @@ function finish(): void {
   open.value = false
 }
 
-// Закрытие сбрасывает форму и результат, кроме неизвестного исхода: его
-// черновик с ключом сохраняется до установления результата.
-watch(open, (isOpen) => {
-  if (isOpen) {
-    if (record.status.value !== 'unknown') {
-      record.reset()
-      resetForm({ values: defaults() })
-    }
-    return
-  }
-  if (record.status.value !== 'unknown') {
-    record.reset()
-    resetForm({ values: defaults() })
-  }
+async function completeReview(accounted: boolean) {
+  if (!(await record.reconcile())) return
+  reviewing.value = false
+  resetForm({ values: defaults() })
+  if (accounted) finish()
+}
+
+watch(open, () => {
+  reviewing.value = false
+  record.reset()
+  resetForm({ values: defaults() })
+})
+watch(stoppedCode, () => {
+  reviewing.value = false
 })
 
 // Снимок карточки обновился (записано действие или исход): подсказки формы
@@ -200,7 +267,7 @@ watch(open, (isOpen) => {
 watch(
   () => props.evidence,
   () => {
-    if (!open.value && record.status.value !== 'unknown') resetForm({ values: defaults() })
+    if (!open.value) resetForm({ values: defaults() })
   },
   { deep: true },
 )
@@ -210,22 +277,123 @@ watch(
   <UiDialog
     v-model:open="open"
     vnext
-    title="Подтвердить оплату"
-    description="Укажите деньги, которые действительно получены. Запись сохранится в истории подтверждений."
+    :title="dialogTitle"
+    :description="
+      showPaymentResult
+        ? paymentContext
+        : 'Укажите деньги, которые действительно получены. Запись сохранится в истории подтверждений.'
+    "
     size="lg"
+    :payment-result="showPaymentResult"
     :dismissible="!isSubmitting && !record.isPending.value"
   >
-    <div v-if="success" class="flex flex-col gap-4">
-      <UiAlert tone="success" title="Оплата подтверждена">
+    <div v-if="success" ref="resultBody" tabindex="-1" class="flex flex-1 flex-col outline-none">
+      <UiAlert
+        tone="success"
+        icon="check"
+        title="Оплата подтверждена"
+        class="payment-result-notice"
+      >
         {{ success.amount }} · {{ success.attribution }}.
+        <template v-if="success.unknown">
+          Сумма учтена в подтверждённых оплатах. Возвращённая выручка не изменилась.
+        </template>
         <template v-if="success.replayed"> Это подтверждение уже было сохранено ранее.</template>
       </UiAlert>
-      <div class="flex justify-end">
-        <UiButton @click="finish">Готово</UiButton>
+      <div class="mt-auto flex justify-end pt-4 md:pt-0">
+        <UiButton class="w-full md:w-auto md:min-w-[132px]" @click="finish">Готово</UiButton>
       </div>
     </div>
 
-    <form v-else class="flex flex-col gap-5" novalidate @submit.prevent="onSubmit">
+    <div
+      v-else-if="stoppedTitle"
+      ref="resultBody"
+      tabindex="-1"
+      class="flex flex-1 flex-col outline-none"
+    >
+      <p v-if="submittedPayment" class="-mt-2 mb-3 break-words text-sm leading-5 text-secondary">
+        {{ submittedPayment.amount }} · {{ submittedPayment.attribution }}
+      </p>
+      <UiAlert
+        tone="danger"
+        :title="stoppedTitle"
+        :trace-id="traceId"
+        class="payment-result-notice"
+      >
+        <template v-if="canOpenAnalytics">
+          <template v-if="mobile"
+            >В меню откройте «Аналитика» → «Оплаты» и сверьте сделку и сумму.</template
+          >
+          <template v-else>Сверьте сделку и сумму в разделе «Аналитика» → «Оплаты».</template>
+        </template>
+        <template v-else>Попросите владельца организации сверить эту сделку и сумму.</template>
+        Если подтверждено, что оплата не учтена, отправьте новое подтверждение после сверки.
+      </UiAlert>
+      <UiAlert
+        v-if="errorView"
+        tone="danger"
+        :title="errorView.title"
+        :trace-id="traceId"
+        class="mt-3"
+      >
+        {{ errorView.description }}
+      </UiAlert>
+      <UiButton
+        v-if="!reviewing && !record.commandBlocked.value"
+        class="mt-3 self-start"
+        variant="secondary"
+        size="sm"
+        :disabled="record.isPending.value"
+        @click="reviewing = true"
+      >
+        Указать результат сверки
+      </UiButton>
+      <div v-if="reviewing && !record.commandBlocked.value" class="mt-3 grid gap-3 text-sm">
+        <p>
+          Выберите результат, только если установлено, что запись относится именно к этой оплате,
+          или подтверждено её отсутствие. Если результат неизвестен, закройте сверку.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <UiButton
+            variant="secondary"
+            size="sm"
+            :disabled="record.isPending.value"
+            @click="completeReview(true)"
+          >
+            Оплата уже учтена
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            class="h-auto min-h-9 whitespace-normal"
+            :disabled="record.isPending.value"
+            @click="completeReview(false)"
+          >
+            Оплата получена и ещё не учтена
+          </UiButton>
+        </div>
+      </div>
+      <div class="mt-auto flex flex-wrap justify-end gap-2 pt-4 md:pt-5">
+        <UiButton variant="secondary" :disabled="record.isPending.value" @click="finish"
+          >Закрыть</UiButton
+        >
+        <RouterLink
+          v-if="canOpenAnalytics && !mobile"
+          :to="{ name: 'analytics', query: { tab: 'payments' } }"
+          class="inline-flex h-input min-w-[240px] items-center justify-center rounded-button bg-brand px-6 text-field leading-5 font-medium text-white hover:bg-brand-dark"
+        >
+          К оплатам
+        </RouterLink>
+      </div>
+    </div>
+
+    <form
+      v-else
+      ref="paymentForm"
+      class="flex flex-col gap-5"
+      novalidate
+      @submit.prevent="onSubmit"
+    >
       <div class="grid gap-4 sm:grid-cols-[minmax(0,1fr)_200px]">
         <UiField v-slot="{ id, describedBy, invalid }" label="Сумма оплаты" :error="errors.amount">
           <UiInput
@@ -270,6 +438,8 @@ watch(
             type="radio"
             name="attributionType"
             :value="type"
+            :aria-invalid="errors.attributionType ? true : undefined"
+            :aria-describedby="errors.attributionType ? attributionErrorId : undefined"
             class="mt-1 size-4 shrink-0 accent-brand"
             :disabled="commandLocked || (type === 'RECOVERED' && !evidenceComplete)"
           />
@@ -289,7 +459,12 @@ watch(
             </span>
           </span>
         </label>
-        <p v-if="errors.attributionType" class="text-xs text-danger" aria-live="polite">
+        <p
+          v-if="errors.attributionType"
+          :id="attributionErrorId"
+          class="text-xs text-danger"
+          aria-live="polite"
+        >
           {{ errors.attributionType }}
         </p>
       </fieldset>
@@ -317,13 +492,20 @@ watch(
             v-model="confirmed"
             type="checkbox"
             name="confirmed"
+            :aria-invalid="errors.confirmed ? true : undefined"
+            :aria-describedby="errors.confirmed ? confirmedErrorId : undefined"
             class="size-4 accent-brand"
             :disabled="commandLocked"
           />
           Я подтверждаю, что оплата получена
         </label>
         <p class="text-xs text-muted">Подтверждение будет сохранено один раз.</p>
-        <p v-if="errors.confirmed" class="text-xs text-danger" aria-live="polite">
+        <p
+          v-if="errors.confirmed"
+          :id="confirmedErrorId"
+          class="text-xs text-danger"
+          aria-live="polite"
+        >
           {{ errors.confirmed }}
         </p>
       </div>
@@ -331,23 +513,12 @@ watch(
       <UiAlert v-if="errorView" tone="danger" :title="errorView.title" :trace-id="traceId">
         {{ errorView.description }}
       </UiAlert>
-      <UiAlert v-if="alreadyAttributed" tone="warning" title="Возвращённая выручка уже учтена">
-        Не записывайте тот же платёж повторно. Для отдельного дополнительного платежа откройте новую
-        форму и подтвердите его сумму.
-        <template v-if="canOpenAnalytics">
-          Сверьте учтённую выручку в аналитике.
-          <RouterLink :to="{ name: 'analytics' }" class="mt-3 block font-medium text-link underline"
-            >Открыть аналитику</RouterLink
-          >
-        </template>
-        <template v-else>
-          Попросите владельца организации сверить учтённую выручку: у вашей роли нет доступа к
-          аналитике.
-        </template>
-      </UiAlert>
       <UiAlert v-if="record.canRetry.value" tone="warning" title="Результат неизвестен">
-        Сохранена незавершённая отправка: {{ record.draft.value?.body.amount }}
-        {{ record.draft.value?.body.currency }}. Повтор отправит исходные данные с прежним ключом.
+        <p class="break-all">Сделка {{ evidence.opportunityId }}</p>
+        <p v-if="submittedPayment">
+          {{ submittedPayment.amount }} · {{ submittedPayment.attribution }}
+        </p>
+        Повтор отправит исходные данные с прежним ключом.
         <div class="mt-3 flex flex-wrap gap-2">
           <UiButton size="sm" :loading="record.isPending.value" @click="retry">
             Повторить отправку
@@ -361,16 +532,25 @@ watch(
           :disabled="isSubmitting || record.isPending.value"
           @click="finish"
         >
-          {{ record.canRetry.value ? 'Закрыть' : 'Отмена' }}
+          {{ record.draft.value ? 'Закрыть' : 'Отмена' }}
         </UiButton>
-        <UiButton
-          type="submit"
-          :disabled="commandLocked || alreadyAttributed"
-          :loading="record.isPending.value"
-        >
+        <UiButton type="submit" :disabled="commandLocked" :loading="record.isPending.value">
           {{ submitLabel }}
         </UiButton>
       </div>
     </form>
   </UiDialog>
 </template>
+
+<style scoped>
+.payment-result-notice {
+  padding: 16px;
+  border: 0;
+  border-radius: 16px;
+  font-size: 16px;
+  line-height: 22px;
+}
+.payment-result-notice :deep(.ui-alert-title) {
+  font-weight: 600;
+}
+</style>

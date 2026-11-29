@@ -54,7 +54,7 @@ const tiles = computed(() => {
     },
     {
       key: 'recovered',
-      label: 'Возвращённая выручка',
+      label: 'Подтверждённо возвращённая выручка',
       value: money(summary.confirmedRecoveredRevenue) ?? '—',
       unknownSum: false,
       // Подпись периода — RELEASE-SCOPE RC-04: значение `confirmedRecoveredRevenue` — за всё время.

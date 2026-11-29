@@ -89,3 +89,5 @@ export {
   changeOpportunityStage,
   useOpportunityDetailQuery,
 } from './api/opportunity-api'
+export { ownRiskFeedbackKey, useOwnRiskFeedbackQuery } from './api/own-feedback'
+export type { OwnRiskFeedback, RiskFeedbackScope } from './api/own-feedback'

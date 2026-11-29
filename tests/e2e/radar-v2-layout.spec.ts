@@ -212,12 +212,15 @@ test('D4 R6 resize сохраняет экземпляры форм, черно�
   await close.evaluate((el) => {
     el.dataset.instanceMarker = 'single-close'
   })
-  for (const width of [390, 1440]) {
+  for (const width of [390, 834, 1440]) {
     await note.focus()
     await page.setViewportSize({ width, height: 1000 })
     await expect(note).toHaveValue('Уже ответили клиенту, уточняем время')
     await expect(note).toHaveAttribute('data-instance-marker', 'same-instance')
     await expect(note).toBeFocused()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
     if (width < 1024) await assertOrder(page, width)
     await expect(page.locator('#risk-action-title')).toHaveCount(1)
     await expect(close).toHaveAttribute('data-instance-marker', 'single-close')
@@ -236,7 +239,7 @@ test('D4 R6 resize сохраняет экземпляры форм, черно�
   await dialog.evaluate((el) => {
     el.dataset.instanceMarker = 'same-dialog'
   })
-  for (const width of [390, 1440]) {
+  for (const width of [390, 834, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     await expect(dialog).toHaveAttribute('data-instance-marker', 'same-dialog')
     await expect(dialog).toHaveCount(1)
@@ -300,3 +303,75 @@ for (const role of ['OWNER', 'MANAGER'] as const)
       page.getByRole('link', { name: 'Открыть переписку', exact: true }),
     ).toHaveAttribute('href', new RegExp(CONVERSATION_ID))
   })
+
+test('D5 M06: обязательный выбор, фокус и квитанция UNKNOWN на трёх ширинах', async ({
+  page,
+}, testInfo) => {
+  await arrange(page, 'OWNER')
+  const sends: unknown[] = []
+  await page.route(`**/api/v1/opportunities/${OPPORTUNITY_ID}/revenue`, async (route) => {
+    sends.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 201,
+      json: {
+        revenue: {
+          id: 'rev-v2-unknown',
+          opportunityId: OPPORTUNITY_ID,
+          amount: '1500.50',
+          currency: 'RUB',
+          status: 'CONFIRMED',
+          source: 'USER_CONFIRMED',
+          confirmedBy: 'owner',
+          confirmedAt: '2026-09-18T12:00:00Z',
+        },
+        attribution: {
+          id: 'att-v2-unknown',
+          revenueEventId: 'rev-v2-unknown',
+          opportunityId: OPPORTUNITY_ID,
+          type: 'UNKNOWN',
+          createdAt: '2026-09-18T12:00:00Z',
+        },
+      },
+    })
+  })
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(`/risks/${RISK_ID}`)
+  await page.getByRole('button', { name: 'Подтвердить оплату', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: /^(Подтвердить оплату|Подтверждение оплаты)$/ })
+  const amount = dialog.getByRole('textbox', { name: 'Сумма оплаты' })
+  await amount.fill('1500,50')
+  await dialog.getByRole('checkbox', { name: 'Я подтверждаю, что оплата получена' }).check()
+  await expect(dialog.locator('input[name="attributionType"]:checked')).toHaveCount(0)
+  const confirm = dialog.getByRole('button', { name: /Подтвердить 1\s*500,50/ })
+  await confirm.click()
+  await expect(dialog.getByText('Выберите связь с риском')).toBeVisible()
+  await expect(dialog.locator('input[name="attributionType"]:focus')).toHaveCount(1)
+  expect(sends).toEqual([])
+
+  await dialog.getByRole('radio', { name: /Связь неизвестна/ }).check()
+  await confirm.click()
+  await expect(
+    dialog.getByRole('heading', { name: 'Подтверждение оплаты', exact: true }),
+  ).toBeVisible()
+  await expect(
+    dialog.getByText('Дмитрий Соколов · Полировка кузова', { exact: true }),
+  ).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Закрыть', exact: true })).toBeVisible()
+  await expect(dialog.getByText('Оплата подтверждена')).toBeVisible()
+  await expect(dialog.getByText(/1\s*500,50\s*₽ · Связь неизвестна/)).toBeVisible()
+  await expect(dialog.getByText(/Возвращённая выручка не изменилась/)).toBeVisible()
+  expect(sends).toEqual([{ amount: '1500.50', currency: 'RUB', attributionType: 'UNKNOWN' }])
+  for (const viewport of [
+    { width: 1440, height: 1000 },
+    { width: 834, height: 1194 },
+    { width: 390, height: 844 },
+  ]) {
+    const { width } = viewport
+    await page.setViewportSize(viewport)
+    await expect(dialog.getByRole('button', { name: 'Готово' })).toBeInViewport()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    await dialog.screenshot({ path: testInfo.outputPath(`receipt-${width}.png`) })
+  }
+})

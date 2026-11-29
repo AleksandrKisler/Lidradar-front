@@ -1266,7 +1266,11 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Прочитать последнюю собственную оценку риска
+         * @description Возвращает последнюю оценку пользователя из сессии в выбранной организации, включая оценку закрытого риска. Требует одновременно risks.read и risks.manage. Для доступного риска без собственной оценки возвращает feedback null.
+         */
+        get: operations["getOwnRiskFeedback"];
         put?: never;
         /**
          * Записать вердикт по риску
@@ -3350,6 +3354,15 @@ export interface components {
         RiskVerdict: "TRUE_POSITIVE" | "FALSE_POSITIVE";
         /** @enum {string} */
         RiskFeedbackReason: "CUSTOMER_ALREADY_BOOKED" | "CUSTOMER_ALREADY_ANSWERED" | "NOT_A_LEAD" | "CUSTOMER_REJECTED" | "WRONG_INTERPRETATION" | "OTHER";
+        OwnRiskFeedbackResponse: {
+            feedback: components["schemas"]["OwnRiskFeedback"] | null;
+        };
+        OwnRiskFeedback: {
+            verdict: components["schemas"]["RiskVerdict"];
+            reason: components["schemas"]["RiskFeedbackReason"] | null;
+            /** @description Действовало ли согласие организации на момент записи оценки. */
+            consentAtRecording: boolean;
+        };
         RiskFeedbackRequest: {
             verdict: components["schemas"]["RiskVerdict"];
             /** @description Обязательна для FALSE_POSITIVE. */
@@ -6270,6 +6283,54 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getOwnRiskFeedback: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path: {
+                riskId: components["parameters"]["RiskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Последняя собственная оценка доступного риска или null. */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnRiskFeedbackResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description TARIFF_SELECTION_REQUIRED — необходимо выбрать тариф организации. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description INTERNAL_ERROR — внутренняя ошибка при проверке доступа или чтении. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     recordRiskFeedback: {

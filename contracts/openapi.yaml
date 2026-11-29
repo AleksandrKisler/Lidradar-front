@@ -1092,6 +1092,28 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v1/risks/{riskId}/feedback:
     parameters: [{ $ref: '#/components/parameters/TenantId' }, { $ref: '#/components/parameters/RiskId' }]
+    get:
+      summary: Прочитать последнюю собственную оценку риска
+      description: Возвращает последнюю оценку пользователя из сессии в выбранной организации, включая оценку закрытого риска. Требует одновременно risks.read и risks.manage. Для доступного риска без собственной оценки возвращает feedback null.
+      operationId: getOwnRiskFeedback
+      responses:
+        '200':
+          description: Последняя собственная оценка доступного риска или null.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string, const: no-store }
+          content: { application/json: { schema: { $ref: '#/components/schemas/OwnRiskFeedbackResponse' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: TARIFF_SELECTION_REQUIRED — необходимо выбрать тариф организации.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+        '500':
+          description: INTERNAL_ERROR — внутренняя ошибка при проверке доступа или чтении.
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     post:
       summary: Записать вердикт по риску
       description: Append-only факт со снимком риска и сделки на момент вердикта. FALSE_POSITIVE закрывает активный риск как ложное срабатывание; причина NOT_A_LEAD дополнительно закрывает сделку как LOST. Требует risks.manage.
@@ -2888,6 +2910,20 @@ components:
         revenue: { oneOf: [{ $ref: '#/components/schemas/RadarRevenue' }, { type: 'null' }] }
     RiskVerdict: { type: string, enum: [TRUE_POSITIVE, FALSE_POSITIVE] }
     RiskFeedbackReason: { type: string, enum: [CUSTOMER_ALREADY_BOOKED, CUSTOMER_ALREADY_ANSWERED, NOT_A_LEAD, CUSTOMER_REJECTED, WRONG_INTERPRETATION, OTHER] }
+    OwnRiskFeedbackResponse:
+      type: object
+      additionalProperties: false
+      required: [feedback]
+      properties:
+        feedback: { oneOf: [{ $ref: '#/components/schemas/OwnRiskFeedback' }, { type: 'null' }] }
+    OwnRiskFeedback:
+      type: object
+      additionalProperties: false
+      required: [verdict, reason, consentAtRecording]
+      properties:
+        verdict: { $ref: '#/components/schemas/RiskVerdict' }
+        reason: { oneOf: [{ $ref: '#/components/schemas/RiskFeedbackReason' }, { type: 'null' }] }
+        consentAtRecording: { type: boolean, description: Действовало ли согласие организации на момент записи оценки. }
     RiskFeedbackRequest:
       type: object
       additionalProperties: false

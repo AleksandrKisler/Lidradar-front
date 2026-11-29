@@ -35,6 +35,9 @@ function jsonResponse(body: unknown, status = 200): Response {
 function stubApi(detail: () => unknown | Error) {
   const fetchMock = vi.fn((request: Request) => {
     const path = new URL(request.url).pathname
+    if (request.method === 'GET' && path.endsWith('/feedback')) {
+      return Promise.resolve(jsonResponse({ feedback: null }))
+    }
     if (path === '/api/v1/organization') return Promise.resolve(jsonResponse(organization))
     if (path === '/api/v1/locations') {
       return Promise.resolve(
@@ -174,7 +177,7 @@ describe('RiskWorkspace', () => {
     const wrapper = await mountWorkspace()
     expect(wrapper.text()).toContain('Проверить незавершённое действие')
     expect(wrapper.text()).toContain('Результат неизвестен')
-    expect(wrapper.get('select[name="actionType"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('select[name="actionType"]').exists()).toBe(false)
     expect(wrapper.find('select[name="outcomeStatus"]').exists()).toBe(false)
     const posts: Request[] = []
     const original = fetchMock.getMockImplementation()!
@@ -197,6 +200,45 @@ describe('RiskWorkspace', () => {
     expect(await posts[0]!.json()).toEqual({ type: 'CALL', note: 'Уже позвонили' })
     wrapper.unmount()
   })
+  it('отказ RISK_CLOSED при повторе остаётся видимым после перечитывания', async () => {
+    const key = 'b9b0c437-e0e6-43f4-ab75-7d037df4b0cf'
+    writePendingCommand(JSON.stringify(['u', 'tenant-a', 'action', 'risk-1']), {
+      key,
+      state: 'unknown',
+      body: { type: 'CALL' },
+    })
+    let closed = false
+    const fetchMock = stubApi(() => ({
+      ...riskDetailFixture,
+      risk: { ...riskDetailFixture.risk, status: closed ? 'RESOLVED' : 'OPEN' },
+    }))
+    const originalFetch = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((request) => {
+      if (request.method !== 'POST') return originalFetch(request)
+      closed = true
+      return Promise.resolve(jsonResponse({ error: { code: 'RISK_CLOSED' } }, 409))
+    })
+    const wrapper = await mountWorkspace()
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Повторить отправку')!
+      .trigger('click')
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain(
+        'Новые действия недоступны. История ранее записанных действий сохранена.',
+      )
+      expect(wrapper.find('select[name="actionType"]').exists()).toBe(false)
+    })
+    expect(wrapper.text()).not.toContain('Действие записано.')
+    expect(wrapper.text()).not.toContain('Повторить отправку')
+    const posts = fetchMock.mock.calls
+      .map(([request]) => request)
+      .filter(({ method }) => method === 'POST')
+    expect(posts).toHaveLength(1)
+    expect(posts[0]!.headers.get('Idempotency-Key')).toBe(key)
+    wrapper.unmount()
+  })
+
   it('показывает контекст и команды активного риска владельцу', async () => {
     stubApi(() => riskDetailFixture)
     const wrapper = await mountWorkspace()
@@ -250,10 +292,9 @@ describe('RiskWorkspace', () => {
     const wrapper = await mountWorkspace()
     const hero = wrapper.get('[aria-labelledby="risk-reason-title"]').text()
     expect(hero).toContain('Срок по правилу')
-    expect(hero).toContain('18 сентября, 12:00')
+    expect(hero).toContain('18 сентября 2026 · 12:00 МСК')
     expect(hero).toContain('Риск обнаружен')
-    expect(hero).toContain('18 сентября, 13:00')
-    expect(hero).toContain('Часовой пояс: Europe/Moscow')
+    expect(hero).toContain('18 сентября 2026 · 13:00 МСК')
     expect(hero).not.toContain('Ожидание')
     expect(hero).not.toContain('Срок ответа не наступил')
     wrapper.unmount()
@@ -272,7 +313,7 @@ describe('RiskWorkspace', () => {
     }))
     const wrapper = await mountWorkspace()
     const hero = wrapper.get('[aria-labelledby="risk-reason-title"]').text()
-    expect(hero).toContain('1 января, 12:00')
+    expect(hero).toContain('1 января 2999 · 12:00')
     expect(hero).toContain('Не указан')
     expect(hero).not.toContain('Срок ответа не наступил')
     expect(hero).not.toContain('Ожидание')
@@ -304,16 +345,17 @@ describe('RiskWorkspace', () => {
     }))
     const wrapper = await mountWorkspace('MANAGER')
     const text = wrapper.text()
-    expect(text).toContain('Риск закрыт: история доступна только для чтения.')
+    expect(text).toContain('Риск закрыт. Новые действия по риску недоступны.')
     expect(text).not.toContain('Взять в работу')
     expect(text).not.toContain('Записать действие')
     expect(text).not.toContain('Получить рекомендацию')
     expect(text).toContain('Рекомендации по этому риску пока нет.')
     expect(wrapper.find('select[name="actionType"]').exists()).toBe(false)
     expect(wrapper.find('select[name="outcomeStatus"]').exists()).toBe(false)
-    // Оценить сигнал можно и по закрытому риску: панель вердикта остаётся.
-    expect(text).toContain('Оценка сигнала')
-    expect(wrapper.find('input[value="FALSE_POSITIVE"]').exists()).toBe(true)
+    expect(wrapper.get('[aria-labelledby="risk-feedback-title"]').isVisible()).toBe(false)
+    expect(wrapper.find('input[value="FALSE_POSITIVE"]').exists()).toBe(false)
+    expect(text).toContain('Рекомендация по типу риска')
+    expect(text).toContain('Последний исход сделки')
     wrapper.unmount()
   })
 

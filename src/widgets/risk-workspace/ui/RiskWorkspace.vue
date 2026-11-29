@@ -10,8 +10,14 @@ import readOnlyIcon from './assets/read-only.svg?no-inline'
  */
 import { computed, nextTick, onBeforeUnmount, shallowRef, toRef, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
-import { hasPendingCommand, useRealtimeState } from '@/shared/api'
-import { formatDateTime, formatDayTime, useMediaQuery } from '@/shared/lib'
+import { useRealtimeState } from '@/shared/api'
+import {
+  formatDateTime,
+  formatDayTime,
+  formatLongDateTime,
+  parseInstant,
+  useMediaQuery,
+} from '@/shared/lib'
 import {
   UiAlert,
   UiButton,
@@ -64,7 +70,8 @@ const realtime = useRealtimeState()
 /** Автообновление недоступно: красная точка у кнопки обновления (Figma 256:2511). */
 const autoRefreshDown = computed(() => realtime.value === 'backoff' || realtime.value === 'offline')
 
-const timeZone = computed(() => organization.data.value?.defaultTimezone ?? 'UTC')
+const companyTimeZone = computed(() => organization.data.value?.defaultTimezone ?? null)
+const timeZone = computed(() => companyTimeZone.value ?? 'UTC')
 const vm = computed(() => (query.data.value ? toRiskWorkspace(query.data.value) : null))
 /** Имя точки — только по её идентификатору из списка точек; иначе не показывается. */
 const locationName = computed(() => {
@@ -162,12 +169,19 @@ const canConfirmRevenue = computed(() => session.can('revenue.confirm'))
 const canReadConversation = computed(() => session.can('conversation.read'))
 const canManageOpportunity = computed(() => session.can('opportunity.manage'))
 
-function pendingCommand(operation: 'action' | 'outcome', resource: string) {
-  return (
-    !!session.user &&
-    hasPendingCommand(JSON.stringify([session.user.id, props.tenantId, operation, resource]))
-  )
-}
+const actionForm = shallowRef<InstanceType<typeof RecordActionForm> | null>(null)
+const outcomeForm = shallowRef<InstanceType<typeof RecordOutcomeForm> | null>(null)
+const feedbackPanel = shallowRef<InstanceType<typeof RiskFeedbackPanel> | null>(null)
+const workScope = computed(() => JSON.stringify([session.user?.id, props.tenantId, props.riskId]))
+const actionVisible = computed(
+  () => canAct.value && (!!vm.value?.isActive || !!actionForm.value?.recoveryVisible),
+)
+const outcomeVisible = computed(
+  () =>
+    canRecordOutcome.value &&
+    !!vm.value?.opportunityId &&
+    (!!vm.value.isActive || !!outcomeForm.value?.recoveryVisible),
+)
 
 // Сделка читается отдельно: полная история этапов есть только в её ответе.
 const opportunity = useOpportunityDetailQuery(toRef(props, 'tenantId'), () =>
@@ -185,6 +199,8 @@ const revenueEvidence = computed<RevenueEvidence | null>(() => {
   return {
     riskId: current.id,
     opportunityId: current.opportunityId,
+    contactName: current.contactName,
+    serviceName: current.serviceName,
     currency: current.money?.currency ?? organization.data.value?.defaultCurrency ?? 'RUB',
     suggestedAmount: current.potentialAmount,
     actions: current.history.filter((entry) => entry.kind === 'action'),
@@ -244,6 +260,13 @@ const stageNote = computed(() => {
 function dayTime(value: string | null): string | null {
   return value ? formatDayTime(value, timeZone.value) : null
 }
+function fullDate(value: string | null): string | null {
+  const instant = parseInstant(value)
+  return instant ? formatLongDateTime(instant, timeZone.value) : null
+}
+const dueDate = computed(() => fullDate(vm.value?.dueAt ?? null))
+const detectedDate = computed(() => fullDate(vm.value?.detectedAt ?? null))
+
 function absolute(value: string | null): string | null {
   return value ? formatDateTime(value, timeZone.value) : null
 }
@@ -365,19 +388,19 @@ const unavailableText = computed(() =>
               <dd
                 class="text-[22px] leading-7 font-semibold text-ink lg:text-[28px] lg:leading-[34px]"
               >
-                <time v-if="dayTime(vm.dueAt)" :datetime="vm.dueAt">{{ dayTime(vm.dueAt) }}</time>
+                <time v-if="dueDate" :datetime="vm.dueAt">{{ dueDate }}</time>
                 <span v-else class="text-muted">Не указан</span>
               </dd>
-              <dd class="text-xs leading-[18px] text-muted">Часовой пояс: {{ timeZone }}</dd>
+              <dd v-if="!companyTimeZone" class="text-xs leading-[18px] text-muted">
+                Часовой пояс компании недоступен
+              </dd>
             </div>
             <div class="flex min-w-0 flex-col gap-1">
               <dt class="flex items-start gap-2 text-sm leading-5 text-muted">Риск обнаружен</dt>
               <dd
                 class="text-[22px] leading-7 font-semibold text-ink lg:text-[28px] lg:leading-[34px]"
               >
-                <time v-if="dayTime(vm.detectedAt)" :datetime="vm.detectedAt">{{
-                  dayTime(vm.detectedAt)
-                }}</time>
+                <time v-if="detectedDate" :datetime="vm.detectedAt">{{ detectedDate }}</time>
                 <span v-else class="text-muted">Не указан</span>
               </dd>
             </div>
@@ -405,7 +428,7 @@ const unavailableText = computed(() =>
           </div>
         </div>
         <p v-if="!vm.isActive" class="text-sm text-muted">
-          Риск закрыт: история доступна только для чтения.
+          Риск закрыт. Новые действия по риску недоступны.
         </p>
       </section>
 
@@ -518,7 +541,7 @@ const unavailableText = computed(() =>
           aria-labelledby="risk-recommendation-title"
         >
           <h2 id="risk-recommendation-title" class="text-[22px] leading-7 font-semibold text-ink">
-            Рекомендация
+            Рекомендация по типу риска
           </h2>
           <p v-if="vm.recommendation" class="text-base leading-6 text-ink">
             {{ vm.recommendation }}
@@ -539,41 +562,39 @@ const unavailableText = computed(() =>
       </Teleport>
       <Teleport v-if="layoutReady" :to="targetFor('work')">
         <section
-          v-if="
-            (canAct && (vm.isActive || pendingCommand('action', vm.id))) ||
-            (canRecordOutcome &&
-              vm.opportunityId &&
-              (vm.isActive || pendingCommand('outcome', vm.opportunityId)))
-          "
+          v-show="actionVisible || outcomeVisible"
           class="flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="risk-work-title"
         >
           <h2 id="risk-work-title" class="text-[22px] leading-7 font-semibold text-ink">
             Работа по риску
           </h2>
-          <p class="text-sm leading-5 text-muted">
+          <p v-if="vm.isActive" class="text-sm leading-5 text-muted">
             Запишите выполненное действие, затем — реакцию клиента.
           </p>
           <div class="grid gap-6 md:grid-cols-2">
-            <section
-              v-if="canAct && (vm.isActive || pendingCommand('action', vm.id))"
-              aria-labelledby="risk-action-title"
-            >
+            <section v-if="canAct" v-show="actionVisible" aria-labelledby="risk-action-title">
               <h3 id="risk-action-title" class="sr-only">
                 {{ vm.isActive ? 'Записать действие' : 'Проверить незавершённое действие' }}
               </h3>
-              <RecordActionForm :risk-id="vm.id" :disabled="!vm.isActive" />
+              <RecordActionForm
+                ref="actionForm"
+                :key="workScope"
+                :risk-id="vm.id"
+                :disabled="!vm.isActive"
+              />
             </section>
             <section
-              v-if="
-                canRecordOutcome &&
-                vm.opportunityId &&
-                (vm.isActive || pendingCommand('outcome', vm.opportunityId))
-              "
+              v-if="canRecordOutcome && vm.opportunityId"
+              v-show="outcomeVisible"
               aria-labelledby="risk-outcome-title"
             >
-              <h3 id="risk-outcome-title" class="sr-only">Записать исход</h3>
+              <h3 id="risk-outcome-title" class="sr-only">
+                {{ vm.isActive ? 'Записать исход' : 'Проверить незавершённый исход' }}
+              </h3>
               <RecordOutcomeForm
+                ref="outcomeForm"
+                :key="JSON.stringify([workScope, vm.opportunityId])"
                 :risk-id="vm.id"
                 :opportunity-id="vm.opportunityId"
                 :disabled="!vm.isActive"
@@ -665,17 +686,31 @@ const unavailableText = computed(() =>
       </Teleport>
       <Teleport v-if="layoutReady" :to="targetFor('assessment')">
         <section
-          v-if="canManage"
+          v-if="canManage && session.can('risks.read')"
+          v-show="vm.isActive || feedbackPanel?.hasAssessmentContent"
           class="flex flex-col gap-4 rounded-card bg-paper shadow-[0_4px_16px_#3c587d0e] p-5 md:p-6"
           aria-labelledby="risk-feedback-title"
         >
-          <h2 id="risk-feedback-title" class="text-[22px] leading-7 font-semibold text-ink">
+          <h2
+            id="risk-feedback-title"
+            :class="
+              !vm.isActive && feedbackPanel?.hasSavedAssessment
+                ? 'sr-only'
+                : 'text-[22px] leading-7 font-semibold text-ink'
+            "
+          >
             Оценка сигнала
           </h2>
-          <p class="text-sm leading-5 text-muted">
+          <p v-if="vm.isActive" class="text-sm leading-5 text-muted">
             Верно ли Radar определил ситуацию? Оценка помогает уточнять правила.
           </p>
-          <RiskFeedbackPanel :risk-id="vm.id" :is-active="vm.isActive" />
+          <RiskFeedbackPanel
+            ref="feedbackPanel"
+            :key="workScope"
+            :tenant-id="props.tenantId"
+            :risk-id="vm.id"
+            :is-active="vm.isActive"
+          />
         </section>
       </Teleport>
     </article>

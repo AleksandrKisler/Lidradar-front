@@ -7,8 +7,9 @@
  * Фильтры по статусу с счётчиками из макета не выводятся: сводка не
  * содержит разбивки по статусам (см. docs/frontend-v2/STATUS.md).
  */
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import { useRealtimeState } from '@/shared/api'
 import { UiGlyph, UiSpinner } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
@@ -21,6 +22,7 @@ import {
 } from '@/entities/organization'
 import { useLocationsQuery } from '@/entities/location'
 import {
+  riskKeys,
   useRadarSummaryQuery,
   type RiskFeedStatus,
   type RiskFilters as Filters,
@@ -30,11 +32,17 @@ import { RiskFeed, RiskFilters } from '@/widgets/risk-feed'
 import { OnboardingBanner } from '@/widgets/onboarding-progress'
 import { parseRiskFeedStatus, parseRiskFilters, riskFiltersToQuery } from '../model/filters-query'
 
-import { saveFeedPosition, readFeedPosition } from '../model/feed-position'
+import {
+  findFeedAnchor,
+  saveFeedPosition,
+  takeFeedPosition,
+  type FeedPosition,
+} from '../model/feed-position'
 
 const session = useSessionStore()
 const route = useRoute()
 const router = useRouter()
+const queryClient = useQueryClient()
 
 const tenantId = computed(() => session.tenantId)
 const filters = computed<Filters>(() => parseRiskFilters(route.query))
@@ -90,17 +98,146 @@ const realtime = useRealtimeState()
 const autoRefreshDown = computed(() => realtime.value === 'backoff' || realtime.value === 'offline')
 const refreshing = computed(() => summary.isFetching.value || feed.value?.refreshing === true)
 const loadedAt = computed(() => feed.value?.loadedAt ?? null)
-onBeforeRouteLeave(() => {
-  if (tenantId.value) saveFeedPosition(tenantId.value, route.fullPath, window.scrollY)
+const radar = ref<HTMLElement | null>(null)
+const feedContext = computed(() =>
+  session.user && tenantId.value
+    ? JSON.stringify([
+        session.user.id,
+        tenantId.value,
+        riskFiltersToQuery(filters.value, status.value),
+      ])
+    : null,
+)
+
+function cardElements(): HTMLElement[] {
+  return [...(radar.value?.querySelectorAll<HTMLElement>('[data-risk-id]') ?? [])]
+}
+
+function capturePosition(riskId?: string): FeedPosition | undefined {
+  const cards = cardElements()
+  const visible = (card: HTMLElement) => {
+    const rect = card.getBoundingClientRect()
+    return rect.bottom > 0 && rect.top < window.innerHeight
+  }
+  const card =
+    cards.find((item) => item.dataset.riskId === riskId) ?? cards.find(visible) ?? cards[0]
+  if (!card?.dataset.riskId) return undefined
+  return {
+    anchorId: card.dataset.riskId,
+    anchorTop: card.getBoundingClientRect().top,
+    scrollTop: window.scrollY,
+    orderedIds: cards.flatMap((element) => element.dataset.riskId ?? []),
+    pageCount: feed.value?.loadedPages ?? 0,
+  }
+}
+
+function restorePosition(position: FeedPosition) {
+  const cards = new Map(
+    cardElements().flatMap((card) =>
+      card.dataset.riskId ? [[card.dataset.riskId, card] as const] : [],
+    ),
+  )
+  const anchor = findFeedAnchor(position, new Set(cards.keys()))
+  if (anchor) {
+    const top = cards.get(anchor)!.getBoundingClientRect().top
+    window.scrollTo({ top: window.scrollY + top - position.anchorTop, behavior: 'instant' })
+  } else if (cards.size) {
+    window.scrollTo({ top: position.scrollTop, behavior: 'instant' })
+  } else {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+}
+
+let active = true
+let restoring = false
+let layoutRevision = 0
+let refreshPosition: FeedPosition | undefined
+let awaitingReturn = true
+onScopeDispose(() => {
+  active = false
 })
-let restored = false
-watch(loadedAt, async (value) => {
-  if (!value || restored || !tenantId.value) return
-  restored = true
-  const top = readFeedPosition(tenantId.value, route.fullPath)
-  if (top === undefined) return
+
+onBeforeRouteLeave((to) => {
+  const context = feedContext.value
+  if (to.name !== 'risk' || !context) return
+  const riskId = typeof to.params.riskId === 'string' ? to.params.riskId : undefined
+  const position = capturePosition(riskId)
+  if (position) saveFeedPosition(context, position)
+})
+
+async function afterLayout(): Promise<void> {
   await nextTick()
-  requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo({ top })))
+  await document.fonts?.ready
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  )
+}
+
+watch(
+  [feedContext, () => feed.value?.loadedPages, refreshing, () => organization.isPending.value],
+  async ([context, pages, isRefreshing, loadingOrganization]) => {
+    if (!awaitingReturn || !context || !pages || isRefreshing || loadingOrganization) return
+    awaitingReturn = false
+    const position = takeFeedPosition(context)
+    if (!position) return
+    restoring = true
+    try {
+      await feed.value?.refreshOnReturn()
+      while (
+        active &&
+        context === feedContext.value &&
+        feed.value?.canRestorePages &&
+        feed.value.loadedPages < position.pageCount
+      ) {
+        if (!(await feed.value.restoreNextPage())) break
+      }
+      await afterLayout()
+      if (active && context === feedContext.value) restorePosition(position)
+    } finally {
+      restoring = false
+    }
+  },
+  { immediate: true },
+)
+
+// При обновлении данные уже новые, а DOM ещё показывает предыдущий снимок.
+watch(
+  [
+    () => feed.value?.cards,
+    () => feed.value?.refreshError,
+    () => summary.data.value,
+    () => summary.error.value,
+  ],
+  async () => {
+    const context = feedContext.value
+    if (awaitingReturn || restoring || !context || window.scrollY === 0) return
+    refreshPosition ??= capturePosition()
+    const position = refreshPosition
+    if (!position) return
+    const revision = ++layoutRevision
+    await afterLayout()
+    if (active && context === feedContext.value && revision === layoutRevision) {
+      refreshPosition = undefined
+      restorePosition(position)
+    }
+  },
+)
+
+watch(feedContext, (context, previous) => {
+  if (!context || !previous || context === previous) return
+  awaitingReturn = false
+  layoutRevision++
+  refreshPosition = undefined
+  takeFeedPosition(context)
+  if (tenantId.value) {
+    void queryClient.resetQueries({
+      queryKey: riskKeys.activeFeed(tenantId.value, filters.value, status.value),
+      exact: true,
+    })
+  }
+  void nextTick(() => {
+    if (active && context === feedContext.value) window.scrollTo({ top: 0, behavior: 'instant' })
+  })
 })
 
 const locationNames = computed(() =>
@@ -126,7 +263,11 @@ function refresh(): void {
   <!-- Интервал между секциями: телефон 16 px (Figma 630:7214), планшет и desktop 24 px.
        С планшета заголовок и подзаголовок — две строки, обновление справа на обе (Figma 630:6182). -->
   <!-- Позицию возврата восстанавливает страница: browser anchoring не должен сдвигать её при смене оболочки. -->
-  <div class="vnext flex flex-col gap-4 md:gap-5 lg:gap-6" style="overflow-anchor: none">
+  <div
+    ref="radar"
+    class="vnext flex flex-col gap-4 md:gap-5 lg:gap-6"
+    style="overflow-anchor: none"
+  >
     <header
       class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 md:gap-y-1.5 lg:min-h-20"
     >
@@ -188,7 +329,6 @@ function refresh(): void {
       :resume-source-setup="resumeSourceSetup"
       :source-quota="sourceQuota"
       :can-connect-source="session.can('integration.manage')"
-      :total="status ? undefined : summary.data.value?.openRisks"
       :location-names="locationNames"
     >
       <template #filters>

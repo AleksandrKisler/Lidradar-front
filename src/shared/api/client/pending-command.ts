@@ -5,12 +5,14 @@
 import { ApiError } from './api-error'
 import type { IdempotentDraft } from './idempotency'
 
-const prefix = 'lidradar.pending-command.v1:'
+export function pendingCommandStorageKey(scope: string): string {
+  return `lidradar.pending-command.v1:${scope}`
+}
 
 /** Presence only: lets a closed workspace offer recovery without opening new commands. */
 export function hasPendingCommand(scope: string): boolean {
   try {
-    return localStorage.getItem(prefix + scope) !== null
+    return localStorage.getItem(pendingCommandStorageKey(scope)) !== null
   } catch {
     return true
   }
@@ -22,7 +24,7 @@ function unavailable(): ApiError {
 
 export function readPendingCommand<Body>(scope: string): IdempotentDraft<Body> | null {
   try {
-    const raw = localStorage.getItem(prefix + scope)
+    const raw = localStorage.getItem(pendingCommandStorageKey(scope))
     if (!raw) return null
     const value: unknown = JSON.parse(raw)
     if (
@@ -51,7 +53,7 @@ export function readPendingCommand<Body>(scope: string): IdempotentDraft<Body> |
 
 export function writePendingCommand<Body>(scope: string, draft: IdempotentDraft<Body>): void {
   try {
-    localStorage.setItem(prefix + scope, JSON.stringify(draft))
+    localStorage.setItem(pendingCommandStorageKey(scope), JSON.stringify(draft))
   } catch {
     throw unavailable()
   }
@@ -59,7 +61,7 @@ export function writePendingCommand<Body>(scope: string, draft: IdempotentDraft<
 
 export function clearPendingCommand(scope: string): void {
   try {
-    localStorage.removeItem(prefix + scope)
+    localStorage.removeItem(pendingCommandStorageKey(scope))
   } catch {
     throw unavailable()
   }

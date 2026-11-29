@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { formatLongDateTime } from '@/shared/lib'
+import { formatLongDateTime, parseInstant } from '@/shared/lib'
 import { UiGlyph } from '@/shared/ui'
 import arrow from './assets/arrow.svg?no-inline'
 import arrowWhite from './assets/arrow-white.svg?no-inline'
@@ -11,7 +11,6 @@ const props = withDefaults(
   defineProps<{
     card: RiskCardViewModel
     timeZone: string
-    now: Date
     view?: 'tiles' | 'list'
     locationNames?: Record<string, string> | undefined
   }>(),
@@ -38,10 +37,12 @@ const riskRoute = computed(() => ({
   ...(route?.path === '/radar' ? { query: { returnTo: route.fullPath } } : {}),
 }))
 const inProgress = computed(() => ['ACKNOWLEDGED', 'ACTED'].includes(props.card.status))
-function spoken(value: string): string | null {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? null : formatLongDateTime(date, props.timeZone)
+function timestamp(value: string | null): string | null {
+  const date = parseInstant(value)
+  return date ? formatLongDateTime(date, props.timeZone) : null
 }
+const due = computed(() => timestamp(props.card.dueAt))
+const detected = computed(() => timestamp(props.card.detectedAt))
 </script>
 
 <template>
@@ -111,13 +112,23 @@ function spoken(value: string): string | null {
           <template v-else>сообщение без текста</template>
         </blockquote>
       </div>
-      <dl class="sr-only">
-        <dt>Срок по правилу</dt>
-        <dd>
-          <time :datetime="card.dueAt">{{ spoken(card.dueAt) ?? 'неизвестен' }}</time>
-        </dd>
-        <dt>Риск обнаружен</dt>
-        <dd>{{ spoken(card.detectedAt) ?? 'неизвестно' }}</dd>
+      <dl class="risk-dates flex flex-wrap gap-x-5 gap-y-2 text-xs leading-[18px]">
+        <div>
+          <dt class="text-muted">Срок по правилу</dt>
+          <dd>
+            <time v-if="due" :datetime="card.dueAt">{{ due }}</time
+            ><span v-else>Не указан</span>
+          </dd>
+        </div>
+        <div>
+          <dt class="text-muted">Риск обнаружен</dt>
+          <dd>
+            <time v-if="detected" :datetime="card.detectedAt">{{ detected }}</time
+            ><span v-else>Не указано</span>
+          </dd>
+        </div>
+      </dl>
+      <dl v-if="card.actionsCount || card.outcomeLabel" class="sr-only">
         <template v-if="card.actionsCount"
           ><dt>Действий</dt>
           <dd>{{ card.actionsCount }}</dd></template
@@ -161,6 +172,9 @@ function spoken(value: string): string | null {
     align-items: center;
     gap: 24px;
     padding: 12px 20px;
+  }
+  .risk-card-list .risk-dates {
+    grid-column: 1 / -1;
   }
   .risk-card-list .risk-task {
     gap: 4px;

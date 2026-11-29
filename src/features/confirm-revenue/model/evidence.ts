@@ -12,6 +12,8 @@ export interface EvidenceRecord {
 export interface RevenueEvidence {
   riskId: string
   opportunityId: string
+  contactName?: string | null
+  serviceName?: string | null
   /** Валюта сделки — значение по умолчанию для формы. */
   currency: string
   /** Потенциал сделки десятичной строкой API — подсказка суммы. */

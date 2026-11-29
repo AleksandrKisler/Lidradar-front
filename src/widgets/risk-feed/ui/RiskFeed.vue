@@ -44,8 +44,6 @@ const props = defineProps<{
   sourceQuota?: string | undefined
   /** У пользователя есть право подключать источники. */
   canConnectSource?: boolean | undefined
-  /** Число активных рисков по фильтрам из сводки; без него заголовок идёт без счётчика. */
-  total?: number | undefined
   /** Имена точек по идентификатору для подписи карточки. */
   locationNames?: Record<string, string> | undefined
 }>()
@@ -111,14 +109,28 @@ const refreshing = computed(() => query.isFetching.value && !query.isFetchingNex
 function refresh(): void {
   void query.refetch()
 }
-defineExpose({ refresh, refreshing, loadedAt })
-
-/** Опорное «сейчас» для относительного времени; обновляется раз в минуту. */
-const now = ref(new Date())
-const timer = setInterval(() => {
-  now.value = new Date()
-}, 60_000)
-onScopeDispose(() => clearInterval(timer))
+const loadedPages = computed(() => query.data.value?.pages.length ?? 0)
+const refreshError = computed(() => query.isRefetchError.value)
+const canRestorePages = computed(() => query.hasNextPage.value && !query.isError.value)
+async function refreshOnReturn(): Promise<void> {
+  if (!query.isFetchedAfterMount.value) await query.refetch()
+}
+async function restoreNextPage(): Promise<boolean> {
+  const count = loadedPages.value
+  const result = await query.fetchNextPage({ cancelRefetch: false })
+  return !result.isError && loadedPages.value > count
+}
+defineExpose({
+  refresh,
+  refreshing,
+  loadedAt,
+  loadedPages,
+  cards,
+  refreshError,
+  canRestorePages,
+  restoreNextPage,
+  refreshOnReturn,
+})
 </script>
 
 <template>
@@ -155,11 +167,7 @@ onScopeDispose(() => clearInterval(timer))
       </div>
     </div>
 
-    <UiAlert
-      v-if="query.isError.value && cards.length"
-      tone="warning"
-      title="Не удалось обновить данные"
-    >
+    <UiAlert v-if="query.isRefetchError.value" tone="warning" title="Не удалось обновить данные">
       Показан последний успешный снимок<template v-if="loadedAt"> ({{ loadedAt }})</template>.
       Прежние значения не заменены нулями.
     </UiAlert>
@@ -168,7 +176,7 @@ onScopeDispose(() => clearInterval(timer))
       v-if="query.isPending.value"
       :class="
         view === 'tiles'
-          ? 'grid gap-x-4 gap-y-5 @[560px]:grid-cols-2 @[900px]:grid-cols-3'
+          ? 'grid gap-x-4 gap-y-5 lg:@[560px]:grid-cols-2 lg:@[900px]:grid-cols-3'
           : 'flex flex-col gap-3'
       "
       role="status"
@@ -187,7 +195,7 @@ onScopeDispose(() => clearInterval(timer))
     </div>
 
     <UiErrorState
-      v-else-if="query.isError.value && !cards.length"
+      v-else-if="query.isLoadingError.value"
       :error="query.error.value"
       title="Не удалось загрузить риски"
       @retry="query.refetch()"
@@ -272,7 +280,7 @@ onScopeDispose(() => clearInterval(timer))
       <ul
         :class="
           cardView === 'tiles'
-            ? 'grid gap-x-4 gap-y-5 @[560px]:grid-cols-2 @[900px]:grid-cols-3'
+            ? 'grid gap-x-4 gap-y-5 lg:@[560px]:grid-cols-2 lg:@[900px]:grid-cols-3'
             : 'flex flex-col gap-3'
         "
         aria-label="Список активных рисков"
@@ -282,19 +290,25 @@ onScopeDispose(() => clearInterval(timer))
           :key="card.id"
           :card="card"
           :time-zone="timeZone"
-          :now="now"
           :view="cardView"
           :location-names="locationNames"
         />
       </ul>
       <div class="flex flex-col items-center gap-2 pt-1 pb-2 text-center text-muted">
+        <UiAlert
+          v-if="query.isFetchNextPageError.value"
+          tone="warning"
+          title="Не удалось загрузить ещё риски"
+        >
+          Уже загруженные риски остаются в списке.
+        </UiAlert>
         <UiButton
           v-if="query.hasNextPage.value"
           variant="secondary"
           :loading="query.isFetchingNextPage.value"
           @click="query.fetchNextPage()"
         >
-          Показать ещё
+          {{ query.isFetchNextPageError.value ? 'Повторить загрузку' : 'Показать ещё' }}
         </UiButton>
         <p v-else class="text-sm leading-5">
           {{

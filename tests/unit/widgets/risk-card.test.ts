@@ -17,7 +17,7 @@ describe('карточка риска в ленте', () => {
       service: null,
     })
     const wrapper = mount(RiskCard, {
-      props: { card, timeZone: 'Europe/Moscow', now: new Date('2026-09-18T10:00:00Z') },
+      props: { card, timeZone: 'Europe/Moscow' },
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     })
     expect(wrapper.text()).toContain('Договорённость требует внимания')
@@ -34,7 +34,6 @@ describe('карточка риска: представления v2', () => {
   const props = {
     card: toRiskCard(riskDetailFixture),
     timeZone: 'Europe/Moscow',
-    now: new Date('2026-09-18T10:00:00Z'),
   }
   const global = {
     stubs: {
@@ -79,18 +78,20 @@ describe('карточка риска: представления v2', () => {
     }
   })
 
-  it('время ожидания и обнаружения остаются доступны скринридеру, внешняя ссылка не выводится', () => {
+  it('срок и обнаружение видимы с абсолютными датами, внешней ссылки нет', () => {
     const wrapper = mount(RiskCard, {
       props: { ...props, card: { ...props.card, externalUrl: 'tg://user?id=1' } },
       global,
     })
-    const spokenDates = wrapper.get('dl.sr-only').text()
+    const dates = wrapper.get('dl.risk-dates')
+    expect(dates.isVisible()).toBe(true)
+    const spokenDates = dates.text()
     expect(spokenDates).toContain('Срок по правилу')
     expect(spokenDates).toContain('Риск обнаружен')
     expect(spokenDates).not.toContain('Ожидание с')
     // Однозначная дата с годом, временем и поясом организации.
     expect(spokenDates).toMatch(/\d{4} · \d{2}:\d{2}/)
-    expect(wrapper.get('dl.sr-only time').attributes('datetime')).toBe(props.card.dueAt)
+    expect(wrapper.get('dl.risk-dates time').attributes('datetime')).toBe(props.card.dueAt)
     expect(wrapper.html()).not.toContain('tg://user')
     wrapper.unmount()
   })
@@ -102,7 +103,6 @@ describe('строка списка не содержит лишнего тек�
       props: {
         card: toRiskCard(riskDetailFixture),
         timeZone: 'UTC',
-        now: new Date('2026-09-18T10:00:00Z'),
         view: 'list',
       },
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
@@ -119,7 +119,6 @@ describe('подпись карточки: услуга и точка', () => {
   const base = {
     card: toRiskCard(riskDetailFixture),
     timeZone: 'UTC',
-    now: new Date('2026-09-18T10:00:00Z'),
   }
   const global = { stubs: { RouterLink: { template: '<a><slot /></a>' } } }
   const locationNames = { [riskDetailFixture.risk.locationId!]: 'Тверская' }
@@ -155,7 +154,7 @@ describe('D4 источник VK', () => {
         },
       })
       const wrapper = mount(RiskCard, {
-        props: { card, view, timeZone: 'UTC', now: new Date() },
+        props: { card, view, timeZone: 'UTC' },
         global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
       })
       expect(wrapper.get('.risk-context').text()).toContain('VK · Продажи Севера')

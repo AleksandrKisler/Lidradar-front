@@ -42,3 +42,27 @@ export const confirmRevenueSchema = v.pipe(
 )
 
 export type ConfirmRevenueValues = v.InferOutput<typeof confirmRevenueSchema>
+
+const paymentFields = {
+  amount: v.pipe(
+    v.string(),
+    v.regex(/^\d+\.\d{2}$/),
+    v.check((value) => /[1-9]/.test(value)),
+  ),
+  currency: v.pipe(v.string(), v.regex(/^[A-Z]{3}$/)),
+}
+const reference = v.pipe(v.string(), v.nonEmpty())
+
+export const revenueCommandSchema = v.variant('attributionType', [
+  v.strictObject({
+    ...paymentFields,
+    attributionType: v.picklist(['ORGANIC', 'UNKNOWN']),
+  }),
+  v.strictObject({
+    ...paymentFields,
+    attributionType: v.literal('RECOVERED'),
+    riskId: reference,
+    actionId: reference,
+    outcomeId: reference,
+  }),
+])

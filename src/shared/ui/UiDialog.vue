@@ -109,6 +109,8 @@ const props = withDefaults(
     analyticsDaily?: boolean | undefined
     /** Approved analytics period: centered 640px dialog or full mobile frame. */
     analyticsPeriod?: boolean | undefined
+    /** Квитанция и сверка оплаты Radar: на телефоне занимают весь экран. */
+    paymentResult?: boolean | undefined
   }>(),
   {
     description: '',
@@ -121,6 +123,7 @@ const props = withDefaults(
     returnFocus: undefined,
     analyticsDaily: false,
     analyticsPeriod: false,
+    paymentResult: false,
   },
 )
 
@@ -175,7 +178,13 @@ const restoreFocus = useDialogReturnFocus(open, props.returnFocus)
       <DialogOverlay
         :class="[
           'fixed inset-0 z-40',
-          analyticsDaily || analyticsPeriod ? 'bg-black/28' : vnext ? 'bg-black/20' : 'bg-nav/60',
+          paymentResult
+            ? 'bg-ink/42'
+            : analyticsDaily || analyticsPeriod
+              ? 'bg-black/28'
+              : vnext
+                ? 'bg-black/20'
+                : 'bg-nav/60',
         ]"
       />
       <DialogContent
@@ -183,11 +192,13 @@ const restoreFocus = useDialogReturnFocus(open, props.returnFocus)
           'fixed z-50',
           vnext ? 'vnext' : '',
           size === 'drawer' ? 'overflow-hidden' : 'overflow-y-auto',
-          analyticsPeriod
-            ? 'inset-0 h-dvh w-full border border-line p-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[calc(100dvh-48px)] sm:w-[640px] sm:max-w-[calc(100%-48px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl'
-            : analyticsDaily
-              ? 'top-0 left-0 h-dvh w-full p-6 md:top-[100px] md:left-1/2 md:h-auto md:max-h-[calc(100dvh-132px)] md:w-[640px] md:max-w-[calc(100%-48px)] md:-translate-x-1/2 md:rounded-2xl'
-              : contentClasses[size],
+          paymentResult
+            ? 'inset-0 flex h-dvh w-full flex-col p-6 md:inset-auto md:top-[calc(50%-12px)] md:left-1/2 md:h-auto md:max-h-[calc(100dvh-48px)] md:w-[672px] md:max-w-[calc(100%-48px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-card'
+            : analyticsPeriod
+              ? 'inset-0 h-dvh w-full border border-line p-6 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:h-auto sm:max-h-[calc(100dvh-48px)] sm:w-[640px] sm:max-w-[calc(100%-48px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl'
+              : analyticsDaily
+                ? 'top-0 left-0 h-dvh w-full p-6 md:top-[100px] md:left-1/2 md:h-auto md:max-h-[calc(100dvh-132px)] md:w-[640px] md:max-w-[calc(100%-48px)] md:-translate-x-1/2 md:rounded-2xl'
+                : contentClasses[size],
           toneClasses[tone].surface,
         ]"
         @escape-key-down="guard"
@@ -221,14 +232,22 @@ const restoreFocus = useDialogReturnFocus(open, props.returnFocus)
           <div
             :class="[
               'flex items-center justify-between gap-4',
-              analyticsPeriod ? 'min-h-11' : size === 'full' ? 'min-h-12' : 'items-start',
+              paymentResult
+                ? 'min-h-11 shrink-0'
+                : analyticsPeriod
+                  ? 'min-h-11'
+                  : size === 'full'
+                    ? 'min-h-12'
+                    : 'items-start',
             ]"
           >
             <DialogTitle
               :class="[
-                analyticsDaily || analyticsPeriod
-                  ? 'text-xl leading-7 font-semibold'
-                  : 'text-xl font-medium',
+                paymentResult
+                  ? 'min-w-0 break-words text-[22px] leading-7 font-semibold'
+                  : analyticsDaily || analyticsPeriod
+                    ? 'text-xl leading-7 font-semibold'
+                    : 'text-xl font-medium',
                 toneClasses[tone].title,
               ]"
               >{{ title }}</DialogTitle
@@ -236,13 +255,15 @@ const restoreFocus = useDialogReturnFocus(open, props.returnFocus)
             <DialogClose
               v-if="dismissible && !analyticsDaily"
               :class="[
-                analyticsPeriod
-                  ? 'group flex size-11 shrink-0 items-center justify-center rounded-full'
-                  : [
-                      'flex size-10 shrink-0 items-center justify-center rounded-full',
-                      size === 'full' ? '-mr-2' : '-mt-1 -mr-2',
-                      toneClasses[tone].close,
-                    ],
+                paymentResult
+                  ? 'flex size-11 shrink-0 items-center justify-center rounded-full border border-[var(--color-control-border,#748298)] text-ink hover:bg-canvas'
+                  : analyticsPeriod
+                    ? 'group flex size-11 shrink-0 items-center justify-center rounded-full'
+                    : [
+                        'flex size-10 shrink-0 items-center justify-center rounded-full',
+                        size === 'full' ? '-mr-2' : '-mt-1 -mr-2',
+                        toneClasses[tone].close,
+                      ],
               ]"
               aria-label="Закрыть"
             >
@@ -252,7 +273,7 @@ const restoreFocus = useDialogReturnFocus(open, props.returnFocus)
               >
                 <UiIcon name="close" class="size-5" />
               </span>
-              <UiIcon v-else name="close" class="size-6" />
+              <UiIcon v-else name="close" :class="paymentResult ? 'size-7' : 'size-6'" />
             </DialogClose>
           </div>
           <DialogDescription
@@ -262,15 +283,23 @@ const restoreFocus = useDialogReturnFocus(open, props.returnFocus)
                 ? 'sr-only'
                 : analyticsPeriod
                   ? 'mt-5 text-[13px] leading-[18px] text-secondary'
-                  : analyticsDaily
-                    ? 'mt-4 text-sm text-ink'
-                    : 'mt-2 text-sm text-muted'
+                  : paymentResult
+                    ? 'mt-1 break-words text-[15px] leading-[22px] text-muted'
+                    : analyticsDaily
+                      ? 'mt-4 text-sm text-ink'
+                      : 'mt-2 text-sm text-muted'
             "
             >{{ description }}</DialogDescription
           >
           <div
             :class="
-              analyticsPeriod ? 'mt-1 sm:mt-5' : analyticsDaily || size === 'full' ? 'mt-4' : 'mt-5'
+              paymentResult
+                ? 'mt-3 flex flex-1 flex-col'
+                : analyticsPeriod
+                  ? 'mt-1 sm:mt-5'
+                  : analyticsDaily || size === 'full'
+                    ? 'mt-4'
+                    : 'mt-5'
             "
           >
             <slot />

@@ -405,9 +405,13 @@ test.describe('владелец организации', () => {
     await expect(page.getByText('Исход записан.')).toBeVisible()
 
     await page.getByRole('button', { name: 'Подтвердить оплату' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Подтвердить оплату' })
+    const dialog = page.getByRole('dialog', {
+      name: /^(Подтвердить оплату|Подтверждение оплаты|Сверка оплаты)$/,
+    })
     await expect(dialog).toBeVisible()
     await expect(dialog.getByLabel('Сумма оплаты')).toHaveValue('31000.00')
+    await expect(dialog.locator('input[name="attributionType"]:checked')).toHaveCount(0)
+    await dialog.getByRole('radio', { name: /Возвращённая выручка/ }).check()
     await expect(dialog.getByRole('radio', { name: /Возвращённая выручка/ })).toBeChecked()
     await expect(dialog.getByText('риск → звонок клиенту → исход «Оплатил»')).toBeVisible()
     await expectNoAxeViolations(page)
@@ -424,24 +428,32 @@ test.describe('владелец организации', () => {
     // нельзя: интерфейс просит сверить историю оплат и ничего не записывает.
     await page.getByRole('button', { name: 'Подтвердить оплату' }).click()
     await dialog.getByLabel('Сумма оплаты').fill('5 000')
+    await dialog.getByRole('radio', { name: /Возвращённая выручка/ }).check()
     await dialog.getByLabel('Я подтверждаю, что оплата получена').check()
     await dialog.getByRole('button', { name: 'Подтвердить 5 000 ₽' }).click()
     const conflict = dialog.getByRole('alert')
-    await expect(conflict).toContainText('Возвращённая выручка уже учтена')
-    await expect(conflict).toContainText('Сверьте учтённую выручку в аналитике')
-    await expect(conflict.getByRole('link', { name: 'Открыть аналитику' })).toBeVisible()
-    await expect(dialog.getByRole('radio', { name: /Возвращённая выручка/ })).toBeChecked()
+    await expect(conflict).toContainText('По сделке уже есть возвращённая выручка')
+    await expect(dialog.getByRole('heading', { name: 'Сверка оплаты' })).toBeVisible()
+    if ((page.viewportSize()?.width ?? 1440) < 768) {
+      await expect(conflict).toContainText('В меню откройте «Аналитика» → «Оплаты»')
+    } else {
+      await expect(dialog.getByRole('link', { name: 'К оплатам' })).toBeVisible()
+    }
+    await expect(dialog.getByRole('radio', { name: /Возвращённая выручка/ })).toHaveCount(0)
     await expect(
       dialog.getByRole('button', { name: 'Подтвердить как обычную оплату' }),
     ).toHaveCount(0)
-    await expect(dialog.getByRole('button', { name: 'Подтвердить 5 000 ₽' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Подтвердить 5 000 ₽' })).toHaveCount(0)
     await expectNoAxeViolations(page)
-    await dialog.getByRole('button', { name: 'Отмена' }).click()
+    await dialog.getByRole('button', { name: 'Закрыть', exact: true }).last().click()
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('region', { name: 'Потенциал сделки' })).toContainText('31 000 ₽')
 
     // Отдельный дополнительный платёж подтверждается в новой форме и по явному выбору связи.
     await page.getByRole('button', { name: 'Подтвердить оплату' }).click()
+    await expect(dialog).toContainText('5 000 ₽ · Возвращённая выручка')
+    await dialog.getByRole('button', { name: 'Указать результат сверки' }).click()
+    await dialog.getByRole('button', { name: 'Оплата получена и ещё не учтена' }).click()
     await dialog.getByLabel('Сумма оплаты').fill('5 000')
     await dialog.getByRole('radio', { name: /Оплата без связи с риском/ }).check()
     await dialog.getByLabel('Я подтверждаю, что оплата получена').check()
@@ -453,14 +465,26 @@ test.describe('владелец организации', () => {
     await expect(page.getByRole('region', { name: 'Потенциал сделки' })).toContainText('31 000 ₽')
   })
 
-  test('оценка сигнала: подтверждение, затем ложное срабатывание с каскадом', async ({ page }) => {
-    await page.goto(`/risks/${RISK_ID}`)
+  test('оценка сигнала: подтверждение, затем ложное срабатывание с каскадом', async ({
+    page,
+  }, testInfo) => {
+    let writes = 0
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/feedback')) writes++
+    })
+    await page.goto('/radar')
+    await openRisk(page).click()
     const panel = page.getByRole('region', { name: 'Оценка сигнала' })
     await panel.getByRole('radio', { name: /Риск подтвердился/ }).check()
     await panel.getByRole('button', { name: 'Записать оценку' }).click()
     await expect(panel.getByText('Оценка записана')).toBeVisible()
-    await expect(panel.getByText('не войдёт в набор для обучения')).toBeVisible()
+    await expect(
+      panel.getByText('согласие на использование данных для обучения не действовало'),
+    ).toBeVisible()
 
+    await page.reload()
+    await expect(panel.getByText('Оценка записана')).toBeVisible()
+    await expect(panel.getByRole('radio')).toHaveCount(0)
     await panel.getByRole('button', { name: 'Оценить ещё раз' }).click()
     await panel.getByRole('radio', { name: /Ложное срабатывание/ }).check()
     await panel.getByLabel('Почему сигнал ложный').selectOption('NOT_A_LEAD')
@@ -472,8 +496,30 @@ test.describe('владелец организации', () => {
     await dialog.getByRole('button', { name: 'Закрыть риск' }).click()
     await expect(dialog).toBeHidden()
     await expect(panel.getByText('Ложное срабатывание · Это не клиент')).toBeVisible()
-    await expect(page.getByText('Риск закрыт: история доступна только для чтения.')).toBeVisible()
+    await expect(page.getByText('Риск закрыт. Новые действия по риску недоступны.')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Этап сделки' })).toContainText('Потеряна')
+
+    await page.goBack()
+    await page.goto(`/risks/${RISK_ID}`)
+    await expect(panel.getByText('Ложное срабатывание · Это не клиент')).toBeVisible()
+    await page.reload()
+    for (const viewport of [
+      { width: 1440, height: 1000 },
+      { width: 834, height: 1194 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport)
+      await expect(panel.getByText('Ложное срабатывание · Это не клиент')).toBeVisible()
+      await expect(
+        panel.getByText('согласие на использование данных для обучения не действовало'),
+      ).toBeVisible()
+      await expect(panel.locator('#risk-feedback-title')).toHaveClass('sr-only')
+      await expect(panel.getByRole('radio')).toHaveCount(0)
+      await expect(panel.getByRole('button', { name: 'Оценить ещё раз' })).toHaveCount(0)
+      await expect(page.getByRole('region', { name: 'История' })).toBeVisible()
+      await panel.screenshot({ path: testInfo.outputPath(`own-feedback-${viewport.width}.png`) })
+    }
+    expect(writes).toBe(2)
   })
 
   test('диалоги: поиск, фильтр по риску, переписка и более ранние сообщения', async ({ page }) => {
@@ -915,7 +961,7 @@ test.describe('владелец организации', () => {
       .getByRole('dialog', { name: 'Закрыть риск?' })
       .getByRole('button', { name: 'Закрыть риск' })
       .click()
-    await expect(page.getByText('Риск закрыт: история доступна только для чтения.')).toBeVisible()
+    await expect(page.getByText('Риск закрыт. Новые действия по риску недоступны.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Записать действие' })).toHaveCount(0)
     await expect(page.getByText('Закрыт', { exact: true }).first()).toBeVisible()
   })

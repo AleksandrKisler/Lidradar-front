@@ -22,11 +22,13 @@ function jsonResponse(body: unknown): Response {
   })
 }
 
-async function mountFeed(items: unknown[], props: Record<string, unknown> = {}) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => Promise.resolve(jsonResponse({ items, nextCursor: null }))),
-  )
+async function mountFeed(
+  items: unknown[],
+  props: Record<string, unknown> = {},
+  fetchItems: (request: Request) => Promise<Response> = async () =>
+    jsonResponse({ items, nextCursor: null }),
+) {
+  vi.stubGlobal('fetch', vi.fn(fetchItems))
   const wrapper = mount(RiskFeed, {
     props: { tenantId: 'tenant-a', filters: {}, timeZone: 'UTC', ...props },
     global: {
@@ -77,6 +79,36 @@ describe('лента Radar: пустое состояние', () => {
     const wrapper = await mountFeed([])
     expect(wrapper.text()).toContain('Сейчас всё под контролем')
     expect(wrapper.text()).not.toContain('Источник сообщений не подключён')
+    wrapper.unmount()
+  })
+
+  it('ошибка догрузки сохраняет карточки и повторяет тот же cursor', async () => {
+    const cursors: (string | null)[] = []
+    const nextRisk = { ...riskDetailFixture, risk: { ...riskDetailFixture.risk, id: 'risk-2' } }
+    const wrapper = await mountFeed([], {}, async (request) => {
+      const cursor = new URL(request.url).searchParams.get('cursor')
+      cursors.push(cursor)
+      if (!cursor) return jsonResponse({ items: [riskDetailFixture], nextCursor: 'page-2' })
+      if (cursors.length === 2) throw new TypeError('offline')
+      return jsonResponse({ items: [nextRisk], nextCursor: null })
+    })
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Показать ещё')!
+      .trigger('click')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Не удалось загрузить ещё риски'))
+    expect(wrapper.text()).not.toContain('Не удалось обновить данные')
+    expect(
+      wrapper.findAll('[data-risk-id]').map((card) => card.attributes('data-risk-id')),
+    ).toEqual(['risk-1'])
+
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Повторить загрузку')!
+      .trigger('click')
+    await vi.waitFor(() => expect(wrapper.findAll('[data-risk-id]')).toHaveLength(2))
+    expect(cursors).toEqual([null, 'page-2', 'page-2'])
+    expect(wrapper.text()).toContain('Это все активные риски по выбранным фильтрам.')
     wrapper.unmount()
   })
 

@@ -488,7 +488,13 @@ export async function mockOwner(page: Page, options: OwnerMockOptions = {}): Pro
       },
     })
   })
+  let ownFeedback: {
+    verdict: string
+    reason: string | null
+    consentAtRecording: boolean
+  } | null = null
   await page.route(`**/api/v1/risks/${RISK_ID}/feedback`, (route) => {
+    if (route.request().method() === 'GET') return json(route, 200, { feedback: ownFeedback })
     const body = route.request().postDataJSON() as {
       verdict: string
       reason?: string
@@ -504,6 +510,7 @@ export async function mockOwner(page: Page, options: OwnerMockOptions = {}): Pro
       state.resolvedAt = now
     }
     if (body.reason === 'NOT_A_LEAD' && state.stage !== 'LOST') moveStage('LOST', 'RULE')
+    ownFeedback = { verdict: body.verdict, reason: body.reason ?? null, consentAtRecording: false }
     return json(route, 201, {
       id: nextId(),
       riskId: RISK_ID,

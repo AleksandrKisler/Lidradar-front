@@ -181,8 +181,12 @@ async function d4Fixture(page: Page, role: 'OWNER' | 'MANAGER') {
   await page.route(/\/api\/v1\/risks(?:\?|$)/, (route) =>
     json(route, { items: details, nextCursor: null }),
   )
-  for (const detail of details)
+  for (const detail of details) {
     await page.route(`**/api/v1/risks/${detail.risk.id}`, (route) => json(route, detail))
+    await page.route(`**/api/v1/risks/${detail.risk.id}/feedback`, (route) =>
+      json(route, { feedback: null }),
+    )
+  }
   await page.route('**/api/v1/conversations**', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname.endsWith('/messages')) {
@@ -458,4 +462,181 @@ test('OWNER1440 natural30 first301 restores exact tenant/query/position after de
   expect(writes).toEqual([])
   expect(tenantHeaders.length).toBeGreaterThan(0)
   expect(tenantHeaders.every((id) => id === '01990000-0000-7000-8000-000000000001')).toBe(true)
+})
+
+for (const { returnMethod, disappears } of [
+  { returnMethod: 'Back', disappears: false },
+  { returnMethod: 'ссылка', disappears: false },
+  { returnMethod: 'ссылка', disappears: true },
+] as const) {
+  test(`MANAGER1440 natural30 second302 · ${returnMethod}${disappears ? ' · риск исчез' : ''}`, async ({
+    page,
+  }, testInfo) => {
+    const tenant = '01990000-0000-7000-8000-000000000001'
+    const radar = '/radar?severity=CRITICAL'
+    const traffic: { method: string; path: string; tenant: string }[] = []
+    const unhandled: string[] = []
+    await page.route(
+      (url) => url.pathname.startsWith('/api/'),
+      (route) => {
+        unhandled.push(new URL(route.request().url()).pathname)
+        return route.fulfill({ status: 599 })
+      },
+    )
+    page.on('request', (request) => {
+      const { pathname, search } = new URL(request.url())
+      if (!pathname.startsWith('/api/')) return
+      traffic.push({
+        method: request.method(),
+        path: pathname + search,
+        tenant: request.headers()['x-tenant-id'] ?? '',
+      })
+    })
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    const feed = makeLongFeed(await d4Fixture(page, 'MANAGER'))
+    expect(feed).toHaveLength(30)
+    expect(feed[18]?.risk.id).toBe(secondRisk)
+    expect(feed[8]?.contact.displayName).toBe(feed[18]?.contact.displayName)
+    let visibleFeed = feed
+    await page.route(/\/api\/v1\/risks(?:\?|$)/, (route) =>
+      route.fulfill({ json: { items: visibleFeed, nextCursor: null } }),
+    )
+
+    await page.goto(radar)
+    const card = page.locator(`[data-risk-id="${secondRisk}"]`)
+    const link = card.getByRole('link', { name: /Разобрать риск/ })
+    await link.scrollIntoViewIfNeeded()
+    await ready(page)
+    const point = await link.boundingBox()
+    expect(point).not.toBeNull()
+    await page.mouse.move(point!.x + point!.width / 2, point!.y + point!.height / 2)
+    async function measure(riskCard = card) {
+      return riskCard.evaluate((element) => ({
+        y: window.scrollY,
+        anchor: element.getBoundingClientRect().top,
+        scrollOwner: document.scrollingElement?.tagName,
+        url: location.pathname + location.search,
+      }))
+    }
+    const before = await measure()
+    expect(before.y).toBeGreaterThan(0)
+    await page.mouse.down()
+    await page.mouse.up()
+    const isRisk = (u: URL) =>
+      u.pathname === `/risks/${secondRisk}` &&
+      u.searchParams.size === 1 &&
+      u.searchParams.get('returnTo') === radar
+    await expect(page).toHaveURL(isRisk)
+    await page.getByRole('link', { name: 'Открыть переписку', exact: true }).click()
+    await expect(page).toHaveURL(
+      (u) =>
+        u.pathname === `/conversations/${secondConversation}` &&
+        u.searchParams.size === 1 &&
+        u.searchParams.get('riskReturn') === `/risks/${secondRisk}?returnTo=${radar}`,
+    )
+    const thread = page.locator('[aria-labelledby="conversation-title"]')
+    await expect(thread).toContainText('VK · Продажи Севера · Север')
+    await expect(thread).toContainText('Только просмотр')
+    if (disappears) visibleFeed = feed.filter((item) => item.risk.id !== secondRisk)
+    if (returnMethod === 'Back') await page.goBack()
+    else await page.getByRole('link', { name: 'К риску', exact: true }).click()
+    await expect(page).toHaveURL(isRisk)
+    if (returnMethod === 'Back') await page.goBack()
+    else await page.getByRole('link', { name: 'К рискам', exact: true }).click()
+    await expect(page).toHaveURL((u) => u.pathname + u.search === radar)
+    await expect(page.locator('[data-risk-id]')).toHaveCount(visibleFeed.length)
+    if (disappears) await expect(card).toHaveCount(0)
+    await ready(page)
+
+    const returnedCard = disappears ? page.locator(`[data-risk-id="${feed[19]?.risk.id}"]`) : card
+    const after = await measure(returnedCard)
+    const writes = traffic.filter(({ method }) =>
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method),
+    )
+    await testInfo.attach('scroll-measurement', {
+      body: JSON.stringify({ before, after, writes, unhandled, traffic }, null, 2),
+      contentType: 'application/json',
+    })
+    console.log(JSON.stringify({ returnMethod, before, after, writes, unhandled }))
+    expect(unhandled).toEqual([])
+    expect(writes).toEqual([])
+    expect(after.scrollOwner).toBe('HTML')
+    expect(
+      traffic
+        .filter(({ path }) =>
+          /^\/api\/v1\/(risks|radar|opportunities|conversations)(?:[/?]|$)/.test(path),
+        )
+        .map((entry) => entry.tenant),
+    ).toEqual(expect.arrayContaining([tenant]))
+    expect(
+      traffic
+        .filter(({ path }) =>
+          /^\/api\/v1\/(risks|radar|opportunities|conversations)(?:[/?]|$)/.test(path),
+        )
+        .every((entry) => entry.tenant === tenant),
+    ).toBe(true)
+    if (!disappears) expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after.anchor - before.anchor)).toBeLessThanOrEqual(1)
+  })
+}
+
+test('D4 обновление сохраняет видимый якорь, смена группы сбрасывает cursor', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  let feed = makeLongFeed(await d4Fixture(page, 'MANAGER'))
+  const requests: { active: string | null; status: string | null; cursor: string | null }[] = []
+  await page.route(/\/api\/v1\/risks(?:\?|$)/, (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const entry = {
+      active: query.get('active'),
+      status: query.get('status'),
+      cursor: query.get('cursor'),
+    }
+    requests.push(entry)
+    if (entry.status === 'OPEN')
+      return route.fulfill({ json: { items: feed.slice(0, 5), nextCursor: null } })
+    const items = entry.cursor ? feed.slice(15) : feed.slice(0, 15)
+    return route.fulfill({ json: { items, nextCursor: entry.cursor ? null : 'page-2' } })
+  })
+  await page.goto('/radar?severity=CRITICAL')
+  await page.getByRole('button', { name: 'Показать ещё' }).click()
+  await expect(page.locator('[data-risk-id]')).toHaveCount(30)
+  const card = page.locator(`[data-risk-id="${secondRisk}"]`)
+  await card.scrollIntoViewIfNeeded()
+  await ready(page)
+  const visibleAnchor = page.locator('[data-risk-id]').filter({
+    visible: true,
+  })
+  const firstVisible = await visibleAnchor.evaluateAll((items) =>
+    items
+      .find((item) => {
+        const rect = item.getBoundingClientRect()
+        return rect.bottom > 0 && rect.top < window.innerHeight
+      })
+      ?.getAttribute('data-risk-id'),
+  )
+  expect(firstVisible).toBeTruthy()
+  const anchor = page.locator(`[data-risk-id="${firstVisible}"]`)
+  const top = await anchor.evaluate((item) => item.getBoundingClientRect().top)
+  feed = feed.slice(1)
+  await page.getByRole('button', { name: /Обновить Radar/ }).evaluate((button) => {
+    // Автоматизированное обновление на длинной ленте без прокрутки к кнопке.
+    ;(button as HTMLButtonElement).click()
+  })
+  await expect(page.locator('[data-risk-id]')).toHaveCount(29)
+  await expect
+    .poll(async () =>
+      Math.abs((await anchor.evaluate((item) => item.getBoundingClientRect().top)) - top),
+    )
+    .toBeLessThanOrEqual(1)
+
+  await page.getByRole('button', { name: 'Новые', exact: true }).click()
+  await expect(page).toHaveURL(/status=OPEN/)
+  await expect(page.locator('[data-risk-id]')).toHaveCount(5)
+  const remainingBefore = requests.length
+  await page.getByRole('button', { name: 'Все риски', exact: true }).click()
+  await expect(page).toHaveURL((url) => !url.searchParams.has('status'))
+  await expect(page.locator('[data-risk-id]')).toHaveCount(15)
+  await expect(page.getByRole('button', { name: 'Показать ещё' })).toBeVisible()
+  expect(requests.slice(remainingBefore)).toEqual([{ active: 'true', status: null, cursor: null }])
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })

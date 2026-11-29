@@ -142,6 +142,7 @@ function onSwitched(tenantId: string): void {
       tabletTopbar ? 'topbar-shell' : '',
       settingsV2 ? 'settings-shell' : '',
       radarContext ? 'radar-context-shell' : '',
+      route.name === 'radar' ? 'radar-feed-shell' : '',
       route.name === 'risk' ? 'risk-detail-shell' : '',
     ]"
     class="min-h-dvh lg:grid lg:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)]"
@@ -268,7 +269,7 @@ function onSwitched(tenantId: string): void {
             riskConversation ? 'package-context--from-risk' : '',
             integrations ? 'package-context--integrations' : '',
           ]"
-          class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs leading-[18px] text-muted md:gap-x-4 lg:min-h-11 lg:gap-x-5 lg:gap-y-2"
+          class="package-context flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs leading-[18px] text-muted md:gap-x-4 lg:min-h-11 lg:gap-x-5 lg:gap-y-2"
         >
           <p class="min-w-0 break-words">
             <!-- Один разделитель в тексте; шире на desktop (двойные пробелы в Figma 27:2810). -->
@@ -603,13 +604,16 @@ function onSwitched(tenantId: string): void {
   .package-shell main > div:first-child > div > p {
     display: block;
   }
-  .topbar-shell {
+  .topbar-shell,
+  :is(.radar-feed-shell, .risk-detail-shell) {
     display: block;
   }
-  .topbar-shell > aside {
+  .topbar-shell > aside,
+  :is(.radar-feed-shell, .risk-detail-shell) > aside {
     display: none;
   }
-  .topbar-shell .package-appbar {
+  .topbar-shell .package-appbar,
+  :is(.radar-feed-shell, .risk-detail-shell) .package-appbar {
     display: flex;
     height: 64px;
     align-items: center;
@@ -770,6 +774,37 @@ function onSwitched(tenantId: string): void {
   .settings-shell .analytics-workspace :deep(> div > div:last-child p) {
     font-size: 14px;
     font-weight: 600;
+  }
+}
+</style>
+
+<style scoped>
+@media (768px <= width < 1024px) {
+  :is(.radar-feed-shell, .risk-detail-shell) {
+    border: 0;
+  }
+  :is(.radar-feed-shell, .risk-detail-shell) main {
+    padding: 28px 24px 12px;
+  }
+  .risk-detail-shell main {
+    padding-bottom: 32px;
+  }
+  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child {
+    display: flex;
+    flex-direction: row;
+    min-height: 0;
+    align-items: center;
+  }
+  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child > p,
+  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child > div {
+    order: 0;
+  }
+  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child > div {
+    display: flex;
+    margin-left: auto;
+  }
+  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child > div > div {
+    display: none;
   }
 }
 </style>

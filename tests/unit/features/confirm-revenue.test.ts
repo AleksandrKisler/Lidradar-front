@@ -3,7 +3,7 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
-import { ApiError } from '@/shared/api'
+import { ApiError, pendingCommandStorageKey } from '@/shared/api'
 import { fetchMe, useSessionStore } from '@/entities/session'
 import { confirmRevenue } from '@/entities/revenue'
 import { ConfirmRevenueDialog, type RevenueEvidence } from '@/features/confirm-revenue'
@@ -55,6 +55,39 @@ const confirmation = {
 /** Содержимое диалога живёт в портале: ищем по документу. */
 const body = () => new DOMWrapper(document.body)
 const dialog = () => body().get('[role="dialog"]')
+const paymentStorageKey = pendingCommandStorageKey(
+  JSON.stringify(['u', 'tenant-a', 'revenue', 'opp-1']),
+)
+const button = (label: string) =>
+  dialog()
+    .findAll('button')
+    .find((item) => item.text() === label)!
+const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
+
+function installLocks() {
+  const held = new Set<string>()
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      async request<T>(name: string, _: LockOptions, run: LockGrantedCallback<T>) {
+        if (held.has(name)) return run(null)
+        held.add(name)
+        try {
+          return await run({ name, mode: 'exclusive' })
+        } finally {
+          held.delete(name)
+        }
+      },
+    },
+  })
+}
+
+async function submitUnknown() {
+  await dialog().get('input[value="UNKNOWN"]').setValue(true)
+  await dialog().get('input[name="confirmed"]').setValue(true)
+  await dialog().get('form').trigger('submit')
+  await settle()
+}
 
 async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 30))
@@ -81,6 +114,7 @@ async function mountDialog(overrides: Partial<RevenueEvidence> = {}) {
 
 describe('ConfirmRevenueDialog', () => {
   beforeEach(async () => {
+    installLocks()
     localStorage.clear()
     setActivePinia(createPinia())
     vi.mocked(confirmRevenue).mockReset()
@@ -102,16 +136,24 @@ describe('ConfirmRevenueDialog', () => {
   })
   afterEach(() => {
     document.body.innerHTML = ''
+    if (originalLocks) Object.defineProperty(navigator, 'locks', originalLocks)
+    else Reflect.deleteProperty(navigator, 'locks')
   })
 
-  it('подставляет сумму, валюту и доказанную цепочку по умолчанию', async () => {
+  it('подставляет сумму и валюту, оставляя связь пустой при готовой цепочке', async () => {
     const wrapper = await mountDialog()
     expect((dialog().get('input[name="amount"]').element as HTMLInputElement).value).toBe(
       '31000.00',
     )
     expect((dialog().get('select[name="currency"]').element as HTMLSelectElement).value).toBe('RUB')
     const recovered = dialog().get('input[value="RECOVERED"]').element as HTMLInputElement
-    expect(recovered.checked).toBe(true)
+    expect(recovered.checked).toBe(false)
+    expect(dialog().findAll('input[name="attributionType"]:checked')).toHaveLength(0)
+    await dialog().get('form').trigger('submit')
+    await settle()
+    expect(confirmRevenue).not.toHaveBeenCalled()
+    expect(dialog().text()).toContain('Выберите связь с риском')
+    expect(document.activeElement?.getAttribute('name')).toBe('attributionType')
     expect(recovered.disabled).toBe(false)
     expect(dialog().text()).toContain('риск → звонок клиенту → исход «Оплатил»')
     expect(dialog().text()).toContain('Подтвердить 31\u00a0000\u00a0₽')
@@ -135,6 +177,7 @@ describe('ConfirmRevenueDialog', () => {
     vi.mocked(confirmRevenue).mockResolvedValue({ confirmation, replayed: false })
     const wrapper = await mountDialog()
     await dialog().get('input[name="amount"]').setValue('5 000,50')
+    await dialog().get('input[value="RECOVERED"]').setValue(true)
     await dialog().get('form').trigger('submit')
     await settle()
     expect(confirmRevenue).not.toHaveBeenCalled()
@@ -159,7 +202,7 @@ describe('ConfirmRevenueDialog', () => {
     expect(dialog().text()).toContain('Оплата подтверждена')
     expect(dialog().text()).toContain('31\u00a0000\u00a0₽ · Возвращённая выручка')
     expect(wrapper.emitted('confirmed')).toHaveLength(1)
-    await dialog().get('button').trigger('click')
+    await button('Готово').trigger('click')
     expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
     wrapper.unmount()
   })
@@ -173,11 +216,12 @@ describe('ConfirmRevenueDialog', () => {
       memberships: [{ tenantId: 'tenant-a', organizationName: 'A', role: 'MANAGER' }],
     })
     const wrapper = await mountDialog()
+    await dialog().get('input[value="RECOVERED"]').setValue(true)
     await dialog().get('input[name="confirmed"]').setValue(true)
     await dialog().get('form').trigger('submit')
     await settle()
-    expect(dialog().text()).toContain('Попросите владельца организации сверить учтённую выручку')
-    expect(dialog().find('a[href="/analytics"]').exists()).toBe(false)
+    expect(dialog().text()).toContain('Попросите владельца организации сверить эту сделку и сумму')
+    expect(dialog().find('a[href^="/analytics"]').exists()).toBe(false)
     expect(dialog().text()).not.toContain('Подтвердить как обычную оплату')
     expect(confirmRevenue).toHaveBeenCalledTimes(1)
     wrapper.unmount()
@@ -196,18 +240,19 @@ describe('ConfirmRevenueDialog', () => {
         replayed: false,
       })
     const wrapper = await mountDialog()
+    await dialog().get('input[value="RECOVERED"]').setValue(true)
     await dialog().get('input[name="confirmed"]').setValue(true)
     await dialog().get('form').trigger('submit')
     await settle()
-    expect(dialog().text()).toContain('Возвращённая выручка уже учтена')
-    expect((dialog().get('input[value="RECOVERED"]').element as HTMLInputElement).checked).toBe(
-      true,
-    )
-
+    expect(dialog().text()).toContain('По сделке уже есть возвращённая выручка')
+    expect(dialog().get('h2').text()).toBe('Сверка оплаты')
+    expect(dialog().find('input[value="RECOVERED"]').exists()).toBe(false)
+    expect(dialog().text()).toContain('31\u00a0000\u00a0₽ · Возвращённая выручка')
     expect(dialog().text()).not.toContain('Подтвердить как обычную оплату')
-    expect(dialog().text()).toContain('Сверьте учтённую выручку в аналитике')
+    expect(dialog().get('a').attributes('href')).toBe('/analytics?tab=payments')
+    expect(dialog().text()).toContain('Сделка opp-1')
     expect(dialog().text()).not.toContain('Попросите владельца')
-    expect(dialog().get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(dialog().find('button[type="submit"]').exists()).toBe(false)
     expect(confirmRevenue).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
@@ -217,35 +262,152 @@ describe('ConfirmRevenueDialog', () => {
       new ApiError({ httpStatus: 409, code: 'IDEMPOTENCY_KEY_EXPIRED' }),
     )
     const wrapper = await mountDialog()
+    await dialog().get('input[value="RECOVERED"]').setValue(true)
     await dialog().get('input[name="confirmed"]').setValue(true)
     await dialog().get('form').trigger('submit')
     await settle()
-    expect(dialog().text()).toContain('Срок ответа по ключу истёк')
-    expect(dialog().text()).toContain('Сверьте историю действия или оплаты')
+    expect(dialog().text()).toContain('Срок безопасного повтора истёк')
+    expect(dialog().text()).toContain('Сверьте сделку и сумму')
     expect(dialog().text()).not.toContain('Результат неизвестен')
-    expect(dialog().get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    expect(dialog().find('button[type="submit"]').exists()).toBe(false)
     expect(confirmRevenue).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
-  it('неизвестный результат: диалог не закрыть, повтор тем же ключом', async () => {
+  it.each(['OWNER', 'MANAGER'] as const)(
+    'UNKNOWN: точный повтор и квитанция из ответа для %s',
+    async (role) => {
+      useSessionStore().$patch({
+        memberships: [{ tenantId: 'tenant-a', organizationName: 'A', role }],
+      })
+      const unknownReceipt = {
+        ...confirmation,
+        revenue: { ...confirmation.revenue, amount: '1500.50', currency: 'USD' },
+        attribution: { ...confirmation.attribution, type: 'UNKNOWN' as const },
+      }
+      vi.mocked(confirmRevenue)
+        .mockRejectedValueOnce(ApiError.network(new TypeError('offline')))
+        .mockResolvedValueOnce({ confirmation: unknownReceipt, replayed: true })
+      const wrapper = await mountDialog()
+      await dialog().get('input[value="UNKNOWN"]').setValue(true)
+      await dialog().get('input[name="confirmed"]').setValue(true)
+      await dialog().get('form').trigger('submit')
+      await settle()
+      expect(dialog().text()).toContain('Результат неизвестен')
+      const retry = dialog()
+        .findAll('button')
+        .find((button) => button.text() === 'Повторить отправку')!
+      await retry.trigger('click')
+      await settle()
+      expect(vi.mocked(confirmRevenue).mock.calls[1]![2]).toBe(
+        vi.mocked(confirmRevenue).mock.calls[0]![2],
+      )
+      expect(vi.mocked(confirmRevenue).mock.calls[1]![3]).toEqual({
+        amount: '31000.00',
+        currency: 'RUB',
+        attributionType: 'UNKNOWN',
+      })
+      expect(vi.mocked(confirmRevenue).mock.calls[1]![3]).toEqual(
+        vi.mocked(confirmRevenue).mock.calls[0]![3],
+      )
+      expect(dialog().text()).toContain('уже было сохранено ранее')
+      expect(dialog().text()).toContain('Связь неизвестна')
+      expect(dialog().text()).toMatch(/1\s*500,50\s*\$/)
+      expect(dialog().text()).toContain('Сумма учтена в подтверждённых оплатах')
+      expect(dialog().text()).toContain('Возвращённая выручка не изменилась')
+      expect(wrapper.emitted('confirmed')).toEqual([[unknownReceipt]])
+      wrapper.unmount()
+    },
+  )
+
+  it.each(['RECOVERED_ALREADY_ATTRIBUTED', 'IDEMPOTENCY_CONFLICT', 'IDEMPOTENCY_KEY_EXPIRED'])(
+    'восстанавливает остановленную отправку после повторного открытия (%s)',
+    async (code) => {
+      vi.mocked(confirmRevenue).mockRejectedValueOnce(new ApiError({ httpStatus: 409, code }))
+      const first = await mountDialog()
+      await submitUnknown()
+      first.unmount()
+
+      const restored = await mountDialog()
+      expect(dialog().text()).toContain('31\u00a0000\u00a0₽ · Связь неизвестна')
+      expect(dialog().text()).not.toContain('Повторить отправку')
+      expect(dialog().find('button[type="submit"]').exists()).toBe(false)
+      await button('Указать результат сверки').trigger('click')
+      expect(dialog().text()).toContain('Если результат неизвестен, закройте сверку')
+      expect(confirmRevenue).toHaveBeenCalledTimes(1)
+      await button('Оплата уже учтена').trigger('click')
+      await settle()
+      expect(restored.emitted('update:open')?.at(-1)).toEqual([false])
+      expect(confirmRevenue).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(localStorage.getItem(paymentStorageKey)!)).toMatchObject({ attempt: null })
+      restored.unmount()
+    },
+  )
+
+  it('создаёт новый ключ только при отдельной отправке после сверки', async () => {
     vi.mocked(confirmRevenue)
-      .mockRejectedValueOnce(ApiError.network(new TypeError('offline')))
-      .mockResolvedValueOnce({ confirmation, replayed: true })
+      .mockRejectedValueOnce(new ApiError({ httpStatus: 409, code: 'IDEMPOTENCY_CONFLICT' }))
+      .mockResolvedValueOnce({ confirmation, replayed: false })
     const wrapper = await mountDialog()
-    await dialog().get('input[name="confirmed"]').setValue(true)
-    await dialog().get('form').trigger('submit')
+    await submitUnknown()
+    await button('Указать результат сверки').trigger('click')
+    await button('Оплата получена и ещё не учтена').trigger('click')
     await settle()
-    expect(dialog().text()).toContain('Результат неизвестен')
-    const retry = dialog()
-      .findAll('button')
-      .find((button) => button.text() === 'Повторить отправку')!
-    await retry.trigger('click')
-    await settle()
-    expect(vi.mocked(confirmRevenue).mock.calls[1]![2]).toBe(
-      vi.mocked(confirmRevenue).mock.calls[0]![2],
+    expect(confirmRevenue).toHaveBeenCalledTimes(1)
+    expect(dialog().findAll('input[name="attributionType"]:checked')).toHaveLength(0)
+    await submitUnknown()
+    expect(confirmRevenue).toHaveBeenCalledTimes(2)
+    const [first, second] = vi.mocked(confirmRevenue).mock.calls
+    expect(first?.[2]).not.toBe(second?.[2])
+    wrapper.unmount()
+  })
+
+  it('устаревшая форма не отправляет оплату после завершения другой вкладки', async () => {
+    const wrapper = await mountDialog()
+    localStorage.setItem(
+      paymentStorageKey,
+      JSON.stringify({ revision: '41215448-0000-4000-8000-000000000123', attempt: null }),
     )
-    expect(dialog().text()).toContain('уже было сохранено ранее')
+    await submitUnknown()
+    expect(confirmRevenue).not.toHaveBeenCalled()
+    expect(dialog().text()).toContain('Состояние отправки изменилось')
+    expect(dialog().get('button[type="submit"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('не отправляет при недоступной блокировке или повреждённом журнале', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined })
+    let wrapper = await mountDialog()
+    expect(dialog().text()).toContain('Не удалось восстановить отправку')
+    await dialog().get('form').trigger('submit')
+    wrapper.unmount()
+
+    installLocks()
+    localStorage.setItem(paymentStorageKey, '{')
+    wrapper = await mountDialog()
+    expect(dialog().text()).toContain('Не удалось восстановить отправку')
+    await dialog().get('form').trigger('submit')
+    expect(confirmRevenue).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('сохраняет исходный ключ v1 после 403 при повторе', async () => {
+    const key = '41215448-0000-4000-8000-000000000123'
+    const command = { amount: '1500.50', currency: 'RUB', attributionType: 'UNKNOWN' }
+    localStorage.setItem(
+      paymentStorageKey,
+      JSON.stringify({ key, body: command, state: 'submitting' }),
+    )
+    vi.mocked(confirmRevenue).mockRejectedValueOnce(
+      new ApiError({ httpStatus: 403, code: 'FORBIDDEN' }),
+    )
+    const wrapper = await mountDialog()
+    await button('Повторить отправку').trigger('click')
+    await settle()
+    expect(confirmRevenue).toHaveBeenCalledWith('tenant-a', 'opp-1', key, command)
+    expect(JSON.parse(localStorage.getItem(paymentStorageKey)!)).toMatchObject({
+      attempt: { key, body: command, state: 'unknown' },
+    })
     wrapper.unmount()
   })
 })

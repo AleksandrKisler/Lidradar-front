@@ -7,7 +7,7 @@
  * появляется после однозначного завершения прежней отправки. Успех и
  * повтор прежнего результата объявляются в live-области разными фразами.
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/valibot'
 import { describeError, isApiError } from '@/shared/api'
@@ -57,18 +57,33 @@ const commandLocked = computed(
     record.canRetry.value ||
     ['conflict', 'expired'].includes(record.draft.value?.state ?? ''),
 )
-const submit = handleSubmit(async (values) => {
-  const draft = { type: values.type as ActionType, ...(values.note ? { note: values.note } : {}) }
-  finish(await record.submit(draft))
-})
+const recoveryVisible = computed(() => record.status.value !== 'idle')
+defineExpose({ recoveryVisible })
+
+let invalidSubmit = false
+const submit = handleSubmit(
+  async (values) => {
+    const draft = { type: values.type as ActionType, ...(values.note ? { note: values.note } : {}) }
+    finish(await record.submit(draft))
+  },
+  () => {
+    invalidSubmit = true
+  },
+)
 
 async function onSubmit(event: Event) {
-  if (isSubmitting.value) return
+  if (props.disabled || isSubmitting.value) return
+  const form = event.target
+  invalidSubmit = false
   isSubmitting.value = true
   try {
     await submit(event)
   } finally {
     isSubmitting.value = false
+  }
+  if (invalidSubmit && form instanceof HTMLFormElement) {
+    await nextTick()
+    form.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus()
   }
 }
 
@@ -78,43 +93,50 @@ async function retry(): Promise<void> {
 </script>
 
 <template>
-  <form class="flex flex-col gap-4" novalidate @submit.prevent="onSubmit">
-    <UiField
-      v-slot="{ id, describedBy, invalid }"
-      label="Что вы сделали"
-      label-style="compact"
-      :error="errors.type"
-    >
-      <UiSelect
-        :id="id"
-        v-model="type"
-        name="actionType"
-        :options="typeOptions"
-        placeholder="Выберите действие"
-        :described-by="describedBy"
-        :invalid="invalid"
-        :disabled="disabled || commandLocked"
-      />
-    </UiField>
-    <UiField
-      v-slot="{ id, describedBy, invalid }"
-      label="Заметка · необязательно"
-      label-style="muted"
-      description="Повторный просмотр заметок пока недоступен"
-      :error="errors.note"
-    >
-      <UiTextarea
-        :id="id"
-        v-model="note"
-        name="actionNote"
-        class="h-[88px]"
-        placeholder="Что сказали или отправили"
-        :maxlength="NOTE_MAX_LENGTH"
-        :described-by="describedBy"
-        :invalid="invalid"
-        :disabled="disabled || commandLocked"
-      />
-    </UiField>
+  <component
+    :is="disabled ? 'div' : 'form'"
+    class="flex flex-col gap-4"
+    novalidate
+    @submit.prevent="onSubmit"
+  >
+    <template v-if="!disabled">
+      <UiField
+        v-slot="{ id, describedBy, invalid }"
+        label="Что вы сделали"
+        label-style="compact"
+        :error="errors.type"
+      >
+        <UiSelect
+          :id="id"
+          v-model="type"
+          name="actionType"
+          :options="typeOptions"
+          placeholder="Выберите действие"
+          :described-by="describedBy"
+          :invalid="invalid"
+          :disabled="disabled || commandLocked"
+        />
+      </UiField>
+      <UiField
+        v-slot="{ id, describedBy, invalid }"
+        label="Заметка · необязательно"
+        label-style="muted"
+        description="После сохранения заметку нельзя повторно прочитать в карточке"
+        :error="errors.note"
+      >
+        <UiTextarea
+          :id="id"
+          v-model="note"
+          name="actionNote"
+          class="h-[88px]"
+          placeholder="Что сказали или отправили"
+          :maxlength="NOTE_MAX_LENGTH"
+          :described-by="describedBy"
+          :invalid="invalid"
+          :disabled="disabled || commandLocked"
+        />
+      </UiField>
+    </template>
 
     <UiAlert v-if="successText" tone="success">{{ successText }}</UiAlert>
     <UiAlert v-if="errorView" tone="danger" :title="errorView.title" :trace-id="traceId">
@@ -123,7 +145,7 @@ async function retry(): Promise<void> {
     <UiAlert v-if="record.canRetry.value" tone="warning" title="Результат неизвестен">
       Ответ сервера не получен. Повторите отправку — запись не задвоится.
       <p v-if="record.draft.value" class="mt-2">
-        Сохранено: {{ actionTypeLabel(record.draft.value.body.type) }}.
+        Исходная отправка: {{ actionTypeLabel(record.draft.value.body.type) }}.
         {{ record.draft.value.body.note }}
       </p>
       <div class="mt-3 flex flex-wrap gap-2">
@@ -134,6 +156,7 @@ async function retry(): Promise<void> {
     </UiAlert>
 
     <UiButton
+      v-if="!disabled"
       type="submit"
       :variant="type ? 'primary' : 'secondary'"
       block
@@ -143,6 +166,8 @@ async function retry(): Promise<void> {
     >
       Записать действие
     </UiButton>
-    <p id="action-hint" class="text-sm leading-5 text-muted">Только после выполненного действия.</p>
-  </form>
+    <p v-if="!disabled" id="action-hint" class="text-sm leading-5 text-muted">
+      Только после выполненного действия.
+    </p>
+  </component>
 </template>

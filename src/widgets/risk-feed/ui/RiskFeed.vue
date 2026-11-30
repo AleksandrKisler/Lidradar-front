@@ -176,7 +176,7 @@ defineExpose({
       v-if="query.isPending.value"
       :class="
         view === 'tiles'
-          ? 'grid gap-x-4 gap-y-5 lg:@[560px]:grid-cols-2 lg:@[900px]:grid-cols-3'
+          ? 'grid gap-5 lg:@[560px]:grid-cols-2 lg:@[900px]:grid-cols-3'
           : 'flex flex-col gap-3'
       "
       role="status"
@@ -280,7 +280,7 @@ defineExpose({
       <ul
         :class="
           cardView === 'tiles'
-            ? 'grid gap-x-4 gap-y-5 lg:@[560px]:grid-cols-2 lg:@[900px]:grid-cols-3'
+            ? 'grid gap-5 lg:@[560px]:grid-cols-2 lg:@[900px]:grid-cols-3'
             : 'flex flex-col gap-3'
         "
         aria-label="Список активных рисков"

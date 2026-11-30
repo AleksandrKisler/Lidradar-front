@@ -78,6 +78,24 @@ describe('карточка риска: представления v2', () => {
     }
   })
 
+  it('плитка читает даты, клиента и действие в видимом порядке', () => {
+    const wrapper = mount(RiskCard, { props, global })
+    const article = wrapper.get('article').element
+    const dates = wrapper.get('.risk-dates').element
+    const context = wrapper.get('.risk-context').element
+    const action = wrapper.get('.risk-open').element
+    expect(
+      article.querySelector('h3')!.compareDocumentPosition(dates) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(dates.compareDocumentPosition(context) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(context.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const due = wrapper.get('.risk-dates time')
+    expect(due.get('[aria-hidden="true"]').text()).toBe('18.09, 12:00 МСК')
+    expect(due.get('.sr-only').text()).toBe('18 сентября 2026 · 12:00 МСК')
+    wrapper.unmount()
+  })
+
   it('срок и обнаружение видимы с абсолютными датами, внешней ссылки нет', () => {
     const wrapper = mount(RiskCard, {
       props: { ...props, card: { ...props.card, externalUrl: 'tg://user?id=1' } },

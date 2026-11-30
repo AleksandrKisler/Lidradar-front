@@ -37,12 +37,38 @@ const riskRoute = computed(() => ({
   ...(route?.path === '/radar' ? { query: { returnTo: route.fullPath } } : {}),
 }))
 const inProgress = computed(() => ['ACKNOWLEDGED', 'ACTED'].includes(props.card.status))
-function timestamp(value: string | null): string | null {
-  const date = parseInstant(value)
-  return date ? formatLongDateTime(date, props.timeZone) : null
+function dateFormatter(timeZone: string): Intl.DateTimeFormat {
+  const options: Intl.DateTimeFormatOptions = {
+    timeZone,
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  }
+  try {
+    return new Intl.DateTimeFormat('ru-RU', options)
+  } catch {
+    return new Intl.DateTimeFormat('ru-RU', { ...options, timeZone: 'UTC' })
+  }
 }
-const due = computed(() => timestamp(props.card.dueAt))
-const detected = computed(() => timestamp(props.card.detectedAt))
+const compactDates = computed(() => dateFormatter(props.timeZone))
+const dates = computed(() =>
+  [
+    { label: 'Срок по правилу', value: props.card.dueAt, empty: 'Не указан' },
+    { label: 'Риск обнаружен', value: props.card.detectedAt, empty: 'Не указано' },
+  ].map(({ label, value, empty }) => {
+    const date = parseInstant(value)
+    const short = date ? compactDates.value.format(date).replace(' в ', ', ') : null
+    return {
+      label,
+      value,
+      empty,
+      full: date ? formatLongDateTime(date, props.timeZone) : null,
+      short: props.timeZone === 'Europe/Moscow' ? short?.replace(/GMT\+3$/, 'МСК') : short,
+    }
+  }),
+)
 </script>
 
 <template>
@@ -54,11 +80,12 @@ const detected = computed(() => timestamp(props.card.detectedAt))
       :class="view === 'list' ? 'risk-card-list' : 'risk-card-tile'"
     >
       <div class="risk-task">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="risk-meta flex flex-wrap items-center justify-between gap-2">
           <RiskSeverityBadge :severity="card.severity" />
-          <span :class="['text-sm font-medium', inProgress ? 'text-brand' : 'text-ink']">{{
-            card.statusLabel
-          }}</span>
+          <span
+            :class="['risk-status text-sm font-medium', inProgress ? 'text-brand' : 'text-ink']"
+            >{{ card.statusLabel }}</span
+          >
         </div>
         <h3
           :id="`risk-${card.id}-title`"
@@ -66,68 +93,70 @@ const detected = computed(() => timestamp(props.card.detectedAt))
         >
           {{ card.typeLabel }}
         </h3>
-        <p
-          :id="`risk-${card.id}-reason`"
-          class="risk-reason"
-          :class="
-            view === 'list'
-              ? 'sr-only'
-              : 'flex items-start gap-2 text-[15px] leading-[22px] text-ink'
-          "
-        >
-          <UiGlyph name="clock" class="mt-0.5 size-4 shrink-0" />{{ card.reason }}
-        </p>
-        <div class="risk-action flex flex-wrap items-end justify-between gap-3">
-          <RouterLink
-            :to="riskRoute"
-            :aria-label="`Разобрать риск: ${card.contactName}`"
-            class="risk-open inline-flex min-h-11 items-center gap-1 font-semibold text-link hover:underline"
-          >
-            Разобрать
-            <span class="inline-flex size-5 items-center justify-center">
-              <picture class="contents">
-                <source media="(max-width: 767px)" :srcset="arrowWhite" />
-                <img :src="arrow" alt="" />
-              </picture>
-            </span>
-          </RouterLink>
-          <div class="text-right">
-            <p class="text-sm leading-5 text-ink">
-              {{ card.potential ? 'Потенциал сделки' : 'Сумма сделки' }}
-            </p>
-            <p class="text-[22px] leading-7 font-semibold text-ink tabular-nums">
-              {{ card.potential ?? 'Неизвестна' }}
-            </p>
+        <p :id="`risk-${card.id}-reason`" class="sr-only">{{ card.reason }}</p>
+      </div>
+      <div class="risk-timing">
+        <UiGlyph v-if="view === 'tiles'" name="clock" class="size-3.5 shrink-0 text-muted" />
+        <dl class="risk-dates flex flex-wrap gap-x-5 gap-y-2 text-xs leading-[18px]">
+          <div v-for="date in dates" :key="date.label">
+            <dt>{{ date.label }}</dt>
+            <dd>
+              <span v-if="view === 'tiles'" aria-hidden="true"> · </span>
+              <time
+                v-if="date.full"
+                :datetime="date.value"
+                :title="view === 'tiles' ? date.full : undefined"
+              >
+                <template v-if="view === 'tiles'">
+                  <span aria-hidden="true">{{ date.short }}</span>
+                  <span class="sr-only">{{ date.full }}</span>
+                </template>
+                <template v-else>{{ date.full }}</template>
+              </time>
+              <span v-else>{{ view === 'tiles' ? 'Нет данных' : date.empty }}</span>
+            </dd>
           </div>
-        </div>
+        </dl>
       </div>
       <div
         class="risk-context flex min-w-0 flex-col gap-1 rounded-2xl bg-panel px-3 py-2 text-base leading-[22px] text-ink"
       >
-        <p class="font-semibold break-words">{{ card.contactName }}</p>
+        <p class="risk-contact font-semibold break-words">{{ card.contactName }}</p>
         <p class="break-words">{{ context }}</p>
-        <p v-if="source" class="break-words">{{ source }}</p>
+        <p v-if="source" :class="view === 'tiles' && location ? 'sr-only' : 'break-words'">
+          {{ source }}
+        </p>
         <blockquote v-if="card.lastMessage" class="break-words">
           <template v-if="card.lastMessage.preview">«{{ card.lastMessage.preview }}»</template>
           <template v-else>сообщение без текста</template>
         </blockquote>
       </div>
-      <dl class="risk-dates flex flex-wrap gap-x-5 gap-y-2 text-xs leading-[18px]">
-        <div>
-          <dt class="text-muted">Срок по правилу</dt>
-          <dd>
-            <time v-if="due" :datetime="card.dueAt">{{ due }}</time
-            ><span v-else>Не указан</span>
-          </dd>
+      <div class="risk-action flex flex-wrap items-end justify-between gap-3">
+        <RouterLink
+          :to="riskRoute"
+          :aria-label="`Разобрать риск: ${card.contactName}`"
+          class="risk-open inline-flex min-h-11 items-center gap-1 font-semibold text-link hover:underline"
+        >
+          Разобрать
+          <span class="inline-flex size-5 items-center justify-center">
+            <picture class="contents">
+              <source
+                :media="view === 'tiles' ? '(min-width: 768px)' : '(max-width: 767px)'"
+                :srcset="arrowWhite"
+              />
+              <img :src="arrow" alt="" />
+            </picture>
+          </span>
+        </RouterLink>
+        <div class="risk-amount min-w-0 text-right">
+          <p class="text-sm leading-5 text-ink">
+            {{ card.potential ? 'Потенциал сделки' : 'Сумма сделки' }}
+          </p>
+          <p class="text-[22px] leading-7 font-semibold text-ink tabular-nums">
+            {{ card.potential ?? 'Неизвестна' }}
+          </p>
         </div>
-        <div>
-          <dt class="text-muted">Риск обнаружен</dt>
-          <dd>
-            <time v-if="detected" :datetime="card.detectedAt">{{ detected }}</time
-            ><span v-else>Не указано</span>
-          </dd>
-        </div>
-      </dl>
+      </div>
       <dl v-if="card.actionsCount || card.outcomeLabel" class="sr-only">
         <template v-if="card.actionsCount"
           ><dt>Действий</dt>
@@ -162,33 +191,139 @@ const detected = computed(() => timestamp(props.card.detectedAt))
 .risk-context {
   overflow-wrap: anywhere;
 }
+.risk-card-tile {
+  gap: 14px;
+}
+.risk-card-tile .risk-task {
+  display: contents;
+}
+.risk-card-tile .risk-meta {
+  min-height: 26px;
+}
+.risk-card-tile .risk-status {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
+}
+.risk-card-tile .risk-timing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -10px;
+}
+.risk-card-tile .risk-dates {
+  display: block;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.risk-card-tile .risk-dates dt,
+.risk-card-tile .risk-dates dd {
+  display: inline;
+}
+.risk-card-list .risk-dates dt {
+  color: var(--color-muted);
+}
+.risk-card-tile .risk-context {
+  padding: 12px;
+  line-height: 22px;
+}
+.risk-card-tile .risk-contact {
+  font-size: 15px;
+}
+.risk-card-tile .risk-context blockquote {
+  margin-top: 4px;
+}
 .risk-card-tile .risk-action {
-  order: 4;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.risk-card-tile .risk-amount {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.risk-card-tile .risk-amount > p:first-child {
+  margin-bottom: 4px;
+  font-size: 15px;
+  line-height: 22px;
+}
+.risk-card-tile .risk-open {
+  flex-shrink: 0;
+  justify-content: center;
+  gap: 12px;
+  padding-inline-end: 16px;
+  font-size: 15px;
+  line-height: 22px;
 }
 @media (min-width: 768px) {
+  .risk-card-tile .risk-open {
+    border-radius: 20px;
+    background: var(--color-brand);
+    color: #fff;
+    padding-inline-start: 16px;
+  }
+  .risk-card-tile .risk-open:hover {
+    background: var(--color-brand-dark);
+    text-decoration: none;
+  }
+  .risk-card-tile .risk-action {
+    flex-direction: row-reverse;
+  }
+  .risk-card-tile .risk-amount {
+    text-align: left;
+  }
   .risk-card-list {
     display: grid;
     grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-areas: 'task context' 'action context' 'timing timing';
     align-items: center;
-    gap: 24px;
+    gap: 0 24px;
     padding: 12px 20px;
   }
-  .risk-card-list .risk-dates {
-    grid-column: 1 / -1;
-  }
   .risk-card-list .risk-task {
+    grid-area: task;
+    align-self: end;
     gap: 4px;
   }
+  .risk-card-list .risk-action {
+    grid-area: action;
+    align-self: start;
+    margin-top: 4px;
+  }
+  .risk-card-list .risk-timing {
+    grid-area: timing;
+    margin-top: 24px;
+  }
   .risk-card-list .risk-context {
+    grid-area: context;
     gap: 0;
     font-size: 15px;
+  }
+}
+@media (min-width: 1024px) {
+  .risk-card-tile {
+    gap: 12px;
+  }
+  .risk-card-tile .risk-timing {
+    margin-top: -8px;
+  }
+  .risk-card-tile .risk-context {
+    padding-bottom: 4px;
+  }
+  .risk-card-tile .risk-open {
+    min-height: 40px;
   }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
   .risk-card-list {
     grid-template-columns: minmax(0, 8fr) minmax(0, 7fr);
-    gap: 16px;
+    column-gap: 16px;
     padding: 16px;
+  }
+  .risk-card-list .risk-timing {
+    margin-top: 16px;
   }
   .risk-card-list .risk-context {
     padding-block: 10px;
@@ -220,21 +355,21 @@ const detected = computed(() => timestamp(props.card.detectedAt))
   }
 }
 @media (max-width: 767px) {
-  .risk-task {
+  .risk-card-list .risk-task {
     display: contents;
   }
-  .risk-context {
+  .risk-card-list .risk-context {
     order: 3;
   }
-  .risk-action {
+  .risk-card-list .risk-action {
     order: 4;
     flex-direction: column-reverse;
     align-items: stretch;
   }
-  .risk-action > div {
+  .risk-card-list .risk-action > div {
     text-align: left;
   }
-  .risk-open {
+  .risk-card-list .risk-open {
     justify-content: center;
     border-radius: 20px;
     background: var(--color-brand);

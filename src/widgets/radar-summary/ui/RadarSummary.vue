@@ -95,12 +95,12 @@ const tiles = computed(() => {
         Не удалось обновить сводку: показаны прежние значения.
       </p>
       <ul class="quiet-metrics">
-        <li v-for="tile in tiles" :key="tile.key" :class="tile.key === 'open' ? 'quiet-open' : ''">
+        <li v-for="tile in tiles" :key="tile.key" :class="`quiet-${tile.key}`">
           <p class="text-[15px] leading-[22px] text-ink">{{ tile.label }}</p>
-          <p class="text-[28px] leading-[34px] font-semibold text-ink tabular-nums">
+          <p class="quiet-value text-[28px] leading-[34px] font-semibold text-ink tabular-nums">
             {{ tile.value
             }}<template v-if="tile.unknownSum"
-              ><span aria-hidden="true"> + ?</span
+              ><span aria-hidden="true" class="ms-[0.2em] inline-block whitespace-nowrap">+ ?</span
               ><span class="sr-only"> плюс сделки без суммы</span></template
             >
           </p>
@@ -141,6 +141,10 @@ const tiles = computed(() => {
     grid-row: span 3;
     grid-template-rows: subgrid;
     row-gap: 0;
+  }
+  .quiet-potential .quiet-value {
+    font-size: 22px;
+    line-height: 28px;
   }
   .quiet-open {
     grid-column: span 2;

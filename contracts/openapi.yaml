@@ -19,6 +19,28 @@ security:
 tags:
   - name: Sandbox
     description: 'Песочница переписки закрытого стейджа (ADR 0066). Только при LIDRADAR_ENV=staging и LIDRADAR_SANDBOX_ENABLED=true; в production маршрутов нет.'
+  - name: Service import
+    description: Проверка, подтверждение и восстановление импорта прайса.
+x-template-xlsx:
+  delivery: frontend-static-asset
+  mediaType: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+  headers:
+    - Название услуги
+    - Цена
+    - Валюта
+  exampleRows:
+    - - Мойка
+      - 1500,50
+      - RUB
+    - - Полировка
+      - 8000–12000
+      - RUB
+    - - Химчистка
+      - по запросу
+      - RUB
+  description: >-
+    Показ и скачивание используют одинаковые заголовки и строки. Сервер принимает и этот файл, и
+    поддерживаемые собственные прайсы.
 paths:
   /internal/v1/ai/nodes/heartbeat:
     post:
@@ -723,6 +745,25 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >-
+            Ручная команда принята, затем импорт первым создал одноимённую общую услугу. Поля формы
+            сохраняются. Клиент обновляет каталог и предлагает открыть услугу по details.serviceId или
+            вернуться к форме. Повтор возможен отдельным действием.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportManualConflict'
+              examples:
+                concurrentCreate:
+                  value:
+                    error:
+                      code: CONFLICT
+                      message: Импорт уже добавил услугу «Полировка». Откройте её или вернитесь к форме.
+                      traceId: import-example-1
+                      details:
+                        reason: SERVICE_IMPORT_CONCURRENT_CREATE
+                        serviceId: 019a0000-0000-7000-8000-000000000003
   /api/v1/services/{serviceId}:
     parameters:
       - { $ref: '#/components/parameters/TenantId' }
@@ -743,6 +784,25 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: >-
+            Ручная команда принята, затем импорт первым создал одноимённую общую услугу. Поля формы
+            сохраняются. Клиент обновляет каталог и предлагает открыть услугу по details.serviceId или
+            вернуться к форме. Повтор возможен отдельным действием.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportManualConflict'
+              examples:
+                concurrentCreate:
+                  value:
+                    error:
+                      code: CONFLICT
+                      message: Импорт уже добавил услугу «Полировка». Откройте её или вернитесь к форме.
+                      traceId: import-example-1
+                      details:
+                        reason: SERVICE_IMPORT_CONCURRENT_CREATE
+                        serviceId: 019a0000-0000-7000-8000-000000000003
     delete:
       summary: Deactivate a Service Catalog item
       description: This operation is idempotent and preserves the row for later audit and historical references.
@@ -753,6 +813,1259 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/services/imports/previews:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    post:
+      tags:
+        - Service import
+      summary: Проверить прайс или повторить проверку с выбором
+      operationId: createServiceImportPreview
+      x-lidradar-runtime-status: planned
+      description: >-
+        Сервер читает заявленный в имени формат XLSX, XLS, ODS или CSV и проверяет его содержимое.
+        Прикладной предел части file — 5 242 880 байт включительно. На выбранном листе или в CSV
+        учитываются до 1 000 строк данных в используемых колонках, включая дубли и ошибки. Строки с
+        данными только в игнорируемых колонках пропускаются с сохранением исходной нумерации. Отдельные
+        технические пределы защищают чтение, распаковку и разбор. При уточнении отправьте тот же file,
+        selectionToken и накопленный выбор. При выборе другого файла отправьте новый запрос без токена.
+        Цель импорта — общие услуги всех точек.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: >-
+                    Одна файловая часть с исходным именем. 5 242 880 байт включительно без заголовков
+                    частей и границ MIME.
+                selection:
+                  $ref: '#/components/schemas/ImportSelection'
+            encoding:
+              selection:
+                contentType: application/json
+              file:
+                contentType: >-
+                  application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,
+                  application/vnd.ms-excel, application/vnd.oasis.opendocument.spreadsheet, text/csv,
+                  application/octet-stream
+            x-lidradar-byte-limits:
+              maxBodyBytes: 5259264
+              maxFileBytes: 5242880
+              maxSelectionBytes: 4096
+              maxPartHeadersTotalBytes: 4096
+              maxBoundaryBytes: 70
+              maxPreambleBytes: 0
+              maxEpilogueBytes: 0
+              allowFinalCrlf: true
+              description: Совместный проект Backend и DevOps. Предел полного тела отделён от бизнес-лимита файла.
+            examples:
+              initialUpload:
+                summary: Первичная проверка XLSX. file представляет байты книги.
+                value:
+                  file: <XLSX bytes>
+              chooseSheet:
+                summary: Повтор с выбранным листом и тем же файлом.
+                value:
+                  file: <same XLSX bytes>
+                  selection:
+                    selectionToken: example-sheet-selection
+                    sheetId: sheet-1
+                    columns:
+                      currency: null
+              chooseCsv:
+                summary: Повтор с выбранной кодировкой и разделителем CSV.
+                value:
+                  file: <same CSV bytes>
+                  selection:
+                    selectionToken: example-csv-selection
+                    csv:
+                      encoding: WINDOWS_1251
+                      delimiter: COMMA
+        description: >-
+          Ровно одна часть file и максимум одна selection. Дубли частей, неожиданные имена, неизвестные
+          поля JSON, недопустимые заголовки и Content-Transfer-Encoding отклоняются. selection —
+          application/json в UTF-8. Для браузерного FormData допустим Blob с MIME application/json и
+          filename=blob. File содержит исходные байты файла. Технические пределы относятся к фактическим
+          байтам, а не заявленному Content-Length. Предел полного тела — 5 259 264 байта. Preamble и
+          epilogue запрещены, после закрывающей границы допустима одна финальная CRLF. До выдачи или
+          сохранения результата сервер проверяет всё ограниченное HTTP-тело до транспортного EOF, в том
+          числе байты после закрывающей границы.
+      responses:
+        '200':
+          description: Результат проверки. Первичный INVALID и NO_CHANGES не выдают ID для подтверждения.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ImportSelectionRequired'
+                  - $ref: '#/components/schemas/ImportInvalid'
+                  - $ref: '#/components/schemas/ImportNoChanges'
+                  - $ref: '#/components/schemas/ImportReady'
+              examples:
+                selection:
+                  value:
+                    state: NEEDS_SELECTION
+                    scope: ALL_LOCATIONS
+                    selectionToken: example-sheet-selection
+                    selectionExpiresAt: '2026-11-29T09:30:00Z'
+                    format: XLSX
+                    choice:
+                      field: SHEET
+                      sheets:
+                        - id: sheet-1
+                          name: Прайс
+                        - id: sheet-2
+                          name: Архив
+                csvChoice:
+                  value:
+                    state: NEEDS_SELECTION
+                    scope: ALL_LOCATIONS
+                    selectionToken: example-csv-selection
+                    selectionExpiresAt: '2026-11-29T09:30:00Z'
+                    format: CSV
+                    choice:
+                      field: CSV_DIALECT
+                      dialects:
+                        - encoding: UTF_8
+                          delimiter: COMMA
+                        - encoding: WINDOWS_1251
+                          delimiter: COMMA
+                invalid:
+                  value:
+                    state: INVALID
+                    scope: ALL_LOCATIONS
+                    source:
+                      format: XLSX
+                      sheet:
+                        id: sheet-1
+                        name: Прайс
+                      headerRow: 1
+                      columns:
+                        name: null
+                        price:
+                          column: 2
+                          header: Цена
+                        currency: null
+                    summary:
+                      create: 0
+                      update: 0
+                      skipped: 0
+                      error: 0
+                    rows: []
+                    issues:
+                      - severity: ERROR
+                        code: REQUIRED_COLUMN_MISSING
+                        message: >-
+                          Добавьте колонку «Название услуги». Поддерживаются также «Наименование услуги»
+                          и «Услуга».
+                        sheet: Прайс
+                        row: 1
+                        field: NAME
+                    localCopiesByName: {}
+                rowError:
+                  value:
+                    state: INVALID
+                    scope: ALL_LOCATIONS
+                    source:
+                      format: XLSX
+                      sheet:
+                        id: sheet-1
+                        name: Прайс
+                      headerRow: 1
+                      columns:
+                        name:
+                          column: 1
+                          header: Услуга
+                        price:
+                          column: 2
+                          header: Цена
+                        currency: null
+                    summary:
+                      create: 0
+                      update: 0
+                      skipped: 0
+                      error: 1
+                    rows:
+                      - row: 6
+                        action: ERROR
+                        name: Химчистка
+                        issues:
+                          - severity: ERROR
+                            code: FORMULA_NOT_ALLOWED
+                            message: Замените формулу готовым значением.
+                            sheet: Прайс
+                            row: 6
+                            column: 2
+                            header: Цена
+                            cell: B6
+                            field: PRICE
+                    issues: []
+                    localCopiesByName: {}
+                noChanges:
+                  value:
+                    state: NO_CHANGES
+                    scope: ALL_LOCATIONS
+                    source:
+                      format: XLSX
+                      sheet:
+                        id: sheet-1
+                        name: Прайс
+                      headerRow: 1
+                      columns:
+                        name:
+                          column: 1
+                          header: Услуга
+                        price:
+                          column: 2
+                          header: Цена
+                        currency: null
+                    summary:
+                      create: 0
+                      update: 0
+                      skipped: 1
+                      error: 0
+                    rows:
+                      - row: 3
+                        action: UNCHANGED
+                        name: Полировка
+                        serviceId: 019a0000-0000-7000-8000-000000000003
+                        active: false
+                        currency: RUB
+                        priceIntent: KEEP
+                        before:
+                          priceFrom: '3100.00'
+                          priceTo: '3100.00'
+                        after:
+                          priceFrom: '3100.00'
+                          priceTo: '3100.00'
+                    issues: []
+                    localCopiesByName: {}
+                ready:
+                  value:
+                    state: READY
+                    scope: ALL_LOCATIONS
+                    source:
+                      format: XLSX
+                      sheet:
+                        id: sheet-1
+                        name: Прайс
+                      headerRow: 1
+                      columns:
+                        name:
+                          column: 1
+                          header: Услуга
+                        price:
+                          column: 2
+                          header: Цена
+                        currency: null
+                    summary:
+                      create: 0
+                      update: 1
+                      skipped: 0
+                      error: 0
+                    rows:
+                      - row: 3
+                        action: UPDATE
+                        name: Полировка
+                        serviceId: 019a0000-0000-7000-8000-000000000003
+                        active: false
+                        currency: RUB
+                        priceIntent: SET
+                        before:
+                          priceFrom: '3100.00'
+                          priceTo: '3100.00'
+                        after:
+                          priceFrom: '3500.00'
+                          priceTo: null
+                    issues: []
+                    localCopiesByName: {}
+                    previewId: 019a0000-0000-7000-8000-000000000001
+                    planHash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+                    expiresAt: '2026-11-29T09:30:00Z'
+                readyWithLocal:
+                  value:
+                    state: READY
+                    scope: ALL_LOCATIONS
+                    source:
+                      format: XLSX
+                      sheet:
+                        id: sheet-1
+                        name: Прайс
+                      headerRow: 1
+                      columns:
+                        name:
+                          column: 1
+                          header: Услуга
+                        price:
+                          column: 2
+                          header: Цена
+                        currency: null
+                    summary:
+                      create: 1
+                      update: 0
+                      skipped: 1
+                      error: 0
+                    rows:
+                      - row: 2
+                        action: CREATE
+                        name: Мойка
+                        active: true
+                        currency: RUB
+                        priceIntent: SET
+                        before: null
+                        after:
+                          priceFrom: '1800.00'
+                          priceTo: '1800.00'
+                        localCopiesKey: мойка
+                      - row: 5
+                        action: DUPLICATE
+                        name: Мойка
+                        duplicateOfRow: 2
+                    issues: []
+                    localCopiesByName:
+                      мойка:
+                        - serviceId: 019a0000-0000-7000-8000-000000000003
+                          locationId: 019a0000-0000-7000-8000-000000000002
+                          locationName: Центр
+                          active: true
+                          currency: RUB
+                          price:
+                            priceFrom: '1700.00'
+                            priceTo: '1700.00'
+                    previewId: 019a0000-0000-7000-8000-000000000001
+                    planHash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+                    expiresAt: '2026-11-29T09:30:00Z'
+        '400':
+          description: >-
+            INVALID_ARGUMENT. Некорректные заголовки запроса, multipart, JSON или выбор. Неожиданная или
+            повторённая часть, неподдерживаемая метаинформация, разные байты файла при том же токене.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Opaque session cookie is missing, expired, revoked, or invalid.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: >-
+            Нет действующего OWNER с service.manage в выбранной компании или Origin запрещён действующим
+            периметром.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: IMPORT_SELECTION_EXPIRED. Начните проверку того же файла снова.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: >-
+            IMPORT_FILE_TOO_LARGE при превышении 5 242 880 байт в file. IMPORT_MULTIPART_LIMIT при
+            превышении технического предела multipart. Reverse proxy может отклонить тело до приложения,
+            периметр и форму его ошибки согласует DevOps.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                large:
+                  value:
+                    error:
+                      code: IMPORT_FILE_TOO_LARGE
+                      message: Размер файла превышает предел 5 MiB.
+                      traceId: import-example-1
+                multipartLimit:
+                  value:
+                    error:
+                      code: IMPORT_MULTIPART_LIMIT
+                      message: Превышен технический предел multipart.
+                      traceId: import-review-example
+        '415':
+          description: >-
+            IMPORT_FORMAT_UNSUPPORTED. Заявленный формат не поддерживается или Content-Type HTTP-запроса
+            не multipart/form-data.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: >-
+            IMPORT_FILE_UNREADABLE для пустого, повреждённого, защищённого или переименованного файла.
+            IMPORT_ROW_LIMIT_EXCEEDED при превышении лимита строк. IMPORT_COMPLEXITY_LIMIT для защитных
+            лимитов чтения или размера результата.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                tooManyRows:
+                  value:
+                    error:
+                      code: IMPORT_ROW_LIMIT_EXCEEDED
+                      message: На выбранном листе больше 1 000 строк с данными в используемых колонках.
+                      traceId: import-review-example
+                unreadable:
+                  value:
+                    error:
+                      code: IMPORT_FILE_UNREADABLE
+                      message: Файл нельзя прочитать в заявленном формате.
+                      traceId: import-review-example
+        '429':
+          description: Лимит запросов или разбора. Соблюдайте Retry-After при наличии.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: >-
+            Неожиданная ошибка. Для confirm это неизвестный исход до чтения операции или повтора того же
+            запроса.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Временная недоступность. Для confirm восстановить исход той же операции.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      x-lidradar-limit-cases:
+        - fileBytes: 5242880
+          usedRows: 1000
+          ignoredOnlyRows: 1
+          expectedHttp: 200
+        - fileBytes: 5242881
+          usedRows: 1
+          expectedHttp: 413
+          apiErrorCode: IMPORT_FILE_TOO_LARGE
+        - fileBytes: 100000
+          usedRows: 1001
+          expectedHttp: 422
+          apiErrorCode: IMPORT_ROW_LIMIT_EXCEEDED
+        - bodyBytes: 5259265
+          expectedHttp: 413
+          apiErrorCode: IMPORT_MULTIPART_LIMIT
+        - fileBytes: 100000
+          usedRows: 1
+          trailingEpilogueBytes: 1
+          expectedHttp: 400
+          apiErrorCode: INVALID_ARGUMENT
+  /api/v1/services/imports/previews/{previewId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/ImportPreviewId'
+    get:
+      tags:
+        - Service import
+      summary: Прочитать сохранённый предпросмотр
+      operationId: getServiceImportPreview
+      x-lidradar-runtime-status: planned
+      description: >-
+        Только инициатор с текущими правами. Сохранённый свежий предпросмотр после STALE может быть
+        READY, NO_CHANGES или INVALID. После закрытия диалога исходный STALE сохраняется, а инициатор
+        может открыть свежий план до его expiresAt. Закрытие просмотра не вызывает серверную команду.
+        Если принялось подтверждение самого плана, для восстановления читайте GET операции. Очищенное
+        содержимое принятого плана может быть недоступно.
+      responses:
+        '200':
+          description: Сохранённый просмотр до expiresAt.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ImportReady'
+                  - $ref: '#/components/schemas/ImportStoredInvalid'
+                  - $ref: '#/components/schemas/ImportStoredNoChanges'
+              examples:
+                ready:
+                  value:
+                    state: READY
+                    scope: ALL_LOCATIONS
+                    source:
+                      format: XLSX
+                      sheet:
+                        id: sheet-1
+                        name: Прайс
+                      headerRow: 1
+                      columns:
+                        name:
+                          column: 1
+                          header: Услуга
+                        price:
+                          column: 2
+                          header: Цена
+                        currency: null
+                    summary:
+                      create: 0
+                      update: 1
+                      skipped: 0
+                      error: 0
+                    rows:
+                      - row: 3
+                        action: UPDATE
+                        name: Полировка
+                        serviceId: 019a0000-0000-7000-8000-000000000003
+                        active: false
+                        currency: RUB
+                        priceIntent: SET
+                        before:
+                          priceFrom: '3100.00'
+                          priceTo: '3100.00'
+                        after:
+                          priceFrom: '3500.00'
+                          priceTo: null
+                    issues: []
+                    localCopiesByName: {}
+                    previewId: 019a0000-0000-7000-8000-000000000001
+                    planHash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+                    expiresAt: '2026-11-29T09:30:00Z'
+                invalidReplacement:
+                  value:
+                    state: INVALID
+                    scope: ALL_LOCATIONS
+                    source:
+                      format: XLSX
+                      sheet:
+                        id: sheet-1
+                        name: Прайс
+                      headerRow: 1
+                      columns:
+                        name: null
+                        price:
+                          column: 2
+                          header: Цена
+                        currency: null
+                    summary:
+                      create: 0
+                      update: 0
+                      skipped: 0
+                      error: 0
+                    rows: []
+                    issues:
+                      - severity: ERROR
+                        code: REQUIRED_COLUMN_MISSING
+                        message: >-
+                          Добавьте колонку «Название услуги». Поддерживаются также «Наименование услуги»
+                          и «Услуга».
+                        sheet: Прайс
+                        row: 1
+                        field: NAME
+                    localCopiesByName: {}
+                    previewId: 019a0000-0000-7000-8000-000000000002
+                    expiresAt: '2026-11-29T09:30:00Z'
+                noChangesReplacement:
+                  value:
+                    state: NO_CHANGES
+                    scope: ALL_LOCATIONS
+                    source:
+                      format: XLSX
+                      sheet:
+                        id: sheet-1
+                        name: Прайс
+                      headerRow: 1
+                      columns:
+                        name:
+                          column: 1
+                          header: Услуга
+                        price:
+                          column: 2
+                          header: Цена
+                        currency: null
+                    summary:
+                      create: 0
+                      update: 0
+                      skipped: 1
+                      error: 0
+                    rows:
+                      - row: 3
+                        action: UNCHANGED
+                        name: Полировка
+                        serviceId: 019a0000-0000-7000-8000-000000000003
+                        active: false
+                        currency: RUB
+                        priceIntent: KEEP
+                        before:
+                          priceFrom: '3100.00'
+                          priceTo: '3100.00'
+                        after:
+                          priceFrom: '3100.00'
+                          priceTo: '3100.00'
+                    issues: []
+                    localCopiesByName: {}
+                    previewId: 019a0000-0000-7000-8000-000000000002
+                    expiresAt: '2026-11-29T09:30:00Z'
+        '400':
+          description: INVALID_ARGUMENT. Некорректный X-Tenant-ID или previewId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Opaque session cookie is missing, expired, revoked, or invalid.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: >-
+            Нет действующего OWNER с service.manage в выбранной компании или Origin запрещён действующим
+            периметром.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: >-
+            Объект отсутствует, недоступен в выбранной компании или вне допустимой области инициатора.
+            Для GET операции до принятия подтверждения — тот же ответ.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: IMPORT_PREVIEW_EXPIRED при доступном маркере, начиная с expiresAt.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                expired:
+                  value:
+                    error:
+                      code: IMPORT_PREVIEW_EXPIRED
+                      message: Проверьте файл заново.
+                      traceId: import-example-1
+        '429':
+          description: Лимит запросов или разбора. Соблюдайте Retry-After при наличии.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: >-
+            Неожиданная ошибка. Для confirm это неизвестный исход до чтения операции или повтора того же
+            запроса.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Временная недоступность. Для confirm восстановить исход той же операции.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/v1/services/imports/previews/{previewId}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/ImportPreviewId'
+    post:
+      tags:
+        - Service import
+      summary: Принять подтверждение просмотренного плана
+      operationId: confirmServiceImportPreview
+      x-lidradar-runtime-status: planned
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      description: >-
+        Только инициатор с текущими правами. После проверки формата и допуска в выбранную компанию
+        проверяется доступ к previewId. Затем проверяются квитанция, маркер принятия, срок и состояние
+        плана, planHash. Первое подтверждение принимается строго до expiresAt по часам БД после
+        блокировок и проверок. READY после STALE подтверждается отдельным действием с новым ключом. При
+        потере ответа, 429/503 или иной неоднозначной ошибке 5xx сначала прочитайте GET операции с
+        operationId = previewId, выждав Retry-After при наличии. После 404 разрешён один точный повтор
+        исходного POST с теми же previewId, planHash и ключом только для собственного сохранённого
+        намерения в том же действующем контексте. После доказанного принятия или после единственного
+        повтора продолжайте читать GET. Закрытие диалога после отправки не отменяет операцию. PENDING
+        может пережить истечение 30 минут.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportConfirmRequest'
+            examples:
+              confirm:
+                value:
+                  planHash: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      responses:
+        '200':
+          description: Повтор принятого подтверждения возвращает сохранённый терминальный итог до resultExpiresAt.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ImportSucceeded'
+                  - $ref: '#/components/schemas/ImportStale'
+                  - $ref: '#/components/schemas/ImportFailed'
+              examples:
+                succeeded:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    acceptedAt: '2026-11-29T09:04:00Z'
+                    finishedAt: '2026-11-29T09:04:01Z'
+                    resultExpiresAt: '2026-12-06T09:04:01Z'
+                    status: SUCCEEDED
+                    result:
+                      source:
+                        format: XLSX
+                        sheetName: Прайс
+                      created: 0
+                      updated: 1
+                      skipped: 0
+                      changes:
+                        - row: 3
+                          action: UPDATE
+                          serviceId: 019a0000-0000-7000-8000-000000000003
+                          name: Полировка
+                          active: false
+                          currency: RUB
+                          before:
+                            priceFrom: '3100.00'
+                            priceTo: '3100.00'
+                          after:
+                            priceFrom: '3500.00'
+                            priceTo: null
+                stale:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    acceptedAt: '2026-11-29T09:04:00Z'
+                    finishedAt: '2026-11-29T09:04:01Z'
+                    resultExpiresAt: '2026-12-06T09:04:01Z'
+                    status: STALE
+                    result:
+                      created: 0
+                      updated: 0
+                    replacementPreview:
+                      previewId: 019a0000-0000-7000-8000-000000000002
+                      expiresAt: '2026-11-29T09:34:01Z'
+                failed:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    acceptedAt: '2026-11-29T09:04:00Z'
+                    finishedAt: '2026-11-29T09:04:01Z'
+                    resultExpiresAt: '2026-12-06T09:04:01Z'
+                    status: FAILED
+                    result:
+                      created: 0
+                      updated: 0
+                    failure:
+                      code: IMPORT_EXECUTION_TIMEOUT
+                      message: Срок выполнения истёк. Изменения не сохранены.
+        '202':
+          description: >-
+            Одна принятая операция PENDING, после фиксации операции, уже читаемой по Location, и
+            задания. Точный повтор до завершения также получает 202. Retry-After, если указан, задаёт
+            задержку следующего чтения GET.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Location:
+              $ref: '#/components/headers/ImportOperationLocation'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportPending'
+              examples:
+                pending:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    status: PENDING
+                    acceptedAt: '2026-11-29T09:04:00Z'
+        '400':
+          description: >-
+            INVALID_ARGUMENT при некорректном tenant, previewId, JSON или формате ключа.
+            IDEMPOTENCY_KEY_REQUIRED при отсутствии заголовка Idempotency-Key.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Opaque session cookie is missing, expired, revoked, or invalid.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: >-
+            Нет действующего OWNER с service.manage в выбранной компании или Origin запрещён действующим
+            периметром.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: >-
+            План и маркер недоступны в выбранной компании, принадлежат другому инициатору либо
+            отсутствуют. Квитанция другой области не проверяется.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            После проверки доступа: IDEMPOTENCY_KEY_EXPIRED, если тело уже стёрто; иначе
+            IDEMPOTENCY_CONFLICT при изменённом отпечатке занятого ключа. Для свободного ключа
+            IMPORT_ALREADY_CONFIRMED при ранее принятом previewId независимо от возраста и hash, затем
+            для ещё принимаемого плана в срок IMPORT_NOT_CONFIRMABLE при INVALID или NO_CHANGES и
+            IMPORT_PLAN_MISMATCH при несовпадении planHash. Точный повтор занятого ключа восстанавливает
+            принятую операцию независимо от срока плана. Действия клиента для каждого кода приведены в
+            примерах.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                changedKeyBody:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_CONFLICT
+                      message: Ключ уже использован для другого запроса.
+                      traceId: import-example-1
+                  description: >-
+                    Покажите конфликт сохранённого намерения. Сохраните исходный указатель и ключ.
+                    Допустим явный GET собственного operationId. Не заменяйте ключ и не повторяйте POST
+                    при разрешении этого конфликта.
+                erasedReceipt:
+                  value:
+                    error:
+                      code: IDEMPOTENCY_KEY_EXPIRED
+                      message: Квитанция по ключу стёрта.
+                      traceId: import-example-1
+                  description: >-
+                    Повтор этого ключа исключён. Предлагайте отдельно доступное чтение результата и
+                    отдельное действие начать новый импорт с новой проверки.
+                alreadyConfirmed:
+                  value:
+                    error:
+                      code: IMPORT_ALREADY_CONFIRMED
+                      message: Подтверждение для плана уже принято.
+                      traceId: import-example-1
+                  description: >-
+                    Прочитайте GET операции с тем же operationId = previewId. Не отправляйте новое
+                    подтверждение, в том числе после 404 на чтении.
+                unusable:
+                  value:
+                    error:
+                      code: IMPORT_NOT_CONFIRMABLE
+                      message: Этот предпросмотр подтверждать нельзя.
+                      traceId: import-example-1
+                  description: >-
+                    Заблокируйте подтверждение текущего плана, сохраните каталог и прошлые итоги.
+                    Предложите исправить файл или проверить его заново.
+                changedHash:
+                  value:
+                    error:
+                      code: IMPORT_PLAN_MISMATCH
+                      message: Отпечаток не соответствует предпросмотру.
+                      traceId: import-example-1
+                  description: >-
+                    Заблокируйте подтверждение текущего плана, сохраните каталог и прошлые итоги.
+                    Предложите проверить файл заново.
+        '410':
+          description: >-
+            IMPORT_PREVIEW_EXPIRED для опознаваемого непринятого плана при первом подтверждении начиная
+            с expiresAt. IMPORT_RESULT_EXPIRED для точного повтора с телом квитанции начиная с
+            resultExpiresAt. После стирания тела квитанции действует приоритет IDEMPOTENCY_KEY_EXPIRED.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                expiredPreview:
+                  value:
+                    error:
+                      code: IMPORT_PREVIEW_EXPIRED
+                      message: Проверьте файл заново.
+                      traceId: import-example-1
+                expiredResult:
+                  value:
+                    error:
+                      code: IMPORT_RESULT_EXPIRED
+                      message: Срок доступа к итогу истёк.
+                      traceId: import-example-1
+        '429':
+          description: >-
+            Ограничение частоты confirm. Выждите Retry-After при наличии и сначала прочитайте GET той же
+            операции.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                rateLimitedConfirm:
+                  summary: Достигнут лимит confirm
+                  description: >-
+                    Следующий запрос — GET операции с operationId = previewId после указанной паузы.
+                    Первый допустимый точный повтор POST возможен только после 404 в действующем
+                    контексте своего сохранённого намерения.
+                  value:
+                    error:
+                      code: RATE_LIMITED
+                      message: Слишком много запросов.
+                      traceId: import-tr05-example
+        '500':
+          description: >-
+            Неоднозначный исход confirm. Выждите Retry-After при наличии и сначала прочитайте GET той же
+            операции.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                ambiguousConfirm:
+                  summary: Исход confirm неизвестен
+                  description: >-
+                    Следующий запрос — GET операции с operationId = previewId после указанной паузы.
+                    Первый допустимый точный повтор POST возможен только после 404 в действующем
+                    контексте своего сохранённого намерения.
+                  value:
+                    error:
+                      code: INTERNAL_ERROR
+                      message: Внутренняя ошибка сервера.
+                      traceId: import-tr05-example
+        '503':
+          description: >-
+            Временная недоступность confirm. Выждите Retry-After при наличии и сначала прочитайте GET
+            той же операции.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unavailableConfirm:
+                  summary: Confirm временно недоступен
+                  description: >-
+                    Следующий запрос — GET операции с operationId = previewId после указанной паузы.
+                    Первый допустимый точный повтор POST возможен только после 404 в действующем
+                    контексте своего сохранённого намерения.
+                  value:
+                    error:
+                      code: UNAVAILABLE
+                      message: Подтверждение временно недоступно.
+                      traceId: import-tr05-example
+  /api/v1/services/imports/operations/{operationId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/ImportOperationId'
+    get:
+      tags:
+        - Service import
+      summary: Прочитать состояние или сохранённый итог импорта
+      operationId: getServiceImportOperation
+      x-lidradar-runtime-status: planned
+      description: >-
+        GET использует только текущую сессию, X-Tenant-ID и operationId. PENDING читает инициатор с
+        действующими правами. Терминальный итог той же компании в пределах срока читает и другой
+        действующий владелец по ссылке. Терминальная проекция другого владельца исключает
+        replacementPreview, план и квитанцию, включая итог от обезличенного инициатора. Чужой tenant,
+        PENDING другого инициатора, отсутствующий маркер или операция до принятия дают 404. Отсутствие
+        текущего правила OWNER + service.manage в выбранной компании даёт 403 перед проверкой ресурса.
+      responses:
+        '200':
+          description: >-
+            Фактическое состояние операции. Retry-After может быть указан для PENDING. SUCCEEDED, STALE
+            и FAILED терминальны.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ImportPending'
+                  - $ref: '#/components/schemas/ImportSucceeded'
+                  - $ref: '#/components/schemas/ImportStale'
+                  - $ref: '#/components/schemas/ImportFailed'
+              examples:
+                pending:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    status: PENDING
+                    acceptedAt: '2026-11-29T09:04:00Z'
+                succeeded:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    acceptedAt: '2026-11-29T09:04:00Z'
+                    finishedAt: '2026-11-29T09:04:01Z'
+                    resultExpiresAt: '2026-12-06T09:04:01Z'
+                    status: SUCCEEDED
+                    result:
+                      source:
+                        format: XLSX
+                        sheetName: Прайс
+                      created: 0
+                      updated: 1
+                      skipped: 0
+                      changes:
+                        - row: 3
+                          action: UPDATE
+                          serviceId: 019a0000-0000-7000-8000-000000000003
+                          name: Полировка
+                          active: false
+                          currency: RUB
+                          before:
+                            priceFrom: '3100.00'
+                            priceTo: '3100.00'
+                          after:
+                            priceFrom: '3500.00'
+                            priceTo: null
+                stale:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    acceptedAt: '2026-11-29T09:04:00Z'
+                    finishedAt: '2026-11-29T09:04:01Z'
+                    resultExpiresAt: '2026-12-06T09:04:01Z'
+                    status: STALE
+                    result:
+                      created: 0
+                      updated: 0
+                    replacementPreview:
+                      previewId: 019a0000-0000-7000-8000-000000000002
+                      expiresAt: '2026-11-29T09:34:01Z'
+                staleForSuccessor:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    acceptedAt: '2026-11-29T09:04:00Z'
+                    finishedAt: '2026-11-29T09:04:01Z'
+                    resultExpiresAt: '2026-12-06T09:04:01Z'
+                    status: STALE
+                    result:
+                      created: 0
+                      updated: 0
+                failed:
+                  value:
+                    operationId: 019a0000-0000-7000-8000-000000000001
+                    acceptedAt: '2026-11-29T09:04:00Z'
+                    finishedAt: '2026-11-29T09:04:01Z'
+                    resultExpiresAt: '2026-12-06T09:04:01Z'
+                    status: FAILED
+                    result:
+                      created: 0
+                      updated: 0
+                    failure:
+                      code: IMPORT_EXECUTION_TIMEOUT
+                      message: Срок выполнения истёк. Изменения не сохранены.
+        '400':
+          description: INVALID_ARGUMENT. Некорректный X-Tenant-ID или operationId.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Opaque session cookie is missing, expired, revoked, or invalid.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: >-
+            Нет действующего OWNER с service.manage в выбранной компании или Origin запрещён действующим
+            периметром.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: >-
+            Операция отсутствует, ещё не принята, принадлежит другой компании или находится в PENDING у
+            другого инициатора.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: >-
+            IMPORT_RESULT_EXPIRED с resultExpiresAt включительно для опознаваемого терминального итога
+            после проверки tenant и текущей роли. После отсутствия маркера возможен 404.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                expired:
+                  value:
+                    error:
+                      code: IMPORT_RESULT_EXPIRED
+                      message: Срок доступа к итогу истёк.
+                      traceId: import-example-1
+        '429':
+          description: Ограничение частоты чтения. Повторите тот же GET после Retry-After, если заголовок указан.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Неожиданная ошибка чтения. Повторите чтение той же операции.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Чтение временно недоступно. Повторите тот же GET после Retry-After, если заголовок указан.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ImportCacheControl'
+            Retry-After:
+              $ref: '#/components/headers/ImportRetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                unavailableRead:
+                  summary: Статус временно недоступен
+                  description: После указанной паузы повторите только GET того же operationId.
+                  value:
+                    error:
+                      code: UNAVAILABLE
+                      message: Чтение операции временно недоступно.
+                      traceId: import-tr05-example
   /api/v1/integrations:
     parameters: [{ $ref: '#/components/parameters/TenantId' }]
     get:
@@ -1656,6 +2969,20 @@ components:
       scheme: bearer
       bearerFormat: LidRadar AI node secret
   parameters:
+    ImportPreviewId:
+      name: previewId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ImportOperationId:
+      name: operationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     TenantId: { name: X-Tenant-ID, in: header, required: true, description: Explicit Organization tenant selected from /auth/me memberships., schema: { type: string, format: uuid } }
     LocationId: { name: locationId, in: path, required: true, schema: { type: string, format: uuid } }
     ServiceId: { name: serviceId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1691,6 +3018,33 @@ components:
     AINodeUnauthorized: { description: 'AI node credentials, timestamp, nonce, body hash, or request signature are invalid.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     AILeaseLost: { description: The AI job lease expired or belongs to another node., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   headers:
+    ImportCacheControl:
+      description: Просмотр, статус и результат исключены из HTTP-кеширования.
+      required: true
+      schema:
+        type: string
+        const: no-store
+    ImportOperationLocation:
+      description: >-
+        Относительный путь к GET указанной операции. UUID совпадает с operationId и previewId
+        подтверждения. Передавайте тот же X-Tenant-ID и текущую сессию.
+      required: true
+      schema:
+        type: string
+        format: uri-reference
+        pattern: >-
+          ^/api/v1/services/imports/operations/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      example: /api/v1/services/imports/operations/019a0000-0000-7000-8000-000000000001
+    ImportRetryAfter:
+      description: >-
+        Необязательное положительное целое число секунд. После 202 на confirm или 200 PENDING на чтении
+        это пауза до следующего GET операции. После 429/503 или иной неоднозначной ошибки 5xx на confirm
+        это пауза до первого GET операции. После 429/503 на GET операции это пауза до повтора того же
+        GET. В ответах предпросмотра применяется описание соответствующего ответа.
+      schema:
+        type: integer
+        minimum: 1
+      example: 2
     RetryAfter:
       description: Seconds until the current authentication limit window expires.
       schema: { type: integer, minimum: 1 }
@@ -2335,6 +3689,1088 @@ components:
       properties:
         timezone: { type: string, minLength: 1 }
         days: { type: array, minItems: 7, maxItems: 7, items: { $ref: '#/components/schemas/BusinessHour' } }
+    ImportSelection:
+      type: object
+      description: >-
+        Токен связан с исходными байтами, tenant, actor и допустимыми выборами. Sheet и CSV
+        несовместимы; индексы заново проверяются на сервере. Клиент накапливает ранее подтверждённые
+        параметры. При смене листа или диалекта сбросьте несовместимые номера колонок. Чтобы заново
+        получить выбор, начните проверку того же файла без selection.
+      additionalProperties: false
+      required:
+        - selectionToken
+      properties:
+        selectionToken:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+        sheetId:
+          type: string
+          minLength: 1
+          maxLength: 256
+        csv:
+          $ref: '#/components/schemas/ImportCsvDialect'
+        columns:
+          type: object
+          additionalProperties: false
+          properties:
+            name:
+              type: integer
+              minimum: 1
+              description: Физический номер колонки с единицы.
+            price:
+              type: integer
+              minimum: 1
+              description: Физический номер колонки с единицы.
+            currency:
+              type:
+                - integer
+                - 'null'
+              minimum: 1
+              description: Физическая колонка; null означает пропустить валюту.
+      not:
+        required:
+          - sheetId
+          - csv
+    ImportCsvDialect:
+      type: object
+      additionalProperties: false
+      required:
+        - encoding
+        - delimiter
+      properties:
+        encoding:
+          type: string
+          enum:
+            - UTF_8
+            - WINDOWS_1251
+        delimiter:
+          type: string
+          enum:
+            - SEMICOLON
+            - COMMA
+            - TAB
+    ImportFormat:
+      type: string
+      enum:
+        - XLSX
+        - XLS
+        - ODS
+        - CSV
+    ImportSheet:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 256
+        name:
+          type: string
+    ImportColumn:
+      type: object
+      additionalProperties: false
+      required:
+        - column
+        - header
+      properties:
+        column:
+          type: integer
+          minimum: 1
+          description: Физический номер колонки с единицы.
+        header:
+          type: string
+    ImportSource:
+      oneOf:
+        - $ref: '#/components/schemas/ImportWorkbookSource'
+        - $ref: '#/components/schemas/ImportCsvSource'
+    ImportSelectionRequired:
+      type: object
+      additionalProperties: false
+      required:
+        - state
+        - scope
+        - selectionToken
+        - selectionExpiresAt
+        - format
+        - choice
+      properties:
+        state:
+          type: string
+          const: NEEDS_SELECTION
+        scope:
+          type: string
+          const: ALL_LOCATIONS
+        selectionToken:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          pattern: ^[A-Za-z0-9._~-]+$
+        selectionExpiresAt:
+          type: string
+          format: date-time
+        format:
+          $ref: '#/components/schemas/ImportFormat'
+        choice:
+          oneOf:
+            - $ref: '#/components/schemas/ImportSheetChoice'
+            - $ref: '#/components/schemas/ImportCsvChoice'
+            - $ref: '#/components/schemas/ImportRequiredColumnChoice'
+            - $ref: '#/components/schemas/ImportCurrencyColumnChoice'
+      description: >-
+        SHEET доступен для книги. CSV_DIALECT применим к CSV. Сервер проверяет совместимость перед
+        применением параметров.
+    ImportSheetChoice:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - sheets
+      properties:
+        field:
+          type: string
+          enum:
+            - SHEET
+        sheets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportSheet'
+          minItems: 2
+    ImportCsvChoice:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - dialects
+      properties:
+        field:
+          type: string
+          enum:
+            - CSV_DIALECT
+        dialects:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportCsvDialect'
+          minItems: 2
+    ImportRequiredColumnChoice:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - columns
+      properties:
+        field:
+          type: string
+          enum:
+            - NAME
+            - PRICE
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportColumn'
+          minItems: 2
+    ImportCurrencyColumnChoice:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - columns
+        - allowOmit
+      properties:
+        field:
+          type: string
+          const: CURRENCY
+        columns:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportColumn'
+          minItems: 2
+        allowOmit:
+          const: true
+          type: boolean
+    ImportSummary:
+      type: object
+      description: >-
+        Суммы по строкам с данными в используемых колонках. CREATE/UPDATE в INVALID — только
+        предложенные действия. error считает ошибочную строку один раз. skipped включает UNCHANGED и
+        DUPLICATE. Пустые и строки только с игнорируемыми данными вне сводки, их исходная нумерация
+        сохранена.
+      additionalProperties: false
+      required:
+        - create
+        - update
+        - skipped
+        - error
+      properties:
+        create:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        update:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        skipped:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        error:
+          type: integer
+          minimum: 0
+          maximum: 1000
+    ImportIssue:
+      type: object
+      description: >-
+        Ошибки структуры доступны в issues просмотра. Ошибки строки входят в её issues. Для формулы и
+        объединения в книге возвращаются лист и адрес. Для читаемой строки возвращаются координата и
+        заголовок проблемного поля, когда поле известно.
+      additionalProperties: false
+      required:
+        - severity
+        - code
+        - message
+      properties:
+        severity:
+          type: string
+          enum:
+            - ERROR
+            - WARNING
+        code:
+          type: string
+          pattern: ^[A-Z][A-Z0-9_]+$
+          description: Стабильный машинный код. Примеры в BACKEND-PLAN.md.
+        message:
+          type: string
+        sheet:
+          type: string
+        row:
+          type: integer
+          minimum: 1
+        column:
+          type: integer
+          minimum: 1
+          description: Физический номер колонки с единицы.
+        header:
+          type: string
+        cell:
+          type: string
+        field:
+          type: string
+          enum:
+            - NAME
+            - PRICE
+            - CURRENCY
+            - LOCATION
+        relatedRows:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+          minItems: 2
+          uniqueItems: true
+          maxItems: 1000
+    ImportPrice:
+      type: object
+      additionalProperties: false
+      required:
+        - priceFrom
+        - priceTo
+      properties:
+        priceFrom:
+          $ref: '#/components/schemas/NullableCatalogPrice'
+        priceTo:
+          $ref: '#/components/schemas/NullableCatalogPrice'
+    ImportRow:
+      oneOf:
+        - $ref: '#/components/schemas/ImportCreateRow'
+        - $ref: '#/components/schemas/ImportExistingRow'
+        - $ref: '#/components/schemas/ImportDuplicateRow'
+        - $ref: '#/components/schemas/ImportErrorRow'
+    ImportCreateRow:
+      type: object
+      additionalProperties: false
+      required:
+        - row
+        - action
+        - name
+        - currency
+        - active
+        - priceIntent
+        - before
+        - after
+      properties:
+        action:
+          type: string
+          const: CREATE
+        row:
+          type: integer
+          minimum: 1
+          description: Физический номер строки листа или начала CSV-записи.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        active:
+          type: boolean
+          const: true
+        priceIntent:
+          type: string
+          enum:
+            - KEEP
+            - SET
+            - CLEAR
+        localCopiesKey:
+          type: string
+        before:
+          type: 'null'
+        after:
+          $ref: '#/components/schemas/ImportPrice'
+    ImportExistingRow:
+      type: object
+      additionalProperties: false
+      required:
+        - row
+        - action
+        - name
+        - currency
+        - active
+        - serviceId
+        - priceIntent
+        - before
+        - after
+      properties:
+        action:
+          type: string
+          enum:
+            - UPDATE
+            - UNCHANGED
+        row:
+          type: integer
+          minimum: 1
+          description: Физический номер строки листа или начала CSV-записи.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        active:
+          type: boolean
+        priceIntent:
+          type: string
+          enum:
+            - KEEP
+            - SET
+            - CLEAR
+        localCopiesKey:
+          type: string
+        serviceId:
+          type: string
+          format: uuid
+        before:
+          $ref: '#/components/schemas/ImportPrice'
+        after:
+          $ref: '#/components/schemas/ImportPrice'
+    ImportDuplicateRow:
+      type: object
+      additionalProperties: false
+      required:
+        - row
+        - action
+        - name
+        - duplicateOfRow
+      properties:
+        action:
+          type: string
+          const: DUPLICATE
+        row:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        duplicateOfRow:
+          type: integer
+          minimum: 1
+    ImportErrorRow:
+      type: object
+      additionalProperties: false
+      required:
+        - row
+        - action
+        - issues
+      properties:
+        action:
+          type: string
+          const: ERROR
+        row:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportIssue'
+          minItems: 1
+    ImportLocalCopy:
+      type: object
+      additionalProperties: false
+      required:
+        - serviceId
+        - locationId
+        - locationName
+        - active
+        - currency
+        - price
+      properties:
+        serviceId:
+          type: string
+          format: uuid
+        locationId:
+          type: string
+          format: uuid
+        locationName:
+          type: string
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        active:
+          type: boolean
+        price:
+          $ref: '#/components/schemas/ImportPrice'
+    ImportReady:
+      type: object
+      description: Полный план с хотя бы одной добавляемой или изменяемой услугой. Ошибок нет.
+      additionalProperties: false
+      required:
+        - state
+        - scope
+        - source
+        - summary
+        - rows
+        - issues
+        - localCopiesByName
+        - previewId
+        - expiresAt
+        - planHash
+      properties:
+        state:
+          type: string
+          const: READY
+        scope:
+          type: string
+          const: ALL_LOCATIONS
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        summary:
+          allOf:
+            - $ref: '#/components/schemas/ImportSummary'
+            - type: object
+              properties:
+                error:
+                  type: integer
+                  const: 0
+              anyOf:
+                - properties:
+                    create:
+                      minimum: 1
+                - properties:
+                    update:
+                      minimum: 1
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRow'
+          maxItems: 1000
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportIssue'
+        localCopiesByName:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ImportLocalCopy'
+          description: >-
+            Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий
+            стабилен.
+        previewId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+        planHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+    ImportInvalid:
+      type: object
+      description: Пакет заблокирован структурной или построчной ошибкой.
+      additionalProperties: false
+      required:
+        - state
+        - scope
+        - source
+        - summary
+        - rows
+        - issues
+        - localCopiesByName
+      properties:
+        state:
+          type: string
+          const: INVALID
+        scope:
+          type: string
+          const: ALL_LOCATIONS
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        summary:
+          $ref: '#/components/schemas/ImportSummary'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRow'
+          maxItems: 1000
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportIssue'
+        localCopiesByName:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ImportLocalCopy'
+          description: >-
+            Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий
+            стабилен.
+    ImportNoChanges:
+      type: object
+      description: Затронутые услуги уже соответствуют файлу. Подтверждение не требуется.
+      additionalProperties: false
+      required:
+        - state
+        - scope
+        - source
+        - summary
+        - rows
+        - issues
+        - localCopiesByName
+      properties:
+        state:
+          type: string
+          const: NO_CHANGES
+        scope:
+          type: string
+          const: ALL_LOCATIONS
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        summary:
+          allOf:
+            - $ref: '#/components/schemas/ImportSummary'
+            - type: object
+              properties:
+                create:
+                  type: integer
+                  const: 0
+                update:
+                  type: integer
+                  const: 0
+                error:
+                  type: integer
+                  const: 0
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRow'
+          maxItems: 1000
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportIssue'
+        localCopiesByName:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ImportLocalCopy'
+          description: >-
+            Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий
+            стабилен.
+    ImportStoredInvalid:
+      type: object
+      description: Сохранённый новый просмотр с ошибками после STALE.
+      additionalProperties: false
+      required:
+        - state
+        - scope
+        - source
+        - summary
+        - rows
+        - issues
+        - localCopiesByName
+        - previewId
+        - expiresAt
+      properties:
+        state:
+          type: string
+          const: INVALID
+        scope:
+          type: string
+          const: ALL_LOCATIONS
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        summary:
+          $ref: '#/components/schemas/ImportSummary'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRow'
+          maxItems: 1000
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportIssue'
+        localCopiesByName:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ImportLocalCopy'
+          description: >-
+            Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий
+            стабилен.
+        previewId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+    ImportStoredNoChanges:
+      type: object
+      description: Сохранённый новый просмотр без изменений после STALE.
+      additionalProperties: false
+      required:
+        - state
+        - scope
+        - source
+        - summary
+        - rows
+        - issues
+        - localCopiesByName
+        - previewId
+        - expiresAt
+      properties:
+        state:
+          type: string
+          const: NO_CHANGES
+        scope:
+          type: string
+          const: ALL_LOCATIONS
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        summary:
+          allOf:
+            - $ref: '#/components/schemas/ImportSummary'
+            - type: object
+              properties:
+                create:
+                  type: integer
+                  const: 0
+                update:
+                  type: integer
+                  const: 0
+                error:
+                  type: integer
+                  const: 0
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportRow'
+          maxItems: 1000
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportIssue'
+        localCopiesByName:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/ImportLocalCopy'
+          description: >-
+            Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий
+            стабилен.
+        previewId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+    ImportConfirmRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - planHash
+      properties:
+        planHash:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+    ImportPending:
+      type: object
+      additionalProperties: false
+      required:
+        - operationId
+        - status
+        - acceptedAt
+      properties:
+        operationId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: PENDING
+        acceptedAt:
+          type: string
+          format: date-time
+    ImportSucceeded:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - operationId
+        - acceptedAt
+        - finishedAt
+        - resultExpiresAt
+        - result
+      properties:
+        status:
+          type: string
+          const: SUCCEEDED
+        operationId:
+          type: string
+          format: uuid
+        acceptedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        resultExpiresAt:
+          type: string
+          format: date-time
+        result:
+          $ref: '#/components/schemas/ImportResult'
+    ImportStale:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - operationId
+        - acceptedAt
+        - finishedAt
+        - resultExpiresAt
+        - result
+      properties:
+        status:
+          type: string
+          const: STALE
+        operationId:
+          type: string
+          format: uuid
+        acceptedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        resultExpiresAt:
+          type: string
+          format: date-time
+        result:
+          $ref: '#/components/schemas/ImportNoEffects'
+        replacementPreview:
+          $ref: '#/components/schemas/ImportReplacement'
+    ImportFailed:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - operationId
+        - acceptedAt
+        - finishedAt
+        - resultExpiresAt
+        - result
+        - failure
+      properties:
+        status:
+          type: string
+          const: FAILED
+        operationId:
+          type: string
+          format: uuid
+        acceptedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        resultExpiresAt:
+          type: string
+          format: date-time
+        result:
+          $ref: '#/components/schemas/ImportNoEffects'
+        failure:
+          $ref: '#/components/schemas/ImportFailure'
+    ImportNoEffects:
+      type: object
+      additionalProperties: false
+      required:
+        - created
+        - updated
+      properties:
+        created:
+          type: integer
+          const: 0
+        updated:
+          type: integer
+          const: 0
+    ImportReplacement:
+      type: object
+      description: >-
+        Только первоначальному инициатору с действующими правами. Закрытие просмотра сохраняет исходный
+        итог STALE и возможность прочитать доступную замену до её expiresAt. Срок замены короче срока
+        результата.
+      additionalProperties: false
+      required:
+        - previewId
+        - expiresAt
+      properties:
+        previewId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+    ImportFailure:
+      type: object
+      description: FAILED означает установленный исход с отсутствием записей каталога в этой операции.
+      additionalProperties: false
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - IMPORT_EXECUTION_TIMEOUT
+            - IMPORT_EXECUTION_FAILED
+            - IMPORT_ACCESS_REVOKED
+        message:
+          type: string
+    ImportResult:
+      type: object
+      description: >-
+        Фиксируются только реальные вставки и обновления, в исходном порядке. Название, цена и состояние
+        относятся к моменту коммита.
+      additionalProperties: false
+      required:
+        - source
+        - created
+        - updated
+        - skipped
+        - changes
+      properties:
+        source:
+          type: object
+          additionalProperties: false
+          required:
+            - format
+          properties:
+            format:
+              $ref: '#/components/schemas/ImportFormat'
+            sheetName:
+              type: string
+        created:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        updated:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        skipped:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportChange'
+          minItems: 1
+          maxItems: 1000
+    ImportChange:
+      type: object
+      additionalProperties: false
+      required:
+        - row
+        - action
+        - serviceId
+        - name
+        - currency
+        - active
+        - before
+        - after
+      properties:
+        row:
+          type: integer
+          minimum: 1
+        action:
+          type: string
+          enum:
+            - CREATE
+            - UPDATE
+        serviceId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        active:
+          type: boolean
+        before:
+          anyOf:
+            - $ref: '#/components/schemas/ImportPrice'
+            - type: 'null'
+        after:
+          $ref: '#/components/schemas/ImportPrice'
+    ImportManualConflict:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - traceId
+            - details
+          properties:
+            code:
+              type: string
+              const: CONFLICT
+            message:
+              type: string
+            details:
+              type: object
+              required:
+                - reason
+                - serviceId
+              properties:
+                reason:
+                  type: string
+                  const: SERVICE_IMPORT_CONCURRENT_CREATE
+                serviceId:
+                  type: string
+                  format: uuid
+              additionalProperties: true
+            traceId:
+              type: string
+    ImportWorkbookSource:
+      type: object
+      additionalProperties: false
+      required:
+        - format
+        - sheet
+        - headerRow
+        - columns
+      properties:
+        format:
+          type: string
+          enum:
+            - XLSX
+            - XLS
+            - ODS
+        sheet:
+          $ref: '#/components/schemas/ImportSheet'
+        headerRow:
+          type: integer
+          minimum: 1
+        columns:
+          type: object
+          additionalProperties: false
+          required:
+            - name
+            - price
+            - currency
+          properties:
+            name:
+              anyOf:
+                - $ref: '#/components/schemas/ImportColumn'
+                - type: 'null'
+            price:
+              anyOf:
+                - $ref: '#/components/schemas/ImportColumn'
+                - type: 'null'
+            currency:
+              anyOf:
+                - $ref: '#/components/schemas/ImportColumn'
+                - type: 'null'
+    ImportCsvSource:
+      type: object
+      additionalProperties: false
+      required:
+        - format
+        - csv
+        - headerRow
+        - columns
+      properties:
+        format:
+          type: string
+          const: CSV
+        csv:
+          $ref: '#/components/schemas/ImportCsvDialect'
+        headerRow:
+          type: integer
+          minimum: 1
+        columns:
+          type: object
+          additionalProperties: false
+          required:
+            - name
+            - price
+            - currency
+          properties:
+            name:
+              anyOf:
+                - $ref: '#/components/schemas/ImportColumn'
+                - type: 'null'
+            price:
+              anyOf:
+                - $ref: '#/components/schemas/ImportColumn'
+                - type: 'null'
+            currency:
+              anyOf:
+                - $ref: '#/components/schemas/ImportColumn'
+                - type: 'null'
     ServiceCatalogItem:
       type: object
       required: [id, locationId, name, normalizedName, priceFrom, priceTo, currency, active, createdAt, updatedAt]

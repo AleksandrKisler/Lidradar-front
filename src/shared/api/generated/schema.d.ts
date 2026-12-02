@@ -849,6 +849,104 @@ export interface paths {
         patch: operations["updateServiceCatalogItem"];
         trace?: never;
     };
+    "/api/v1/services/imports/previews": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Проверить прайс или повторить проверку с выбором
+         * @description Сервер читает заявленный в имени формат XLSX, XLS, ODS или CSV и проверяет его содержимое. Прикладной предел части file — 5 242 880 байт включительно. На выбранном листе или в CSV учитываются до 1 000 строк данных в используемых колонках, включая дубли и ошибки. Строки с данными только в игнорируемых колонках пропускаются с сохранением исходной нумерации. Отдельные технические пределы защищают чтение, распаковку и разбор. При уточнении отправьте тот же file, selectionToken и накопленный выбор. При выборе другого файла отправьте новый запрос без токена. Цель импорта — общие услуги всех точек.
+         */
+        post: operations["createServiceImportPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/imports/previews/{previewId}": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path: {
+                previewId: components["parameters"]["ImportPreviewId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Прочитать сохранённый предпросмотр
+         * @description Только инициатор с текущими правами. Сохранённый свежий предпросмотр после STALE может быть READY, NO_CHANGES или INVALID. После закрытия диалога исходный STALE сохраняется, а инициатор может открыть свежий план до его expiresAt. Закрытие просмотра не вызывает серверную команду. Если принялось подтверждение самого плана, для восстановления читайте GET операции. Очищенное содержимое принятого плана может быть недоступно.
+         */
+        get: operations["getServiceImportPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/imports/previews/{previewId}/confirm": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path: {
+                previewId: components["parameters"]["ImportPreviewId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Принять подтверждение просмотренного плана
+         * @description Только инициатор с текущими правами. После проверки формата и допуска в выбранную компанию проверяется доступ к previewId. Затем проверяются квитанция, маркер принятия, срок и состояние плана, planHash. Первое подтверждение принимается строго до expiresAt по часам БД после блокировок и проверок. READY после STALE подтверждается отдельным действием с новым ключом. При потере ответа, 429/503 или иной неоднозначной ошибке 5xx сначала прочитайте GET операции с operationId = previewId, выждав Retry-After при наличии. После 404 разрешён один точный повтор исходного POST с теми же previewId, planHash и ключом только для собственного сохранённого намерения в том же действующем контексте. После доказанного принятия или после единственного повтора продолжайте читать GET. Закрытие диалога после отправки не отменяет операцию. PENDING может пережить истечение 30 минут.
+         */
+        post: operations["confirmServiceImportPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/services/imports/operations/{operationId}": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path: {
+                operationId: components["parameters"]["ImportOperationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Прочитать состояние или сохранённый итог импорта
+         * @description GET использует только текущую сессию, X-Tenant-ID и operationId. PENDING читает инициатор с действующими правами. Терминальный итог той же компании в пределах срока читает и другой действующий владелец по ссылке. Терминальная проекция другого владельца исключает replacementPreview, план и квитанцию, включая итог от обезличенного инициатора. Чужой tenant, PENDING другого инициатора, отсутствующий маркер или операция до принятия дают 404. Отсутствие текущего правила OWNER + service.manage в выбранной компании даёт 403 перед проверкой ресурса.
+         */
+        get: operations["getServiceImportOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations": {
         parameters: {
             query?: never;
@@ -2754,6 +2852,397 @@ export interface components {
             timezone: string;
             days: components["schemas"]["BusinessHour"][];
         };
+        /** @description Токен связан с исходными байтами, tenant, actor и допустимыми выборами. Sheet и CSV несовместимы; индексы заново проверяются на сервере. Клиент накапливает ранее подтверждённые параметры. При смене листа или диалекта сбросьте несовместимые номера колонок. Чтобы заново получить выбор, начните проверку того же файла без selection. */
+        ImportSelection: {
+            selectionToken: string;
+            sheetId?: string;
+            csv?: components["schemas"]["ImportCsvDialect"];
+            columns?: {
+                /** @description Физический номер колонки с единицы. */
+                name?: number;
+                /** @description Физический номер колонки с единицы. */
+                price?: number;
+                /** @description Физическая колонка; null означает пропустить валюту. */
+                currency?: number | null;
+            };
+        };
+        ImportCsvDialect: {
+            /** @enum {string} */
+            encoding: "UTF_8" | "WINDOWS_1251";
+            /** @enum {string} */
+            delimiter: "SEMICOLON" | "COMMA" | "TAB";
+        };
+        /** @enum {string} */
+        ImportFormat: "XLSX" | "XLS" | "ODS" | "CSV";
+        ImportSheet: {
+            id: string;
+            name: string;
+        };
+        ImportColumn: {
+            /** @description Физический номер колонки с единицы. */
+            column: number;
+            header: string;
+        };
+        ImportSource: components["schemas"]["ImportWorkbookSource"] | components["schemas"]["ImportCsvSource"];
+        /** @description SHEET доступен для книги. CSV_DIALECT применим к CSV. Сервер проверяет совместимость перед применением параметров. */
+        ImportSelectionRequired: {
+            /** @constant */
+            state: "NEEDS_SELECTION";
+            /** @constant */
+            scope: "ALL_LOCATIONS";
+            selectionToken: string;
+            /** Format: date-time */
+            selectionExpiresAt: string;
+            format: components["schemas"]["ImportFormat"];
+            choice: components["schemas"]["ImportSheetChoice"] | components["schemas"]["ImportCsvChoice"] | components["schemas"]["ImportRequiredColumnChoice"] | components["schemas"]["ImportCurrencyColumnChoice"];
+        };
+        ImportSheetChoice: {
+            /** @enum {string} */
+            field: "SHEET";
+            sheets: components["schemas"]["ImportSheet"][];
+        };
+        ImportCsvChoice: {
+            /** @enum {string} */
+            field: "CSV_DIALECT";
+            dialects: components["schemas"]["ImportCsvDialect"][];
+        };
+        ImportRequiredColumnChoice: {
+            /** @enum {string} */
+            field: "NAME" | "PRICE";
+            columns: components["schemas"]["ImportColumn"][];
+        };
+        ImportCurrencyColumnChoice: {
+            /** @constant */
+            field: "CURRENCY";
+            columns: components["schemas"]["ImportColumn"][];
+            /** @constant */
+            allowOmit: true;
+        };
+        /** @description Суммы по строкам с данными в используемых колонках. CREATE/UPDATE в INVALID — только предложенные действия. error считает ошибочную строку один раз. skipped включает UNCHANGED и DUPLICATE. Пустые и строки только с игнорируемыми данными вне сводки, их исходная нумерация сохранена. */
+        ImportSummary: {
+            create: number;
+            update: number;
+            skipped: number;
+            error: number;
+        };
+        /** @description Ошибки структуры доступны в issues просмотра. Ошибки строки входят в её issues. Для формулы и объединения в книге возвращаются лист и адрес. Для читаемой строки возвращаются координата и заголовок проблемного поля, когда поле известно. */
+        ImportIssue: {
+            /** @enum {string} */
+            severity: "ERROR" | "WARNING";
+            /** @description Стабильный машинный код. Примеры в BACKEND-PLAN.md. */
+            code: string;
+            message: string;
+            sheet?: string;
+            row?: number;
+            /** @description Физический номер колонки с единицы. */
+            column?: number;
+            header?: string;
+            cell?: string;
+            /** @enum {string} */
+            field?: "NAME" | "PRICE" | "CURRENCY" | "LOCATION";
+            relatedRows?: number[];
+        };
+        ImportPrice: {
+            priceFrom: components["schemas"]["NullableCatalogPrice"];
+            priceTo: components["schemas"]["NullableCatalogPrice"];
+        };
+        ImportRow: components["schemas"]["ImportCreateRow"] | components["schemas"]["ImportExistingRow"] | components["schemas"]["ImportDuplicateRow"] | components["schemas"]["ImportErrorRow"];
+        ImportCreateRow: {
+            /** @constant */
+            action: "CREATE";
+            /** @description Физический номер строки листа или начала CSV-записи. */
+            row: number;
+            name: string;
+            currency: string;
+            /** @constant */
+            active: true;
+            /** @enum {string} */
+            priceIntent: "KEEP" | "SET" | "CLEAR";
+            localCopiesKey?: string;
+            before: null;
+            after: components["schemas"]["ImportPrice"];
+        };
+        ImportExistingRow: {
+            /** @enum {string} */
+            action: "UPDATE" | "UNCHANGED";
+            /** @description Физический номер строки листа или начала CSV-записи. */
+            row: number;
+            name: string;
+            currency: string;
+            active: boolean;
+            /** @enum {string} */
+            priceIntent: "KEEP" | "SET" | "CLEAR";
+            localCopiesKey?: string;
+            /** Format: uuid */
+            serviceId: string;
+            before: components["schemas"]["ImportPrice"];
+            after: components["schemas"]["ImportPrice"];
+        };
+        ImportDuplicateRow: {
+            /** @constant */
+            action: "DUPLICATE";
+            row: number;
+            name: string;
+            duplicateOfRow: number;
+        };
+        ImportErrorRow: {
+            /** @constant */
+            action: "ERROR";
+            row: number;
+            name?: string;
+            issues: components["schemas"]["ImportIssue"][];
+        };
+        ImportLocalCopy: {
+            /** Format: uuid */
+            serviceId: string;
+            /** Format: uuid */
+            locationId: string;
+            locationName: string;
+            currency: string;
+            active: boolean;
+            price: components["schemas"]["ImportPrice"];
+        };
+        /** @description Полный план с хотя бы одной добавляемой или изменяемой услугой. Ошибок нет. */
+        ImportReady: {
+            /** @constant */
+            state: "READY";
+            /** @constant */
+            scope: "ALL_LOCATIONS";
+            source: components["schemas"]["ImportSource"];
+            summary: components["schemas"]["ImportSummary"] & ({
+                /** @constant */
+                error?: 0;
+            } | {
+                create?: unknown;
+            } | {
+                update?: unknown;
+            });
+            rows: components["schemas"]["ImportRow"][];
+            issues: components["schemas"]["ImportIssue"][];
+            /** @description Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий стабилен. */
+            localCopiesByName: {
+                [key: string]: components["schemas"]["ImportLocalCopy"][];
+            };
+            /** Format: uuid */
+            previewId: string;
+            /** Format: date-time */
+            expiresAt: string;
+            planHash: string;
+        };
+        /** @description Пакет заблокирован структурной или построчной ошибкой. */
+        ImportInvalid: {
+            /** @constant */
+            state: "INVALID";
+            /** @constant */
+            scope: "ALL_LOCATIONS";
+            source: components["schemas"]["ImportSource"];
+            summary: components["schemas"]["ImportSummary"];
+            rows: components["schemas"]["ImportRow"][];
+            issues: components["schemas"]["ImportIssue"][];
+            /** @description Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий стабилен. */
+            localCopiesByName: {
+                [key: string]: components["schemas"]["ImportLocalCopy"][];
+            };
+        };
+        /** @description Затронутые услуги уже соответствуют файлу. Подтверждение не требуется. */
+        ImportNoChanges: {
+            /** @constant */
+            state: "NO_CHANGES";
+            /** @constant */
+            scope: "ALL_LOCATIONS";
+            source: components["schemas"]["ImportSource"];
+            summary: components["schemas"]["ImportSummary"] & {
+                /** @constant */
+                create?: 0;
+                /** @constant */
+                update?: 0;
+                /** @constant */
+                error?: 0;
+            };
+            rows: components["schemas"]["ImportRow"][];
+            issues: components["schemas"]["ImportIssue"][];
+            /** @description Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий стабилен. */
+            localCopiesByName: {
+                [key: string]: components["schemas"]["ImportLocalCopy"][];
+            };
+        };
+        /** @description Сохранённый новый просмотр с ошибками после STALE. */
+        ImportStoredInvalid: {
+            /** @constant */
+            state: "INVALID";
+            /** @constant */
+            scope: "ALL_LOCATIONS";
+            source: components["schemas"]["ImportSource"];
+            summary: components["schemas"]["ImportSummary"];
+            rows: components["schemas"]["ImportRow"][];
+            issues: components["schemas"]["ImportIssue"][];
+            /** @description Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий стабилен. */
+            localCopiesByName: {
+                [key: string]: components["schemas"]["ImportLocalCopy"][];
+            };
+            /** Format: uuid */
+            previewId: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @description Сохранённый новый просмотр без изменений после STALE. */
+        ImportStoredNoChanges: {
+            /** @constant */
+            state: "NO_CHANGES";
+            /** @constant */
+            scope: "ALL_LOCATIONS";
+            source: components["schemas"]["ImportSource"];
+            summary: components["schemas"]["ImportSummary"] & {
+                /** @constant */
+                create?: 0;
+                /** @constant */
+                update?: 0;
+                /** @constant */
+                error?: 0;
+            };
+            rows: components["schemas"]["ImportRow"][];
+            issues: components["schemas"]["ImportIssue"][];
+            /** @description Ключ — нормализованное имя; row.localCopiesKey ссылается на этот ключ. Порядок копий стабилен. */
+            localCopiesByName: {
+                [key: string]: components["schemas"]["ImportLocalCopy"][];
+            };
+            /** Format: uuid */
+            previewId: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ImportConfirmRequest: {
+            planHash: string;
+        };
+        ImportPending: {
+            /** Format: uuid */
+            operationId: string;
+            /** @constant */
+            status: "PENDING";
+            /** Format: date-time */
+            acceptedAt: string;
+        };
+        ImportSucceeded: {
+            /** @constant */
+            status: "SUCCEEDED";
+            /** Format: uuid */
+            operationId: string;
+            /** Format: date-time */
+            acceptedAt: string;
+            /** Format: date-time */
+            finishedAt: string;
+            /** Format: date-time */
+            resultExpiresAt: string;
+            result: components["schemas"]["ImportResult"];
+        };
+        ImportStale: {
+            /** @constant */
+            status: "STALE";
+            /** Format: uuid */
+            operationId: string;
+            /** Format: date-time */
+            acceptedAt: string;
+            /** Format: date-time */
+            finishedAt: string;
+            /** Format: date-time */
+            resultExpiresAt: string;
+            result: components["schemas"]["ImportNoEffects"];
+            replacementPreview?: components["schemas"]["ImportReplacement"];
+        };
+        ImportFailed: {
+            /** @constant */
+            status: "FAILED";
+            /** Format: uuid */
+            operationId: string;
+            /** Format: date-time */
+            acceptedAt: string;
+            /** Format: date-time */
+            finishedAt: string;
+            /** Format: date-time */
+            resultExpiresAt: string;
+            result: components["schemas"]["ImportNoEffects"];
+            failure: components["schemas"]["ImportFailure"];
+        };
+        ImportNoEffects: {
+            /** @constant */
+            created: 0;
+            /** @constant */
+            updated: 0;
+        };
+        /** @description Только первоначальному инициатору с действующими правами. Закрытие просмотра сохраняет исходный итог STALE и возможность прочитать доступную замену до её expiresAt. Срок замены короче срока результата. */
+        ImportReplacement: {
+            /** Format: uuid */
+            previewId: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /** @description FAILED означает установленный исход с отсутствием записей каталога в этой операции. */
+        ImportFailure: {
+            /** @enum {string} */
+            code: "IMPORT_EXECUTION_TIMEOUT" | "IMPORT_EXECUTION_FAILED" | "IMPORT_ACCESS_REVOKED";
+            message: string;
+        };
+        /** @description Фиксируются только реальные вставки и обновления, в исходном порядке. Название, цена и состояние относятся к моменту коммита. */
+        ImportResult: {
+            source: {
+                format: components["schemas"]["ImportFormat"];
+                sheetName?: string;
+            };
+            created: number;
+            updated: number;
+            skipped: number;
+            changes: components["schemas"]["ImportChange"][];
+        };
+        ImportChange: {
+            row: number;
+            /** @enum {string} */
+            action: "CREATE" | "UPDATE";
+            /** Format: uuid */
+            serviceId: string;
+            name: string;
+            currency: string;
+            active: boolean;
+            before: components["schemas"]["ImportPrice"] | null;
+            after: components["schemas"]["ImportPrice"];
+        };
+        ImportManualConflict: {
+            error: {
+                /** @constant */
+                code: "CONFLICT";
+                message: string;
+                details: {
+                    /** @constant */
+                    reason: "SERVICE_IMPORT_CONCURRENT_CREATE";
+                    /** Format: uuid */
+                    serviceId: string;
+                } & {
+                    [key: string]: unknown;
+                };
+                traceId: string;
+            };
+        };
+        ImportWorkbookSource: {
+            /** @enum {string} */
+            format: "XLSX" | "XLS" | "ODS";
+            sheet: components["schemas"]["ImportSheet"];
+            headerRow: number;
+            columns: {
+                name: components["schemas"]["ImportColumn"] | null;
+                price: components["schemas"]["ImportColumn"] | null;
+                currency: components["schemas"]["ImportColumn"] | null;
+            };
+        };
+        ImportCsvSource: {
+            /** @constant */
+            format: "CSV";
+            csv: components["schemas"]["ImportCsvDialect"];
+            headerRow: number;
+            columns: {
+                name: components["schemas"]["ImportColumn"] | null;
+                price: components["schemas"]["ImportColumn"] | null;
+                currency: components["schemas"]["ImportColumn"] | null;
+            };
+        };
         ServiceCatalogItem: {
             /** Format: uuid */
             id: string;
@@ -4054,6 +4543,8 @@ export interface components {
         };
     };
     parameters: {
+        ImportPreviewId: string;
+        ImportOperationId: string;
         /** @description Explicit Organization tenant selected from /auth/me memberships. */
         TenantId: string;
         LocationId: string;
@@ -4085,6 +4576,18 @@ export interface components {
     };
     requestBodies: never;
     headers: {
+        /** @description Просмотр, статус и результат исключены из HTTP-кеширования. */
+        ImportCacheControl: "no-store";
+        /**
+         * @description Относительный путь к GET указанной операции. UUID совпадает с operationId и previewId подтверждения. Передавайте тот же X-Tenant-ID и текущую сессию.
+         * @example /api/v1/services/imports/operations/019a0000-0000-7000-8000-000000000001
+         */
+        ImportOperationLocation: string;
+        /**
+         * @description Необязательное положительное целое число секунд. После 202 на confirm или 200 PENDING на чтении это пауза до следующего GET операции. После 429/503 или иной неоднозначной ошибки 5xx на confirm это пауза до первого GET операции. После 429/503 на GET операции это пауза до повтора того же GET. В ответах предпросмотра применяется описание соответствующего ответа.
+         * @example 2
+         */
+        ImportRetryAfter: number;
         /** @description Seconds until the current authentication limit window expires. */
         RetryAfter: number;
         /** @description HttpOnly SameSite=Strict opaque session cookie; Secure is mandatory in staging and production. */
@@ -5550,6 +6053,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Ручная команда принята, затем импорт первым создал одноимённую общую услугу. Поля формы сохраняются. Клиент обновляет каталог и предлагает открыть услугу по details.serviceId или вернуться к форме. Повтор возможен отдельным действием. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportManualConflict"];
+                };
+            };
         };
     };
     deactivateServiceCatalogItem: {
@@ -5610,6 +6122,506 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Ручная команда принята, затем импорт первым создал одноимённую общую услугу. Поля формы сохраняются. Клиент обновляет каталог и предлагает открыть услугу по details.serviceId или вернуться к форме. Повтор возможен отдельным действием. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportManualConflict"];
+                };
+            };
+        };
+    };
+    createServiceImportPreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Ровно одна часть file и максимум одна selection. Дубли частей, неожиданные имена, неизвестные поля JSON, недопустимые заголовки и Content-Transfer-Encoding отклоняются. selection — application/json в UTF-8. Для браузерного FormData допустим Blob с MIME application/json и filename=blob. File содержит исходные байты файла. Технические пределы относятся к фактическим байтам, а не заявленному Content-Length. Предел полного тела — 5 259 264 байта. Preamble и epilogue запрещены, после закрывающей границы допустима одна финальная CRLF. До выдачи или сохранения результата сервер проверяет всё ограниченное HTTP-тело до транспортного EOF, в том числе байты после закрывающей границы. */
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description Одна файловая часть с исходным именем. 5 242 880 байт включительно без заголовков частей и границ MIME.
+                     */
+                    file: string;
+                    selection?: components["schemas"]["ImportSelection"];
+                };
+            };
+        };
+        responses: {
+            /** @description Результат проверки. Первичный INVALID и NO_CHANGES не выдают ID для подтверждения. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportSelectionRequired"] | components["schemas"]["ImportInvalid"] | components["schemas"]["ImportNoChanges"] | components["schemas"]["ImportReady"];
+                };
+            };
+            /** @description INVALID_ARGUMENT. Некорректные заголовки запроса, multipart, JSON или выбор. Неожиданная или повторённая часть, неподдерживаемая метаинформация, разные байты файла при том же токене. */
+            400: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Opaque session cookie is missing, expired, revoked, or invalid. */
+            401: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Нет действующего OWNER с service.manage в выбранной компании или Origin запрещён действующим периметром. */
+            403: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description IMPORT_SELECTION_EXPIRED. Начните проверку того же файла снова. */
+            410: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description IMPORT_FILE_TOO_LARGE при превышении 5 242 880 байт в file. IMPORT_MULTIPART_LIMIT при превышении технического предела multipart. Reverse proxy может отклонить тело до приложения, периметр и форму его ошибки согласует DevOps. */
+            413: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description IMPORT_FORMAT_UNSUPPORTED. Заявленный формат не поддерживается или Content-Type HTTP-запроса не multipart/form-data. */
+            415: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description IMPORT_FILE_UNREADABLE для пустого, повреждённого, защищённого или переименованного файла. IMPORT_ROW_LIMIT_EXCEEDED при превышении лимита строк. IMPORT_COMPLEXITY_LIMIT для защитных лимитов чтения или размера результата. */
+            422: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Лимит запросов или разбора. Соблюдайте Retry-After при наличии. */
+            429: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Неожиданная ошибка. Для confirm это неизвестный исход до чтения операции или повтора того же запроса. */
+            500: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Временная недоступность. Для confirm восстановить исход той же операции. */
+            503: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getServiceImportPreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path: {
+                previewId: components["parameters"]["ImportPreviewId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Сохранённый просмотр до expiresAt. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReady"] | components["schemas"]["ImportStoredInvalid"] | components["schemas"]["ImportStoredNoChanges"];
+                };
+            };
+            /** @description INVALID_ARGUMENT. Некорректный X-Tenant-ID или previewId. */
+            400: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Opaque session cookie is missing, expired, revoked, or invalid. */
+            401: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Нет действующего OWNER с service.manage в выбранной компании или Origin запрещён действующим периметром. */
+            403: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Объект отсутствует, недоступен в выбранной компании или вне допустимой области инициатора. Для GET операции до принятия подтверждения — тот же ответ. */
+            404: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description IMPORT_PREVIEW_EXPIRED при доступном маркере, начиная с expiresAt. */
+            410: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Лимит запросов или разбора. Соблюдайте Retry-After при наличии. */
+            429: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Неожиданная ошибка. Для confirm это неизвестный исход до чтения операции или повтора того же запроса. */
+            500: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Временная недоступность. Для confirm восстановить исход той же операции. */
+            503: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    confirmServiceImportPreview: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                previewId: components["parameters"]["ImportPreviewId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Повтор принятого подтверждения возвращает сохранённый терминальный итог до resultExpiresAt. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportSucceeded"] | components["schemas"]["ImportStale"] | components["schemas"]["ImportFailed"];
+                };
+            };
+            /** @description Одна принятая операция PENDING, после фиксации операции, уже читаемой по Location, и задания. Точный повтор до завершения также получает 202. Retry-After, если указан, задаёт задержку следующего чтения GET. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    Location: components["headers"]["ImportOperationLocation"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPending"];
+                };
+            };
+            /** @description INVALID_ARGUMENT при некорректном tenant, previewId, JSON или формате ключа. IDEMPOTENCY_KEY_REQUIRED при отсутствии заголовка Idempotency-Key. */
+            400: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Opaque session cookie is missing, expired, revoked, or invalid. */
+            401: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Нет действующего OWNER с service.manage в выбранной компании или Origin запрещён действующим периметром. */
+            403: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description План и маркер недоступны в выбранной компании, принадлежат другому инициатору либо отсутствуют. Квитанция другой области не проверяется. */
+            404: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description После проверки доступа: IDEMPOTENCY_KEY_EXPIRED, если тело уже стёрто; иначе IDEMPOTENCY_CONFLICT при изменённом отпечатке занятого ключа. Для свободного ключа IMPORT_ALREADY_CONFIRMED при ранее принятом previewId независимо от возраста и hash, затем для ещё принимаемого плана в срок IMPORT_NOT_CONFIRMABLE при INVALID или NO_CHANGES и IMPORT_PLAN_MISMATCH при несовпадении planHash. Точный повтор занятого ключа восстанавливает принятую операцию независимо от срока плана. Действия клиента для каждого кода приведены в примерах. */
+            409: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description IMPORT_PREVIEW_EXPIRED для опознаваемого непринятого плана при первом подтверждении начиная с expiresAt. IMPORT_RESULT_EXPIRED для точного повтора с телом квитанции начиная с resultExpiresAt. После стирания тела квитанции действует приоритет IDEMPOTENCY_KEY_EXPIRED. */
+            410: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Ограничение частоты confirm. Выждите Retry-After при наличии и сначала прочитайте GET той же операции. */
+            429: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Неоднозначный исход confirm. Выждите Retry-After при наличии и сначала прочитайте GET той же операции. */
+            500: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Временная недоступность confirm. Выждите Retry-After при наличии и сначала прочитайте GET той же операции. */
+            503: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getServiceImportOperation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Explicit Organization tenant selected from /auth/me memberships. */
+                "X-Tenant-ID": components["parameters"]["TenantId"];
+            };
+            path: {
+                operationId: components["parameters"]["ImportOperationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Фактическое состояние операции. Retry-After может быть указан для PENDING. SUCCEEDED, STALE и FAILED терминальны. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPending"] | components["schemas"]["ImportSucceeded"] | components["schemas"]["ImportStale"] | components["schemas"]["ImportFailed"];
+                };
+            };
+            /** @description INVALID_ARGUMENT. Некорректный X-Tenant-ID или operationId. */
+            400: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Opaque session cookie is missing, expired, revoked, or invalid. */
+            401: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Нет действующего OWNER с service.manage в выбранной компании или Origin запрещён действующим периметром. */
+            403: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Операция отсутствует, ещё не принята, принадлежит другой компании или находится в PENDING у другого инициатора. */
+            404: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description IMPORT_RESULT_EXPIRED с resultExpiresAt включительно для опознаваемого терминального итога после проверки tenant и текущей роли. После отсутствия маркера возможен 404. */
+            410: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Ограничение частоты чтения. Повторите тот же GET после Retry-After, если заголовок указан. */
+            429: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Неожиданная ошибка чтения. Повторите чтение той же операции. */
+            500: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Чтение временно недоступно. Повторите тот же GET после Retry-After, если заголовок указан. */
+            503: {
+                headers: {
+                    "Cache-Control": components["headers"]["ImportCacheControl"];
+                    "Retry-After": components["headers"]["ImportRetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listChannelConnections: {

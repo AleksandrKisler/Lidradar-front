@@ -976,14 +976,10 @@ test.describe('владелец организации', () => {
   test('гостевые страницы недоступны, выход возвращает на вход', async ({ page }) => {
     await page.goto('/login')
     await expect(page).toHaveURL(/\/radar$/)
-    // На десктопе «Выйти» — в шапке Radar; на телефоне — на странице аккаунта (оболочка C).
-    const logout = page.getByRole('button', { name: 'Выйти' })
-    if (!(await logout.isVisible())) {
-      await page
-        .getByRole('link', { name: /^Аккаунт/ })
-        .filter({ visible: true })
-        .click()
-      await expect(page).toHaveURL(/\/account$/)
+    // На узких экранах действие «Выйти» находится в экранном меню Radar.
+    if ((page.viewportSize()?.width ?? 1440) < 1024) {
+      await page.getByRole('button', { name: 'Меню', exact: true }).click()
+      await expect(page.getByRole('dialog', { name: 'Меню', exact: true })).toBeVisible()
     }
     await page.getByRole('button', { name: 'Выйти' }).click()
     await expect(page).toHaveURL(/\/login$/)
@@ -1030,8 +1026,11 @@ test.describe('администратор платформы', () => {
 
   test('обзор, каталоги и мёртвые письма с командами восстановления', async ({ page }, info) => {
     await page.goto('/radar')
-    // Оболочка C не добавляет новых входов: администрирование — прежним путём через «Аккаунт».
+    // В администрирование по-прежнему переходим через «Аккаунт».
     await expect(page.getByRole('heading', { name: 'Radar' })).toBeVisible()
+    if ((page.viewportSize()?.width ?? 1440) < 1024) {
+      await page.getByRole('button', { name: 'Меню', exact: true }).click()
+    }
     await page
       .getByRole('link', { name: /^Аккаунт/ })
       .filter({ visible: true })

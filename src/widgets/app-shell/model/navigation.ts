@@ -89,6 +89,13 @@ export function usesSettingsV2Shell(routeName: unknown): boolean {
   ].includes(String(routeName))
 }
 
+/** Routes admitted to the common AppShell chrome. Enable each family after its local adapter. */
+export function usesUnifiedShell(routeName: unknown): boolean {
+  return ['radar', 'risk', 'conversations', 'conversation', 'analytics', 'integrations'].includes(
+    String(routeName),
+  )
+}
+
 /** Принятые V2 разделы пакета; остальные сохраняют собственный эталон. */
 export function usesV2Shell(routeName: unknown): boolean {
   return (

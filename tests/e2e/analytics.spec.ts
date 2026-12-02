@@ -177,12 +177,17 @@ test.beforeEach(async ({ page }) => setup(page))
 test(`аналитика: три вкладки, общий период и изображения`, async ({ page }) => {
   const [device, width, height] = test.info().project.use.isMobile
     ? ['Mobile', 390, 844]
-    : ['Desktop', 1440, 1000]
+    : page.viewportSize()?.width === 834
+      ? ['Tablet', 834, 1194]
+      : ['Desktop', 1440, 1000]
 
   await page.setViewportSize({ width, height })
   await page.goto(path)
-  if (width >= 768) {
-    const sidebar = page.getByRole('complementary')
+  const sidebar = page.getByRole('complementary')
+  const main = page.locator('main#main')
+  await expect(main).toHaveCount(1)
+  await expect(main.getByText(/Все точки/)).toBeVisible()
+  if (width >= 1024) {
     await expect(sidebar).toBeVisible()
     const sections = sidebar.getByRole('navigation', { name: 'Разделы' })
     for (const label of ['Аналитика', 'Интеграции']) {
@@ -204,6 +209,25 @@ test(`аналитика: три вкладки, общий период и из
     const current = sections.getByRole('link', { name: 'Аналитика', exact: true })
     await expect(current).toHaveAttribute('aria-current', 'page')
     await expect(current).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.72)')
+  } else {
+    await expect(sidebar).toBeHidden()
+    const trigger = page.getByRole('button', { name: 'Меню', exact: true })
+    await trigger.click()
+    const menu = page.getByRole('dialog', { name: 'Меню', exact: true })
+    await expect(menu).toBeVisible()
+    const sections = menu.getByRole('navigation', { name: 'Разделы' })
+    await expect(sections.getByRole('link', { name: 'Интеграции', exact: true })).toBeVisible()
+    await expect(sections.getByRole('link', { name: 'Аналитика', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    if (artifact) {
+      await page.evaluate(() => document.fonts.ready)
+      await page.screenshot({ path: `${artifact}/menu-${device}-viewport.png` })
+    }
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeFocused()
   }
   for (const [tab, label] of [
     ['overview', 'Обзор'],
@@ -266,6 +290,16 @@ test(`аналитика: три вкладки, общий период и из
     'true',
   )
   await expect(page.getByTestId('analytics-period')).toContainText('90 дн.')
+
+  const locationId = '01990000-0000-7000-8000-000000000201'
+  await page.goto(`${path}&locationId=${locationId}`)
+  const locationContext = main.getByText(/Студия на Тверской/)
+  await expect(locationContext).toBeVisible()
+  await page.getByRole('tab', { name: 'Риски и качество', exact: true }).click()
+  await page.getByRole('button', { name: '30 дней', exact: true }).click()
+  await expect(page.getByTestId('analytics-period')).toContainText('30 дн.')
+  await expect(page).toHaveURL((url) => url.searchParams.get('locationId') === locationId)
+  await expect(locationContext).toBeVisible()
 })
 test('аналитика: custom draft, отмена, Escape, one-day, invalid, future, mobile focus', async ({
   page,
@@ -331,6 +365,14 @@ test('аналитика: cursor append, next-page retry, dedup, invalid cursor 
 }) => {
   let mode = 'fail'
   let requests = 0
+  const subsequentPayments = [
+    ...payments,
+    ...Array.from({ length: 10 }, (_, index) => ({
+      ...payments[2]!,
+      eventId: `01990000-0000-7000-8000-00000000${9100 + index}`,
+      confirmedAt: '2026-10-25T08:00:00Z',
+    })),
+  ]
   await page.route('**/api/v1/analytics/payments**', (route) => {
     const cursor = new URL(route.request().url()).searchParams.get('cursor')
     requests++
@@ -338,7 +380,7 @@ test('аналитика: cursor append, next-page retry, dedup, invalid cursor 
     if (cursor && mode === 'invalid') return failure(route, 'INVALID_ARGUMENT', 400)
     return json(route, {
       period: summary().period,
-      items: cursor ? payments : payments.slice(0, 1),
+      items: cursor ? subsequentPayments : payments.slice(0, 1),
       nextCursor: cursor ? null : 'next-1',
     })
   })
@@ -355,25 +397,29 @@ test('аналитика: cursor append, next-page retry, dedup, invalid cursor 
   await page.getByRole('button', { name: 'Обновить список' }).click()
   await page.getByRole('button', { name: 'Показать ещё' }).click()
   await expect(page.getByRole('button', { name: 'Показать ещё' })).toHaveCount(0)
-  await expect(page.locator('[data-payment-id]')).toHaveCount(3)
+  await expect(page.locator('[data-payment-id]')).toHaveCount(subsequentPayments.length)
   const count = requests
-  await page
-    .getByRole('link', { name: /^Открыть риск ·/ })
-    .first()
-    .click()
+  const risk = page.getByRole('link', { name: /^Открыть риск ·/ }).first()
+  await risk.evaluate((link) => link.scrollIntoView({ block: 'center' }))
+  const scrollTop = await page.evaluate(() => window.scrollY)
+  expect(scrollTop).toBeGreaterThan(0)
+  await risk.click()
   await expect(page).toHaveURL(/\/risks\/.+returnTo=/)
   await page.getByRole('link', { name: 'К аналитике', exact: true }).click()
   await expect(page).toHaveURL(path + '&tab=payments')
-  await expect(page.locator('[data-payment-id]')).toHaveCount(3)
+  await expect(page.locator('[data-payment-id]')).toHaveCount(subsequentPayments.length)
   expect(requests).toBe(count)
-  await expect(page.locator('[data-payment-link]').first()).toBeFocused()
-  await page
-    .getByRole('link', { name: /Открыть (переписку|диалог)/ })
-    .first()
-    .click()
+  await expect(risk).toBeFocused()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollTop)
+  const conversation = page.getByRole('link', { name: /Открыть (переписку|диалог)/ }).first()
+  await conversation.evaluate((link) => link.scrollIntoView({ block: 'center' }))
+  const conversationScrollTop = await page.evaluate(() => window.scrollY)
+  expect(conversationScrollTop).toBeGreaterThan(0)
+  await conversation.click()
   await page.getByRole('link', { name: 'К аналитике', exact: true }).click()
   await expect(page).toHaveURL(path + '&tab=payments')
   await expect(page.locator('.payment-link-conversation').first()).toBeFocused()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(conversationScrollTop)
 })
 test('аналитика: поздний ответ старого периода не заменяет новый, cursor сброшен', async ({
   page,
@@ -408,7 +454,9 @@ test('аналитика: manager gate не вызывает аналитиче�
     if (/\/api\/v1\/(analytics\/|risks\/precision)/.test(r.url())) requests.push(r.url())
   })
   await page.goto(path)
-  await expect(page.getByText('Раздел недоступен')).toBeVisible()
+  await expect(page.locator('main#main').getByText('Раздел недоступен')).toBeVisible()
+  await expect(page.getByRole('tablist', { name: 'Разделы аналитики' })).toHaveCount(0)
+  await expect(page).toHaveURL(path)
   expect(requests).toEqual([])
 })
 
@@ -469,7 +517,7 @@ test('аналитика: loading, FX-only, длинные значения и �
   release()
   await expect(page.getByRole('status', { name: 'Загрузка итогов' })).toHaveCount(0)
   await expect(page.getByRole('tabpanel')).toContainText('9 007 199 254 740 993 123,47 USD')
-  for (const width of [390, 1440]) {
+  for (const width of [390, 834, 1440]) {
     await page.setViewportSize({ width, height: 1000 })
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -576,9 +624,8 @@ test('аналитика: смена организации игнорирует
   await expect(page.locator('[data-payment-id]')).toHaveCount(3)
   const menu = page.getByRole('button', { name: 'Меню', exact: true })
   if (await menu.isVisible()) await menu.click()
-  await page
-    .getByRole('combobox', { name: 'Рабочее пространство', exact: true })
-    .selectOption(second)
+  await page.getByRole('combobox', { name: /^Рабочее пространство/ }).click()
+  await page.getByRole('option', { name: /Вторая организация/ }).click()
   await expect(page).toHaveURL(/\/radar$/)
   await page.goto(path + '&tab=payments')
   await expect(page.getByRole('tabpanel')).toContainText('123,45')

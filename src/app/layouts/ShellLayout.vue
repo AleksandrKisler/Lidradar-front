@@ -8,9 +8,11 @@
 import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { hasAccountComparison, workspacesLocation } from '@/shared/lib'
-import { UiAccessDenied } from '@/shared/ui'
+import { UiAccessDenied, UiErrorState } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { AppShell } from '@/widgets/app-shell'
+import { EmbeddedWorkspaceSwitcher } from '@/features/select-workspace'
+import { useShellWorkspaceTransition } from './use-shell-workspace-transition'
 
 const session = useSessionStore()
 const route = useRoute()
@@ -30,10 +32,15 @@ const comparisonAllowed = computed(
     session.can('organization.manage') &&
     hasAccountComparison(router, { userId: session.user?.id ?? null, tenantId: session.tenantId }),
 )
+const { busy, outletBlocked, routeError, selectWorkspace, retry } = useShellWorkspaceTransition({
+  accountComparison,
+})
 watch(
-  [accountComparison, comparisonAllowed],
-  ([isComparison, allowed]) => {
-    if (isComparison && !allowed) void router.replace(workspacesLocation)
+  [accountComparison, comparisonAllowed, busy, outletBlocked],
+  ([isComparison, allowed, switching, blocked]) => {
+    if (isComparison && !allowed && !switching && !blocked && !session.isLoggingOut) {
+      void router.replace(workspacesLocation)
+    }
   },
   { immediate: true },
 )
@@ -48,8 +55,27 @@ function onWorkspaceSwitched(): void {
 </script>
 
 <template>
-  <AppShell @logged-out="onLoggedOut" @workspace-switched="onWorkspaceSwitched">
-    <div v-if="accountComparison && !comparisonAllowed" />
+  <AppShell
+    :workspace-blocked="outletBlocked"
+    :workspace-busy="busy || outletBlocked"
+    :select-workspace="selectWorkspace"
+    @logged-out="onLoggedOut"
+    @workspace-switched="onWorkspaceSwitched"
+  >
+    <template #workspace="{ placement, portalTarget, locationsLabel }">
+      <EmbeddedWorkspaceSwitcher
+        :placement="placement"
+        :portal-target="portalTarget"
+        :locations-label="locationsLabel"
+        :busy="busy || outletBlocked"
+        :select-workspace="selectWorkspace"
+      />
+    </template>
+    <template v-if="outletBlocked">
+      <UiErrorState v-if="routeError" :error="routeError" @retry="retry" />
+      <p v-else role="status">Открываем пространство…</p>
+    </template>
+    <div v-else-if="accountComparison && !comparisonAllowed" />
     <UiAccessDenied
       v-else-if="denied && !['settings-team', 'integrations'].includes(String(route.name))"
       back-label="Вернуться в Radar"

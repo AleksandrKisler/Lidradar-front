@@ -15,9 +15,14 @@ import { useLocationsQuery } from '@/entities/location'
 import { roleLabel, useSessionStore } from '@/entities/session'
 import { useSwitchWorkspace } from '../model/use-switch-workspace'
 
-const props = withDefaults(defineProps<{ variant?: 'default' | 'sidebar' | 'card' }>(), {
-  variant: 'default',
-})
+const props = withDefaults(
+  defineProps<{
+    variant?: 'default' | 'sidebar' | 'card'
+    selectWorkspace?: ((tenantId: string) => Promise<boolean>) | undefined
+    busy?: boolean | undefined
+  }>(),
+  { variant: 'default', selectWorkspace: undefined, busy: false },
+)
 const emit = defineEmits<{ switched: [tenantId: string] }>()
 
 const session = useSessionStore()
@@ -37,6 +42,12 @@ async function onChange(event: Event): Promise<void> {
   const select = event.target as HTMLSelectElement
   select.focus()
   const tenantId = select.value
+  if (props.selectWorkspace) {
+    // Keep the current workspace selected while the shell is still asking for confirmation.
+    select.value = session.tenantId ?? ''
+    if (tenantId && !props.busy) await props.selectWorkspace(tenantId)
+    return
+  }
   if (tenantId && (await switchTo(tenantId))) emit('switched', tenantId)
   else select.value = session.tenantId ?? ''
 }
@@ -54,6 +65,7 @@ async function onChange(event: Event): Promise<void> {
         variant === 'card' ? 'h-11 text-note' : 'h-10 text-sm',
       ]"
       aria-label="Рабочее пространство"
+      :aria-disabled="busy || undefined"
       :value="session.tenantId ?? ''"
       @change="onChange"
     >
@@ -111,6 +123,7 @@ async function onChange(event: Event): Promise<void> {
       <select
         class="h-10 w-full rounded-field border border-line bg-paper px-3 text-sm font-medium text-ink"
         aria-label="Рабочее пространство"
+        :aria-disabled="busy || undefined"
         :value="session.tenantId ?? ''"
         @change="onChange"
       >

@@ -17,6 +17,11 @@ export function useWorkspaceSwitchGuard(guard: () => boolean | Promise<boolean>)
   onScopeDispose(() => guards.delete(guard))
 }
 
+export async function confirmWorkspaceSwitch(): Promise<boolean> {
+  for (const guard of guards) if (!(await guard())) return false
+  return true
+}
+
 export function useSwitchWorkspace() {
   const session = useSessionStore()
   const queryClient = useQueryClient()
@@ -26,7 +31,7 @@ export function useSwitchWorkspace() {
     const previous = session.tenantId
     if (previous === tenantId) return true
     if (!session.memberships.some((item) => item.tenantId === tenantId)) return false
-    for (const guard of guards) if (!(await guard())) return false
+    if (!(await confirmWorkspaceSwitch())) return false
     if (session.tenantId !== previous) return false
     if (previous !== null) {
       await queryClient.cancelQueries({ queryKey: tenantScope(previous) })

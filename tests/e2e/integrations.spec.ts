@@ -748,6 +748,86 @@ async function expectRefreshInButton(page: Page) {
   ).toHaveCount(0)
 }
 
+test('интеграции: AppShell сохраняет источники, верхнюю панель и фокус формы', async ({ page }) => {
+  await page.route('**/api/**', (route) => route.abort())
+  const state = await setup(page)
+  const initialList = gate()
+  state.listGate = initialList
+  state.listError = true
+  const mobile = test.info().project.use.isMobile
+  await page.setViewportSize({ width: mobile ? 390 : 1440, height: mobile ? 844 : 1000 })
+  await page.goto('/integrations')
+
+  const main = page.locator('main#main')
+  const context = main.locator('.unified-shell-context')
+  const currentSection = page.getByRole('link', { name: 'Интеграции', exact: true })
+  await expect(page.getByRole('main')).toHaveCount(1)
+  await expect(context).toContainText('Все точки')
+  await expect(main.getByRole('status', { name: 'Загрузка источников' })).toBeVisible()
+  if (!mobile) await expect(context.getByText('Загружаем…', { exact: true })).toBeVisible()
+
+  initialList.release()
+  const error = main.getByRole('alert').filter({ hasText: 'Не удалось загрузить источники' })
+  await expect(error).toBeVisible()
+  if (!mobile) await expect(context.getByText('Данные не получены', { exact: true })).toBeVisible()
+  state.listError = false
+  await error.getByRole('button', { name: 'Повторить', exact: true }).click()
+  await loaded(page)
+  await expect(card(page).getByTestId('source-status')).toHaveText('Активно')
+  await expect(notifications(page).getByRole('status')).toContainText('Не подключены')
+  await expect(main.getByRole('button', { name: 'Подключить VK', exact: true })).toBeEnabled()
+  await expect(context.getByText('Данные не получены', { exact: true })).toHaveCount(0)
+  if (mobile) {
+    await notifications(page).scrollIntoViewIfNeeded()
+    expect(await page.evaluate(() => document.scrollingElement?.scrollTop)).toBeGreaterThan(0)
+    await page.evaluate(() => window.scrollTo(0, 0))
+  }
+
+  const reads = state.reads
+  for (const [device, width, height] of mobile
+    ? ([['Phone390', 390, 844]] as const)
+    : ([
+        ['Desktop1440', 1440, 1000],
+        ['Tablet834', 834, 1194],
+      ] as const)) {
+    await page.setViewportSize({ width, height })
+    await noOverflow(page)
+    const trigger = connectTrigger(page)
+    await expect(trigger).toBeInViewport()
+    await capture(page, 'AppShellOverview', device, { viewportOnly: true })
+    if (width < 1024) {
+      const menuTrigger = page.getByRole('button', { name: 'Меню', exact: true })
+      await expect(menuTrigger).toBeInViewport()
+      await expect(currentSection).toHaveCount(0)
+      await menuTrigger.click()
+      const menu = page.getByRole('dialog', { name: 'Меню', exact: true })
+      await expect(menu.getByRole('link', { name: 'Интеграции', exact: true })).toHaveAttribute(
+        'aria-current',
+        'page',
+      )
+      await capture(page, 'AppShellMenu', device, { viewportOnly: true })
+      await menu.getByRole('button', { name: 'Закрыть', exact: true }).click()
+      await expect(menu).toBeHidden()
+      await expect(menuTrigger).toBeFocused()
+    } else {
+      await expect(currentSection).toHaveAttribute('aria-current', 'page')
+    }
+
+    await trigger.press('Enter')
+    const dialog = connectDialog(page)
+    await expect(dialog).toBeVisible()
+    await expect(main.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+    await capture(page, 'AppShellTelegram', device, { viewportOnly: true })
+    await dialog.getByRole('button', { name: 'Отмена', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await expect(card(page)).toBeVisible()
+    expect(state.reads).toBe(reads)
+  }
+  expect(state.checks + state.deletes + state.connects).toBe(0)
+})
+
 test(`интеграции: повторное чтение пустого списка без сдвига`, async ({ page }, testInfo) => {
   const [device, width, height] = test.info().project.use.isMobile
     ? ['Mobile', 390, 844]
@@ -1251,12 +1331,18 @@ test('интеграции: личный retry не перечитывает и 
 
 test('интеграции: manager direct URL не получает данные и пункт навигации', async ({ page }) => {
   const state = await setup(page, 'MANAGER')
+  let tariffReads = 0
+  await page.route('**/api/v1/organization/tariff', (route) => {
+    tariffReads++
+    return route.fallback()
+  })
   await page.goto('/integrations')
   await expect(page.getByRole('heading', { name: 'Раздел недоступен' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Вернуться в Radar', exact: true })).toHaveAttribute(
+    'href',
+    '/radar',
+  )
   await expect(page.getByRole('link', { name: 'Интеграции', exact: true })).toHaveCount(0)
-  expect(state.reads).toBe(0)
-  expect(state.healthReads).toBe(0)
-  expect(state.checks + state.deletes + state.connects).toBe(0)
   // Approved NoPermission содержит собственную независимую личную строку менеджера.
   expect(state.notificationReads).toBe(1)
   await expect(notifications(page).getByRole('status')).toContainText('Не подключены')
@@ -1271,6 +1357,17 @@ test('интеграции: manager direct URL не получает данны�
     await page.setViewportSize({ width, height })
     await capture(page, 'NoPermission', device)
   }
+  const menuTrigger = page.getByRole('button', { name: 'Меню', exact: true })
+  await menuTrigger.click()
+  const menu = page.getByRole('dialog', { name: 'Меню', exact: true })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('link', { name: 'Интеграции', exact: true })).toHaveCount(0)
+  await menu.getByRole('button', { name: 'Закрыть', exact: true }).click()
+  await expect(menuTrigger).toBeFocused()
+  expect(state.reads).toBe(0)
+  expect(state.healthReads).toBe(0)
+  expect(state.checks + state.deletes + state.connects).toBe(0)
+  expect(tariffReads).toBe(0)
 })
 
 test('интеграции: delayed organization timezone не подменяется UTC при готовых источниках', async ({

@@ -156,6 +156,9 @@ test('после принятого POST повторяет только чте�
   const fixture = await accountFixture(page)
   fixture.failedReadAfterPost = true
   await page.goto('/radar?severity=CRITICAL')
+  if ((page.viewportSize()?.width ?? 1440) < 1024) {
+    await page.getByRole('button', { name: 'Меню', exact: true }).click()
+  }
   await page
     .getByRole('link', { name: /^Аккаунт(?:\s*→)?$/ })
     .filter({ visible: true })

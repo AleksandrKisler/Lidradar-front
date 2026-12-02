@@ -1,20 +1,14 @@
 <script setup lang="ts">
-/**
- * Общая оболочка C Radar, диалогов, аналитики, интеграций и настроек
- * (Figma: desktop 27:2765 / 220:2548, sidebar 27:2766,
- * header 27:2809; tablet 630:6182 / 220:2755, app bar 1048:9337; phone 630:7204 / 220:2970,
- * app bar 1048:9359; меню 630:8277 / 630:8361).
- *
- * Desktop: облегчённая колонка 240 px с разделами и рабочим пространством внизу; шапка
- * содержимого — контекст слева, дата, имя, «Аккаунт →», настройки и «Выйти» справа.
- * Планшет и телефон: шапка приложения 72 / 64 px с меню, брендом, аккаунтом и настройками;
- * контекст и дата — отдельной строкой ниже. Выход и администрирование на узких экранах —
- * прежним путём через страницу аккаунта. Контекст рисует только оболочка: страницы его не
- * повторяют. Дата — в часовом поясе организации и только после её загрузки.
- */
-import { computed, onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { accountLocation, formatLongDateTime, sanitizeReturnPath } from '@/shared/lib'
+import {
+  accountLocation,
+  formatDayTime,
+  formatLongDateTime,
+  plural,
+  sanitizeReturnPath,
+  useMediaQuery,
+} from '@/shared/lib'
 import { useRealtimeState } from '@/shared/api'
 import { UiDialog, UiGlyph, UiIcon } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
@@ -30,8 +24,22 @@ import { WorkspaceSwitcher } from '@/features/select-workspace'
 import { accountInitials } from '../model/account'
 import RadarNav from './RadarNav.vue'
 import RealtimeBadge from './RealtimeBadge.vue'
+import ShellAccountActions from './ShellAccountActions.vue'
+import ShellScreenMenu from './ShellScreenMenu.vue'
+import ShellWorkspace from './ShellWorkspace.vue'
 import WorkspaceBrand from './WorkspaceBrand.vue'
-import { isSectionCurrent, usesSettingsV2Shell, usesV2Shell } from '../model/navigation'
+import {
+  isSectionCurrent,
+  usesSettingsV2Shell,
+  usesUnifiedShell,
+  usesV2Shell,
+} from '../model/navigation'
+
+const props = defineProps<{
+  workspaceBlocked?: boolean
+  workspaceBusy?: boolean
+  selectWorkspace?: ((tenantId: string) => Promise<boolean>) | undefined
+}>()
 
 const emit = defineEmits<{
   loggedOut: [result: { confirmed: boolean }]
@@ -44,6 +52,21 @@ const accountTo = computed(() =>
   accountLocation(route, { userId: session.user?.id ?? null, tenantId: session.tenantId }),
 )
 const menuOpen = ref(false)
+const desktop = useMediaQuery('(min-width: 1024px)')
+const menuTrigger = useTemplateRef('menuTrigger')
+watch(
+  () => props.workspaceBlocked,
+  (blocked) => {
+    if (blocked) menuOpen.value = false
+  },
+)
+const unified = computed(() => usesUnifiedShell(route.name))
+watch(desktop, (wide) => {
+  if (wide && unified.value) menuOpen.value = false
+})
+watch([() => route.fullPath, unified], ([, current], [, previous]) => {
+  if (current || previous) menuOpen.value = false
+})
 const analytics = computed(() => route.name === 'analytics')
 const v2Shell = computed(() => usesV2Shell(route.name))
 const settingsV2 = computed(() => usesSettingsV2Shell(route.name))
@@ -58,7 +81,9 @@ const riskConversation = computed(() => {
   return route.name === 'conversation' && !!path && /^\/risks\/[0-9a-f-]{36}(?:[?#]|$)/i.test(path)
 })
 const integrationSnapshot = useConnectionsQuery(() =>
-  integrations.value && session.can('integration.manage') ? session.tenantId : null,
+  !props.workspaceBlocked && integrations.value && session.can('integration.manage')
+    ? session.tenantId
+    : null,
 )
 
 const settingsCurrent = computed(() => isSectionCurrent('/settings', false, route.name))
@@ -70,15 +95,23 @@ const settingsContextAllowed = computed(
   () => settingsV2.value && (!route.meta.permission || session.can(route.meta.permission)),
 )
 const organization = useOrganizationQuery(() =>
-  !settingsCurrent.value || settingsContextAllowed.value ? session.tenantId : null,
+  !props.workspaceBlocked && (!settingsCurrent.value || settingsContextAllowed.value)
+    ? session.tenantId
+    : null,
 )
-const locations = useLocationsQuery(() => session.tenantId)
+const locations = useLocationsQuery(() => (props.workspaceBlocked ? null : session.tenantId))
+const locationsLabel = computed(() => {
+  if (props.workspaceBlocked) return null
+  const count = locations.data.value?.length
+  return count === undefined ? null : `${count} ${plural(count, 'точка', 'точки', 'точек')}`
+})
 
-const organizationName = computed(
-  () =>
-    (settingsV2.value ? organization.data.value?.name : undefined) ??
-    session.membership?.organizationName ??
-    '',
+const organizationName = computed(() =>
+  props.workspaceBlocked
+    ? ''
+    : ((settingsV2.value ? organization.data.value?.name : undefined) ??
+      session.membership?.organizationName ??
+      ''),
 )
 const displayName = computed(() => session.user?.displayName ?? '')
 const initials = computed(() => accountInitials(displayName.value))
@@ -126,6 +159,22 @@ const dateLabel = computed(() =>
       ? formatLongDateTime(now.value, timeZone.value)
       : null,
 )
+const compactDateLabel = computed(() => {
+  if (
+    integrations.value &&
+    session.can('integration.manage') &&
+    integrationSnapshot.data.value === undefined
+  ) {
+    return dateLabel.value
+  }
+  return timeZone.value
+    ? (formatDayTime(now.value, timeZone.value)?.replace(', ', ' · ') ?? null)
+    : null
+})
+
+function getMenuTrigger() {
+  return props.workspaceBlocked ? null : menuTrigger.value
+}
 
 function onSwitched(tenantId: string): void {
   menuOpen.value = false
@@ -137,34 +186,53 @@ function onSwitched(tenantId: string): void {
   <div
     :class="[
       v2Shell ? 'vnext analytics-shell' : '',
-      v2Shell && !analytics ? 'package-shell' : '',
-      integrations ? 'integrations-shell' : '',
+      v2Shell && (!analytics || unified) ? 'package-shell' : '',
+      riskConversation ? 'risk-return-shell' : '',
       tabletTopbar ? 'topbar-shell' : '',
       settingsV2 ? 'settings-shell' : '',
-      radarContext ? 'radar-context-shell' : '',
-      route.name === 'radar' ? 'radar-feed-shell' : '',
+      unified ? 'unified-shell' : '',
       route.name === 'risk' ? 'risk-detail-shell' : '',
     ]"
     class="min-h-dvh lg:grid lg:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)]"
   >
     <!-- Правое поле 23 px + рамка 1 px: содержимое 192 px, как в Figma 27:2766. -->
     <aside
-      :style="analytics ? { justifyContent: 'flex-start' } : undefined"
       class="hidden border-r border-hairline bg-panel lg:sticky lg:top-0 lg:flex lg:h-dvh lg:self-start lg:flex-col lg:justify-between lg:gap-6 lg:overflow-y-auto lg:py-6 lg:pr-[23px] lg:pl-6"
     >
       <div class="flex flex-col gap-6">
         <WorkspaceBrand class="h-8 gap-2 text-xl leading-7" />
         <RadarNav />
       </div>
-      <div :class="v2Shell ? 'analytics-workspace' : ''" class="flex flex-col gap-3">
+      <div v-if="unified" class="relative shrink-0">
+        <slot
+          v-if="desktop && !workspaceBlocked"
+          name="workspace"
+          :placement="'sidebar' as const"
+          :portal-target="null"
+          :locations-label="locationsLabel"
+          :switched="onSwitched"
+        >
+          <ShellWorkspace :locations-label="locationsLabel" @switched="onSwitched" />
+        </slot>
+      </div>
+      <div
+        v-else-if="!workspaceBlocked"
+        :class="v2Shell ? 'analytics-workspace' : ''"
+        class="flex flex-col gap-3"
+      >
         <span class="h-px bg-line" aria-hidden="true" />
-        <WorkspaceSwitcher variant="sidebar" @switched="onSwitched" />
+        <WorkspaceSwitcher
+          variant="sidebar"
+          :busy="workspaceBusy"
+          :select-workspace="selectWorkspace"
+          @switched="onSwitched"
+        />
       </div>
     </aside>
 
     <div class="flex min-w-0 flex-col">
       <header
-        v-if="!v2Shell || analytics"
+        v-if="!v2Shell || (analytics && !unified)"
         class="flex h-16 items-center justify-between gap-2 border-b border-line px-4 md:h-[72px] md:gap-4 md:px-8 lg:hidden"
       >
         <div class="flex min-w-0 items-center gap-2">
@@ -212,12 +280,16 @@ function onSwitched(tenantId: string): void {
         </div>
       </header>
       <header v-else class="package-appbar">
-        <WorkspaceBrand class="gap-2.5 text-[23px] leading-[30px]" />
+        <WorkspaceBrand
+          :class="unified ? 'gap-3 text-xl leading-[26px]' : 'gap-2.5 text-[23px] leading-[30px]'"
+        />
         <button
+          ref="menuTrigger"
           type="button"
           class="flex size-11 items-center justify-center rounded-full hover:bg-segment"
           aria-label="Меню"
           aria-haspopup="dialog"
+          :aria-expanded="unified ? menuOpen : undefined"
           @click="menuOpen = true"
         >
           <svg width="44" height="44" viewBox="0 0 44 44" fill="none" aria-hidden="true">
@@ -229,11 +301,33 @@ function onSwitched(tenantId: string): void {
       <AccountDeletionBanner />
       <main
         id="main"
+        tabindex="-1"
         :class="v2Shell ? 'gap-6 pt-6 lg:pt-8' : 'gap-4 pt-4 lg:py-8'"
         class="flex flex-1 flex-col px-4 pb-6 md:gap-6 md:px-8 md:py-6 lg:px-10"
       >
         <header
-          v-if="settingsV2"
+          v-if="unified"
+          class="unified-shell-context flex flex-wrap items-center justify-between gap-x-5 text-[15px] leading-[22px] font-semibold lg:min-h-11"
+          :class="riskConversation ? 'max-md:hidden' : ''"
+        >
+          <p class="min-w-0 break-words">
+            {{ organizationName
+            }}<template v-if="contextSuffix"
+              >&nbsp;<span class="lg:mx-1">/</span> {{ contextSuffix }}</template
+            >
+          </p>
+          <div class="ml-auto hidden items-center gap-5 lg:flex">
+            <p v-if="compactDateLabel">{{ compactDateLabel }}</p>
+            <span v-if="compactDateLabel" class="h-7 w-px bg-line" aria-hidden="true" />
+            <ShellAccountActions
+              :account-to="accountTo"
+              :display-name="displayName"
+              @logged-out="(result) => emit('loggedOut', result)"
+            />
+          </div>
+        </header>
+        <header
+          v-else-if="settingsV2"
           data-testid="settings-shell-context"
           class="hidden min-h-11 flex-wrap items-center justify-between gap-x-5 gap-y-1 text-[13px] leading-[19px] font-semibold md:flex lg:text-[15px] lg:leading-[22px]"
         >
@@ -265,10 +359,7 @@ function onSwitched(tenantId: string): void {
         </header>
         <div
           v-else
-          :class="[
-            riskConversation ? 'package-context--from-risk' : '',
-            integrations ? 'package-context--integrations' : '',
-          ]"
+          :class="[riskConversation ? 'package-context--from-risk' : '']"
           class="package-context flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs leading-[18px] text-muted md:gap-x-4 lg:min-h-11 lg:gap-x-5 lg:gap-y-2"
         >
           <p class="min-w-0 break-words">
@@ -319,7 +410,7 @@ function onSwitched(tenantId: string): void {
         </div>
         <slot />
         <footer
-          v-if="v2Shell && !analytics"
+          v-if="v2Shell && !analytics && !unified"
           class="package-profile"
           :class="integrations || settingsV2 ? 'package-profile--white' : ''"
         >
@@ -370,13 +461,40 @@ function onSwitched(tenantId: string): void {
     </div>
   </div>
 
-  <UiDialog v-model:open="menuOpen" :vnext="v2Shell" title="Меню" size="drawer">
+  <ShellScreenMenu
+    v-if="unified"
+    v-model:open="menuOpen"
+    :account-to="accountTo"
+    :display-name="displayName"
+    :date-label="compactDateLabel"
+    :return-focus="getMenuTrigger"
+    @logged-out="(result) => emit('loggedOut', result)"
+  >
+    <template #workspace="{ portalTarget }">
+      <slot
+        v-if="!workspaceBlocked"
+        name="workspace"
+        :placement="'menu' as const"
+        :portal-target="portalTarget"
+        :locations-label="locationsLabel"
+        :switched="onSwitched"
+      >
+        <ShellWorkspace :locations-label="locationsLabel" in-menu @switched="onSwitched" />
+      </slot>
+    </template>
+  </ShellScreenMenu>
+  <UiDialog v-else v-model:open="menuOpen" :vnext="v2Shell" title="Меню" size="drawer">
     <template #header>
       <WorkspaceBrand class="h-8 gap-2 text-xl leading-7" />
     </template>
     <div class="flex min-h-full flex-col justify-between gap-6 bg-panel px-4 pt-4 pb-6">
       <RadarNav size="drawer" @navigate="menuOpen = false" />
-      <WorkspaceSwitcher variant="card" @switched="onSwitched" />
+      <WorkspaceSwitcher
+        variant="card"
+        :busy="workspaceBusy"
+        :select-workspace="selectWorkspace"
+        @switched="onSwitched"
+      />
     </div>
   </UiDialog>
 </template>
@@ -392,6 +510,16 @@ function onSwitched(tenantId: string): void {
 .package-profile {
   display: none;
 }
+.package-appbar {
+  height: 64px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  border: 1px solid white;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.48);
+  box-shadow: 0 8px 24px #3c587d1a;
+}
 
 @media (min-width: 768px) {
   .analytics-shell {
@@ -405,12 +533,6 @@ function onSwitched(tenantId: string): void {
       var(--lr-shell-art) center top / 2240px 2110px no-repeat,
       linear-gradient(120deg, #f6f9fe 7.25%, #eef2fa 47.1%, #f6f5fc 79.71%);
     box-shadow: 0 16px 48px rgba(60, 88, 125, 0.12);
-  }
-  .package-shell.integrations-shell {
-    background:
-      url('./assets/vnext/d3-desktop-background.svg?no-inline') left top / 100% 100% no-repeat,
-      linear-gradient(131.920105144deg, #f6f9fe 7.2464%, #eef2fa 47.101%, #f6f5fc 79.71%);
-    background-origin: border-box;
   }
   .analytics-shell > aside {
     display: flex;
@@ -440,21 +562,6 @@ function onSwitched(tenantId: string): void {
   }
   .analytics-shell .analytics-workspace > span {
     display: none;
-  }
-  .integrations-shell .analytics-workspace > span {
-    display: block;
-    width: 176px;
-  }
-  .integrations-shell .analytics-workspace :deep(> div),
-  .integrations-shell .analytics-workspace :deep(> div > div:first-child) {
-    gap: 12px;
-  }
-  .integrations-shell .analytics-workspace :deep(> div > div:last-child p) {
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .integrations-shell .analytics-workspace :deep(p) {
-    padding-top: 0;
   }
   .analytics-workspace :deep(> div) {
     gap: 8px;
@@ -494,15 +601,6 @@ function onSwitched(tenantId: string): void {
   }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
-  .package-shell.integrations-shell {
-    padding: 20px;
-    border: 0;
-    border-radius: 0;
-    background:
-      url('./assets/vnext/d3-tablet-background.svg?no-inline') left top / 100% 100% no-repeat,
-      #f5f5f7;
-    box-shadow: none;
-  }
   .analytics-shell main > div:first-child {
     flex-direction: column;
     align-items: flex-start;
@@ -542,33 +640,19 @@ function onSwitched(tenantId: string): void {
       var(--lr-shell-art) left top / 1440px 1000px no-repeat,
       linear-gradient(120deg, #f6f9fe 7.25%, #eef2fa 47.1%, #f6f5fc 79.71%);
   }
-  .package-shell.integrations-shell {
-    padding: 15px;
-    background:
-      url('./assets/vnext/d3-mobile-background.svg?no-inline') left top / 100% 100% no-repeat,
-      #f5f5f7;
-  }
-  .package-shell.integrations-shell main {
-    gap: 18px;
-    padding-bottom: 30px;
-  }
-  .package-shell .package-context--integrations {
-    display: none;
-  }
   .package-shell .package-appbar {
     display: flex;
-    height: 64px;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 12px;
-    border: 1px solid rgba(255, 255, 255, 0.95);
-    border-radius: 24px;
-    background: rgba(255, 255, 255, 0.48);
-    box-shadow: 0 8px 24px #3c587d1a;
+    border-color: #fffffff2;
   }
   .package-shell main {
     padding: 16px 0 4px;
     gap: 16px;
+  }
+  .unified-shell:not(.risk-return-shell) main {
+    padding-top: 36px;
+  }
+  .unified-shell .package-appbar {
+    margin-inline-end: -2px;
   }
   .package-shell main > div:first-child {
     flex-direction: column;
@@ -604,32 +688,18 @@ function onSwitched(tenantId: string): void {
   .package-shell main > div:first-child > div > p {
     display: block;
   }
-  .topbar-shell,
-  :is(.radar-feed-shell, .risk-detail-shell) {
+  :is(.topbar-shell, .unified-shell) {
     display: block;
   }
-  .topbar-shell > aside,
-  :is(.radar-feed-shell, .risk-detail-shell) > aside {
+  :is(.topbar-shell, .unified-shell) > aside {
     display: none;
   }
-  .topbar-shell .package-appbar,
-  :is(.radar-feed-shell, .risk-detail-shell) .package-appbar {
+  :is(.topbar-shell, .unified-shell) .package-appbar {
     display: flex;
-    height: 64px;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 12px;
-    border: 1px solid white;
-    border-radius: 24px;
-    background: rgba(255, 255, 255, 0.48);
-    box-shadow: 0 8px 24px #3c587d1a;
   }
   .topbar-shell main {
     padding: 8px 0 12px;
     gap: 6px;
-  }
-  .integrations-shell main {
-    gap: 16px;
   }
   .topbar-shell main > div:first-child > p,
   .topbar-shell main > div:first-child > div {
@@ -684,46 +754,14 @@ function onSwitched(tenantId: string): void {
   .risk-detail-shell main {
     gap: 12px;
   }
-  .package-shell.integrations-shell main {
-    padding-top: 16px;
-    gap: 16px;
-    margin-right: -2px;
+  .unified-shell-context {
+    margin-inline-end: -2px;
   }
-}
-@media (min-width: 768px) and (max-width: 1023px) {
-  .radar-context-shell main {
-    gap: 20px;
+  .unified-shell > aside {
+    overflow: visible;
   }
-  .radar-context-shell main > div:first-child {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: 44px auto;
-    gap: 8px;
-  }
-  .radar-context-shell main > div:first-child > p {
-    grid-row: 2;
-    grid-column: 1;
-    font-size: 15px;
-    line-height: 22px;
-  }
-  .radar-context-shell main > div:first-child > div {
-    display: contents;
-  }
-  .radar-context-shell main > div:first-child > div > p {
-    grid-row: 2;
-    grid-column: 2;
-    align-self: center;
-    font-size: 12px;
-    font-weight: 400;
-    line-height: 18px;
-  }
-  .radar-context-shell main > div:first-child > div > div {
-    grid-row: 1;
-    grid-column: 1 / -1;
-    gap: 12px;
-  }
-  .radar-context-shell main > div:first-child > div > div > span:last-of-type {
-    display: block;
+  .unified-shell > aside > div:first-child {
+    overflow-y: auto;
   }
 }
 </style>
@@ -780,31 +818,21 @@ function onSwitched(tenantId: string): void {
 
 <style scoped>
 @media (768px <= width < 1024px) {
-  :is(.radar-feed-shell, .risk-detail-shell) {
+  .unified-shell {
     border: 0;
   }
-  :is(.radar-feed-shell, .risk-detail-shell) main {
-    padding: 28px 24px 12px;
+  .unified-shell main {
+    gap: 20px;
+    padding: 8px 24px 12px;
+  }
+  .unified-shell-context {
+    min-height: 24px;
+    margin-inline: -24px;
+    font-size: 13px;
+    line-height: 19px;
   }
   .risk-detail-shell main {
     padding-bottom: 32px;
-  }
-  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child {
-    display: flex;
-    flex-direction: row;
-    min-height: 0;
-    align-items: center;
-  }
-  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child > p,
-  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child > div {
-    order: 0;
-  }
-  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child > div {
-    display: flex;
-    margin-left: auto;
-  }
-  :is(.radar-feed-shell, .risk-detail-shell) main > .package-context:first-child > div > div {
-    display: none;
   }
 }
 </style>

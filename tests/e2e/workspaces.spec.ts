@@ -93,9 +93,8 @@ test.describe('несколько организаций (US-M01-08)', () => {
     await expect(page.getByText('47 000').first()).toBeVisible()
 
     await openMenuIfNarrow(page)
-    await page
-      .getByRole('combobox', { name: 'Рабочее пространство' })
-      .selectOption(SECOND_TENANT_ID)
+    await page.getByRole('combobox', { name: /^Рабочее пространство/ }).click()
+    await page.getByRole('option', { name: /Кофейня «Зерно»/ }).click()
     // Данные второй организации заменили данные первой, а не наложились на них.
     await expect(page.getByText('91 000').first()).toBeVisible()
     await expect(page.getByText('47 000')).toHaveCount(0)

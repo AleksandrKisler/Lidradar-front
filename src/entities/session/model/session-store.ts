@@ -40,6 +40,14 @@ export const useSessionStore = defineStore('session', () => {
   // A self-role refresh must never restore an identity invalidated by logout,
   // a newer login or an explicit workspace selection while that read was pending.
   let identityVersion = 0
+  let logoutVersion: number | null = null
+  const isLoggingOut = ref(false)
+  const workspaceContextVersion = ref(0)
+
+  // Ordinary identity refreshes must not invalidate a workspace retry in the same context.
+  function getIdentityVersion(): number {
+    return workspaceContextVersion.value
+  }
 
   const isAuthenticated = computed(() => status.value === 'authenticated')
   /**
@@ -71,6 +79,8 @@ export const useSessionStore = defineStore('session', () => {
    * автоматически; иначе восстанавливает проверенный запомненный выбор.
    */
   function applyIdentity(me: AuthMeResponse): void {
+    const previousUserId = user.value?.id
+    const previousTenantId = tenantId.value
     user.value = me.user
     memberships.value = me.memberships
     canCreateOrganization.value = me.canCreateOrganization === true
@@ -84,6 +94,7 @@ export const useSessionStore = defineStore('session', () => {
     else if (me.memberships.length === 1) next = me.memberships[0]!.tenantId
     else if (isValid(stored)) next = stored
     tenantId.value = next
+    if (previousUserId !== me.user.id || previousTenantId !== next) workspaceContextVersion.value++
     if (next) rememberPreferredTenant(me.user.id, next)
     status.value = 'authenticated'
     bootError.value = null
@@ -92,6 +103,7 @@ export const useSessionStore = defineStore('session', () => {
 
   function becomeGuest(reason: SignOutReason | null): void {
     identityVersion++
+    workspaceContextVersion.value++
     user.value = null
     memberships.value = []
     canCreateOrganization.value = false
@@ -153,8 +165,15 @@ export const useSessionStore = defineStore('session', () => {
 
   /** Выбирает организацию из списка членств; чужой идентификатор отклоняется. */
   function selectTenant(id: string): boolean {
-    if (!user.value || !memberships.value.some((item) => item.tenantId === id)) return false
+    if (
+      isLoggingOut.value ||
+      !user.value ||
+      !memberships.value.some((item) => item.tenantId === id)
+    ) {
+      return false
+    }
     identityVersion++
+    workspaceContextVersion.value++
     tenantId.value = id
     rememberPreferredTenant(user.value.id, id)
     return true
@@ -163,6 +182,7 @@ export const useSessionStore = defineStore('session', () => {
   /** Снимает выбор организации, не трогая запомненное предпочтение. */
   function clearTenant(): void {
     identityVersion++
+    workspaceContextVersion.value++
     tenantId.value = null
   }
 
@@ -187,6 +207,9 @@ export const useSessionStore = defineStore('session', () => {
   async function logout(): Promise<{ confirmed: boolean }> {
     const userId = user.value?.id
     const version = ++identityVersion
+    logoutVersion = version
+    workspaceContextVersion.value++
+    isLoggingOut.value = true
     let confirmed = true
     try {
       await logoutRequest()
@@ -195,6 +218,10 @@ export const useSessionStore = defineStore('session', () => {
     } finally {
       if (userId) forgetPreferredTenant(userId)
       if (version === identityVersion) becomeGuest('manual')
+      if (logoutVersion === version) {
+        logoutVersion = null
+        isLoggingOut.value = false
+      }
     }
     return { confirmed }
   }
@@ -210,6 +237,8 @@ export const useSessionStore = defineStore('session', () => {
     bootError,
     signOutReason,
     isAuthenticated,
+    isLoggingOut: computed(() => isLoggingOut.value),
+    getIdentityVersion,
     emailUnverified,
     deletionDueAt,
     membership,

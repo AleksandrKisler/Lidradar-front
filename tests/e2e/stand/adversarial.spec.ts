@@ -1514,8 +1514,10 @@ test('UI: переключение организаций и подмена со
   expect([...new Set(tenants)], 'до переключения все запросы к A').toEqual([tenantA])
 
   tenants.length = 0
-  await page.getByRole('combobox', { name: 'Рабочее пространство' }).selectOption(tenantB)
-  await expect(page.getByRole('combobox', { name: 'Рабочее пространство' })).toHaveValue(tenantB)
+  const switcher = page.getByRole('combobox', { name: /^Рабочее пространство/ })
+  await switcher.click()
+  await page.getByRole('option').filter({ hasText: LONG_WORD }).click()
+  await expect(switcher).toContainText(LONG_WORD)
   await page.waitForTimeout(1500)
   expect([...new Set(tenants)], 'после переключения все запросы к B').toEqual([tenantB])
   await noPageScroll(page, 'Radar B длинное имя 1440')

@@ -293,3 +293,54 @@ test.describe('шаг 3 «Точка и график» (US-M02-04)', () => {
     expect(writes).toEqual([])
   })
 })
+
+test('импорт прайса · шаг 04 сохраняет ручной ввод при закрытии', async ({ page, browserName }) => {
+  await page.setViewportSize(
+    browserName === 'chromium' ? { width: 1440, height: 1100 } : { width: 390, height: 844 },
+  )
+  await page.route(
+    (url) => url.pathname.startsWith('/api/'),
+    (route) => route.abort(),
+  )
+  await mockOwner(page, { emptyServiceCatalog: true })
+  await page.goto('/onboarding/services')
+  const trigger = page.getByRole('button', { name: 'Загрузить прайс', exact: true })
+  const manualName = page.getByRole('textbox', { name: 'Название услуги' })
+  const proceed = page.getByRole('button', { name: 'Продолжить', exact: true })
+  await expect(trigger).toBeVisible()
+  await expect(proceed).toBeDisabled()
+  await manualName.fill('Ручной черновик')
+  await page.screenshot({ path: test.info().outputPath('O01-onboarding.png') })
+  await trigger.click()
+
+  const dialog = page.getByRole('dialog', { name: 'Загрузить прайс', exact: true })
+  const fileName = 'ДлинноеИмяИсходногоФайла'.repeat(5) + '.csv'
+  await dialog.locator('input[type=file]').setInputFiles({
+    name: fileName,
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Название услуги;Цена\nНовая услуга;100'),
+  })
+  await expect(dialog.getByText(fileName, { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Подтвердить импорт' })).toHaveCount(0)
+
+  const warning = page.getByRole('dialog', { name: 'Закрыть импорт без сохранения?' })
+  for (const close of ['Закрыть импорт', 'Назад', 'Escape']) {
+    if (close === 'Escape') await page.keyboard.press('Escape')
+    else await dialog.getByRole('button', { name: close, exact: true }).click()
+    await expect(warning.getByRole('button', { name: 'Остаться', exact: true })).toBeFocused()
+    if (close === 'Escape') {
+      await page.screenshot({ path: test.info().outputPath('I11-discard.png') })
+      await warning.getByRole('button', { name: 'Закрыть без сохранения' }).click()
+    } else {
+      await warning.getByRole('button', { name: 'Остаться', exact: true }).click()
+      await expect(dialog.getByText(fileName, { exact: true })).toBeVisible()
+    }
+  }
+  await expect(dialog).toBeHidden()
+  await expect(trigger).toBeFocused()
+  await expect(manualName).toHaveValue('Ручной черновик')
+  await expect(proceed).toBeDisabled()
+  await expect(page).toHaveURL(/\/onboarding\/services$/)
+  await trigger.click()
+  await expect(dialog.getByText('Файл не выбран')).toBeVisible()
+})

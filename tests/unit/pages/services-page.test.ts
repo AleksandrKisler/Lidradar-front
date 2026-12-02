@@ -439,7 +439,7 @@ describe('страница «Услуги» (шаг 4)', () => {
     servicesResponse = async () => json({ items })
     statusResponse = async () => readiness(false)
     const { wrapper, router, continueButton } = await mountPage()
-    expect(wrapper.text()).toContain('Услуг пока нет. Добавьте первую услугу в форме ниже.')
+    expect(wrapper.text()).toContain('Услуг пока нет. Загрузите прайс или добавьте услугу вручную.')
     expect(continueButton().element.disabled).toBe(true)
     const add = wrapper.get<HTMLButtonElement>('button[type="submit"]')
     expect(add.element.disabled).toBe(false)

@@ -430,3 +430,67 @@ test('MANAGER direct URL cannot read or mutate the owner service catalog', async
   await expect(add(page)).toHaveCount(0)
   expect(fixture.calls).toHaveLength(0)
 })
+
+test('импорт прайса · шаблон и закрытие сохраняют фильтр услуг', async ({ page, browserName }) => {
+  await page.setViewportSize(
+    browserName === 'chromium' ? { width: 1440, height: 1100 } : { width: 390, height: 844 },
+  )
+  await page.route(
+    (url) => url.pathname.startsWith('/api/'),
+    (route) => route.abort(),
+  )
+  fixture = await settingsServicesFixture(page)
+  await open(page)
+  const inactive = filter(page, 'Отключённые', 1)
+  await inactive.click()
+  const trigger = page.getByRole('button', { name: 'Загрузить прайс', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Загрузить прайс', exact: true })
+  await trigger.click()
+  await expect(dialog.getByRole('heading', { name: 'Выберите файл с прайсом' })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('I01-file.png') })
+
+  await dialog.getByRole('button', { name: 'Посмотреть шаблон' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Шаблон прайса' })).toBeFocused()
+  await expect(dialog.getByRole('table').getByRole('row')).toHaveCount(4)
+  await expect(dialog.getByRole('table')).toContainText('8000–12000')
+  const download = dialog.getByRole('link', { name: 'Скачать XLSX' })
+  await expect(download).toHaveAttribute('download', '')
+  const templateResponse = await page.request.get('/templates/service-price-list.xlsx')
+  expect(templateResponse.ok()).toBe(true)
+  expect((await templateResponse.body()).subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 3, 4]))
+  await page.screenshot({ path: test.info().outputPath('I02-template.png') })
+  await dialog.getByRole('button', { name: 'К выбору файла' }).click()
+  await expect(dialog.getByText('Файл не выбран')).toBeVisible()
+  for (const close of ['Закрыть импорт', 'Назад', 'Escape']) {
+    if (close === 'Escape') await page.keyboard.press('Escape')
+    else await dialog.getByRole('button', { name: close, exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await expect(inactive).toHaveAttribute('aria-pressed', 'true')
+    if (close !== 'Escape') await trigger.click()
+  }
+  expect(fixture.writes()).toHaveLength(0)
+})
+
+test('импорт прайса · планшет, доступ к шаблону без боковой прокрутки', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium')
+  await page.setViewportSize({ width: 834, height: 1194 })
+  await page.route(
+    (url) => url.pathname.startsWith('/api/'),
+    (route) => route.abort(),
+  )
+  fixture = await settingsServicesFixture(page)
+  await open(page)
+  await page.getByRole('button', { name: 'Загрузить прайс', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Загрузить прайс', exact: true })
+  await expect(dialog.getByRole('button', { name: 'Выбрать файл' })).toBeVisible()
+  await noOverflow(page)
+  await page.screenshot({ path: test.info().outputPath('I01-file.png') })
+  await dialog.getByRole('button', { name: 'Посмотреть шаблон' }).click()
+  await expect(dialog.getByRole('link', { name: 'Скачать XLSX' })).toBeVisible()
+  await noOverflow(page)
+  await page.screenshot({ path: test.info().outputPath('I02-template.png') })
+})

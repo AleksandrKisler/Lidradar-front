@@ -6,12 +6,19 @@ import { useOrganizationQuery } from '@/entities/organization'
 import { useLocationsQuery } from '@/entities/location'
 import { formatPriceRange, useServicesQuery, type ServiceCatalogItem } from '@/entities/service'
 import { ServiceFormDialog, ServiceStatusButton } from '@/features/manage-services'
+import { ServiceImportDialog } from '@/features/import-services'
 import SettingsPageHead from './SettingsPageHead.vue'
 import SettingsServiceName from './SettingsServiceName.vue'
 
 type Filter = 'all' | 'active' | 'inactive'
 const session = useSessionStore()
 const tenantId = computed(() => session.tenantId ?? '')
+const showImport = computed(
+  () => Boolean(tenantId.value) && session.role === 'OWNER' && session.can('service.manage'),
+)
+const importContextKey = computed(() =>
+  JSON.stringify([session.user?.id, tenantId.value, session.role]),
+)
 const organization = useOrganizationQuery(() => session.tenantId)
 const locations = useLocationsQuery(() => session.tenantId)
 const services = useServicesQuery(() => session.tenantId)
@@ -115,10 +122,18 @@ watch(tenantId, () => {
       subtitle="По каталогу LidRadar распознаёт услугу в диалоге. Для оценки потенциальной выручки нужна точная цена."
     />
     <section class="service-catalog" aria-labelledby="services-title">
-      <header class="flex min-w-0 flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <h3 id="services-title" class="text-xl leading-[26px] font-semibold text-ink">
+      <header class="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h3
+          id="services-title"
+          class="min-w-0 flex-1 text-xl leading-[26px] font-semibold wrap-anywhere text-ink"
+        >
           Каталог услуг
         </h3>
+        <ServiceImportDialog
+          v-if="showImport"
+          :context-key="importContextKey"
+          :company-name="organization.data.value?.name"
+        />
         <UiButton
           ref="addButton"
           class="service-catalog-add w-full md:w-[195px]"

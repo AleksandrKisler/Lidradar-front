@@ -14,6 +14,7 @@ import {
 import { useLocationsQuery } from '@/entities/location'
 import { formatPriceRange, useServicesQuery, type ServiceCatalogItem } from '@/entities/service'
 import { ServiceForm } from '@/features/manage-services'
+import { ServiceImportDialog } from '@/features/import-services'
 import { TariffConditions } from '@/features/organization/select-tariff'
 import { useOnboardingNavigation } from '../model/navigation'
 import { useOnboardingState } from '../model/state'
@@ -39,6 +40,8 @@ onBeforeRouteLeave(() => !saving.value)
 
 const tenant = computed(() => (session.can('service.manage') ? session.tenantId : null))
 const organization = useOrganizationQuery(tenant)
+const showImport = computed(() => Boolean(tenant.value) && session.role === 'OWNER')
+const importContextKey = computed(() => String(contextVersion.value))
 const confirmedTariff = computed(() => navigation?.facts.value?.tariff)
 const canOpenConditions = computed(
   () =>
@@ -187,11 +190,16 @@ async function readReadiness(continueAfterRead = false) {
         />
         <div class="h-3 w-[216px] rounded-full bg-line md:hidden" aria-hidden="true" />
       </div>
-      <div v-else class="mb-2 flex items-center justify-between gap-2 md:mb-3">
-        <div class="min-w-0">
+      <div v-else class="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 md:mb-3">
+        <div class="min-w-0 flex-1">
           <h2
             id="catalog-title"
-            class="text-xl leading-[26px] font-semibold wrap-anywhere text-ink"
+            :class="[
+              'leading-[26px] wrap-anywhere text-ink',
+              active.length
+                ? 'text-xl font-semibold'
+                : 'text-base font-medium md:text-xl md:font-semibold',
+            ]"
           >
             Каталог {{ organization.data.value?.name ?? 'услуг' }}
           </h2>
@@ -204,9 +212,15 @@ async function readReadiness(continueAfterRead = false) {
             {{ active.length }}
           </p>
         </div>
+        <ServiceImportDialog
+          v-if="showImport"
+          :context-key="importContextKey"
+          :company-name="organization.data.value?.name"
+          :disabled="saving || checking"
+        />
         <div
           v-if="!services.isError.value && lastPage > 0"
-          class="flex shrink-0 items-center gap-1"
+          class="ml-auto flex shrink-0 items-center gap-1"
         >
           <span class="mr-3 hidden text-[15px] leading-[22px] md:inline" aria-hidden="true">
             {{ firstVisible + 1 }}–{{ firstVisible + visibleServices.length }} из
@@ -280,7 +294,11 @@ async function readReadiness(continueAfterRead = false) {
         </li>
       </ul>
       <p v-else class="text-[15px] leading-[22px] text-ink">
-        Услуг пока нет. Добавьте первую услугу в форме ниже.
+        {{
+          showImport
+            ? 'Услуг пока нет. Загрузите прайс или добавьте услугу вручную.'
+            : 'Услуг пока нет. Добавьте первую услугу в форме ниже.'
+        }}
       </p>
     </section>
 

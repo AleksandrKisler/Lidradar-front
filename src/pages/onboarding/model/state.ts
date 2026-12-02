@@ -26,6 +26,7 @@ function createState() {
     accepted?: true
   } | null>(null)
   const tariffOrigin = shallowRef<'channel' | null>(null)
+  const channelVisited = shallowRef(false)
   const company = shallowRef<CreateOrganizationValues>()
   const service = shallowRef<ServiceValues>()
   watch(
@@ -35,6 +36,7 @@ function createState() {
       tariff.value = null
       tariffCommand.value = null
       tariffOrigin.value = null
+      channelVisited.value = false
       company.value = undefined
       service.value = undefined
     },
@@ -44,6 +46,7 @@ function createState() {
     tariff,
     tariffCommand,
     tariffOrigin,
+    channelVisited,
     company,
     service,
     location: useLocationStep({

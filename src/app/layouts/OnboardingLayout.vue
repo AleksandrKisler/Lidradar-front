@@ -9,6 +9,7 @@ import { useSessionStore } from '@/entities/session'
 import {
   useOnboardingQuery,
   tariffLabel,
+  isOnboardingStepDone,
   ONBOARDING_STEP_ORDER,
   type OnboardingStepKey,
 } from '@/entities/organization'
@@ -106,6 +107,8 @@ const { facts, failure, pending, refresh } = provideOnboardingNavigation(
     if (target && target !== route.name) {
       const blocked = await router.replace({ name: target })
       if (blocked) throw blocked
+    } else if (current === 'CHANNEL' && !denied.value) {
+      onboardingState.channelVisited.value = true
     }
   },
 )
@@ -122,6 +125,14 @@ const availableSteps = computed(() =>
     const permission = router.resolve({ name: routeForStep(candidate) }).meta.permission
     if (permission && !session.can(permission)) return false
     if (candidate === 'CHANNEL' && !session.can('integration.manage')) return false
+    if (
+      candidate === 'CHANNEL' &&
+      step.value === 'SERVICES' &&
+      !onboardingState.channelVisited.value &&
+      !isOnboardingStepDone(facts.value?.status ?? null, 'CHANNEL')
+    ) {
+      return false
+    }
     if (candidate === step.value) return true
     if (facts.value) return canVisitOnboardingStep(facts.value, candidate)
     return candidate === 'TARIFF' && companyStatus.data.value?.nextStep === 'TARIFF'

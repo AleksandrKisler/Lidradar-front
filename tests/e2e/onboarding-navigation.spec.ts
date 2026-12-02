@@ -183,12 +183,24 @@ test.describe('возврат в онбординге на существующ�
     await expect(page).toHaveURL(/\/onboarding\/services$/)
     release!()
     await expect(page.getByRole('list', { name: 'Добавленные услуги' })).toContainText('Без дублей')
-    await page.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    const next = page.getByRole('button', { name: 'Продолжить', exact: true })
+    const progress = page.getByRole('navigation', { name: 'Шаги начала работы' })
+    const allSteps = progress.getByRole('button', { name: 'Все шаги', exact: true })
+    const channelStep = progress.getByRole('button', { name: /^Источник сообщений/ })
+    await expect(next).toBeEnabled()
+    if (await allSteps.isVisible()) await allSteps.click()
+    await expect(channelStep).toBeDisabled()
+    if (await allSteps.isVisible()) await allSteps.click()
+    await next.click()
     await step(page, 5)
     await page.goBack()
     await expect(page.getByRole('textbox', { name: 'Название услуги', exact: true })).toHaveValue(
       '',
     )
+    if (await allSteps.isVisible()) await allSteps.click()
+    await expect(channelStep).toBeEnabled()
+    await channelStep.click()
+    await step(page, 5)
   })
 
   test(`4 → 3 → 2 → 1 → 2 → 3 → 4: та же компания, тариф и черновики`, async ({ page }, info) => {

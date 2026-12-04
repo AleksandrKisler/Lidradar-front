@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { mockOwner, TENANT_ID } from './fixtures/api'
 import { settingsServicesFixture } from './fixtures/settings-services'
@@ -109,14 +110,10 @@ test.beforeEach(async ({ page, browserName }) => {
 })
 
 async function upload(page: Page) {
+  const file = test.info().outputPath('actual.csv')
+  await writeFile(file, `Услуга;Название;Цена\n${name};;100`)
   await launcher(page).click()
-  await dialog(page)
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'actual.csv',
-      mimeType: 'text/csv',
-      buffer: Buffer.from(`Услуга;Название;Цена\n${name};;100`),
-    })
+  await dialog(page).locator('input[type=file]').setInputFiles(file)
 }
 
 async function confirm(page: Page) {

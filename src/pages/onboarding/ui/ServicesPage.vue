@@ -13,8 +13,8 @@ import {
 } from '@/entities/organization'
 import { useLocationsQuery } from '@/entities/location'
 import { formatPriceRange, useServicesQuery, type ServiceCatalogItem } from '@/entities/service'
-import { ServiceForm } from '@/features/manage-services'
-import { ServiceImportDialog } from '@/features/import-services'
+import { ServiceForm } from '@/features/services/manage-services'
+import { ServiceImportDialog, useServiceImport } from '@/features/services/import-services'
 import { TariffConditions } from '@/features/organization/select-tariff'
 import { useOnboardingNavigation } from '../model/navigation'
 import { useOnboardingState } from '../model/state'
@@ -60,6 +60,17 @@ useOnboardingTariffAction((invoker) => {
 
 const locations = useLocationsQuery(tenant)
 const services = useServicesQuery(tenant)
+const importFlow = useServiceImport({
+  context: () =>
+    showImport.value && tenant.value && session.user
+      ? { userId: session.user.id, tenantId: tenant.value }
+      : null,
+  linkToResult: (id) =>
+    router.resolve({ name: 'settings-services', query: { importResult: id } }).href,
+  refreshCatalog: () => {
+    void Promise.all([services.refetch(), readReadiness()])
+  },
+})
 const loading = computed(() => services.isPending.value || locations.isPending.value)
 const formUnavailable = computed(() => loading.value || locations.isError.value)
 const active = computed(() => (services.data.value ?? []).filter((item) => item.active))
@@ -214,9 +225,26 @@ async function readReadiness(continueAfterRead = false) {
         </div>
         <ServiceImportDialog
           v-if="showImport"
+          :key="importContextKey"
+          v-model:open="importFlow.open.value"
           :context-key="importContextKey"
+          :presentation="importFlow.presentation.value"
+          :banner="importFlow.banner.value"
+          :copied="importFlow.copied.value"
+          :can-copy-result="Boolean(importFlow.resultLink.value)"
+          :can-retry-preview="importFlow.canRetryPreview.value"
+          :can-start-new="importFlow.canStartNew.value"
+          :has-replacement="Boolean(importFlow.replacement.value)"
           :company-name="organization.data.value?.name"
           :disabled="saving || checking"
+          @file-selected="importFlow.preview"
+          @select="importFlow.select"
+          @confirm="importFlow.confirm"
+          @retry-preview="importFlow.retryPreview"
+          @recover="importFlow.recover()"
+          @show-replacement="importFlow.showReplacement"
+          @copy-result-link="importFlow.copyResultLink"
+          @start-new="importFlow.startNew"
         />
         <div
           v-if="!services.isError.value && lastPage > 0"

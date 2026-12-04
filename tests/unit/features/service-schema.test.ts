@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as v from 'valibot'
-import { serviceSchema } from '@/features/manage-services/model/schema'
+import { serviceSchema } from '@/features/services/manage-services/model/schema'
 
 const fields = { locationId: '', priceFrom: '', priceTo: '', currency: 'RUB' }
 

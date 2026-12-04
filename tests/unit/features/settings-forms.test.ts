@@ -9,7 +9,7 @@ import type { Location } from '@/entities/location'
 import type { ServiceCatalogItem } from '@/entities/service'
 import { OrganizationForm } from '@/features/edit-organization'
 import { BusinessHoursEditor } from '@/features/edit-business-hours'
-import { ServiceForm } from '@/features/manage-services'
+import { ServiceForm } from '@/features/services/manage-services'
 import { LocationForm, locationSchema } from '@/features/manage-locations'
 import * as v from 'valibot'
 

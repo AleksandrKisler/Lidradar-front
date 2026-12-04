@@ -303,6 +303,11 @@ test('импорт прайса · шаг 04 сохраняет ручной в�
     (route) => route.abort(),
   )
   await mockOwner(page, { emptyServiceCatalog: true })
+  await page.route('**/api/v1/services/imports/previews', (route) =>
+    json(route, 422, {
+      error: { code: 'IMPORT_FILE_UNREADABLE', message: 'Fixture', traceId: 'preview-fixture' },
+    }),
+  )
   await page.goto('/onboarding/services')
   const trigger = page.getByRole('button', { name: 'Загрузить прайс', exact: true })
   const manualName = page.getByRole('textbox', { name: 'Название услуги' })

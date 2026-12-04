@@ -1,12 +1,13 @@
 <script setup lang="ts">
+import { useRoute, useRouter } from 'vue-router'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiErrorState, UiGlyph, UiSkeleton, UiTooltip } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import { useOrganizationQuery } from '@/entities/organization'
 import { useLocationsQuery } from '@/entities/location'
 import { formatPriceRange, useServicesQuery, type ServiceCatalogItem } from '@/entities/service'
-import { ServiceFormDialog, ServiceStatusButton } from '@/features/manage-services'
-import { ServiceImportDialog } from '@/features/import-services'
+import { ServiceFormDialog, ServiceStatusButton } from '@/features/services/manage-services'
+import { ServiceImportDialog, useServiceImport } from '@/features/services/import-services'
 import SettingsPageHead from './SettingsPageHead.vue'
 import SettingsServiceName from './SettingsServiceName.vue'
 
@@ -22,6 +23,25 @@ const importContextKey = computed(() =>
 const organization = useOrganizationQuery(() => session.tenantId)
 const locations = useLocationsQuery(() => session.tenantId)
 const services = useServicesQuery(() => session.tenantId)
+const route = useRoute()
+const router = useRouter()
+const importFlow = useServiceImport({
+  context: () =>
+    showImport.value && session.user ? { userId: session.user.id, tenantId: tenantId.value } : null,
+  linkedId: () =>
+    typeof route?.query?.importResult === 'string' ? route.query.importResult : null,
+  linkToResult: (id) =>
+    router.resolve({ name: 'settings-services', query: { importResult: id } }).href,
+  clearLink: () => {
+    if (!route.query.importResult) return
+    const query = { ...route.query }
+    delete query.importResult
+    void router.replace({ query })
+  },
+  refreshCatalog: () => {
+    void services.refetch()
+  },
+})
 const filter = ref<Filter>('all')
 const items = computed(() => services.data.value ?? [])
 // The API sorts by activity and name. Keep the catalog's row order across refetches.
@@ -131,8 +151,25 @@ watch(tenantId, () => {
         </h3>
         <ServiceImportDialog
           v-if="showImport"
+          :key="importContextKey"
+          v-model:open="importFlow.open.value"
           :context-key="importContextKey"
+          :presentation="importFlow.presentation.value"
+          :banner="importFlow.banner.value"
+          :copied="importFlow.copied.value"
+          :can-copy-result="Boolean(importFlow.resultLink.value)"
+          :can-retry-preview="importFlow.canRetryPreview.value"
+          :can-start-new="importFlow.canStartNew.value"
+          :has-replacement="Boolean(importFlow.replacement.value)"
           :company-name="organization.data.value?.name"
+          @file-selected="importFlow.preview"
+          @select="importFlow.select"
+          @confirm="importFlow.confirm"
+          @retry-preview="importFlow.retryPreview"
+          @recover="importFlow.recover()"
+          @show-replacement="importFlow.showReplacement"
+          @copy-result-link="importFlow.copyResultLink"
+          @start-new="importFlow.startNew"
         />
         <UiButton
           ref="addButton"

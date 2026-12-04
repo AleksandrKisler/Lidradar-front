@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ServiceImportCount, ServiceImportRow } from '../model/presentation'
-import addIcon from './assets/row-added.svg'
-import skipIcon from './assets/row-skipped.svg'
-import errorIcon from './assets/row-error.svg'
+import addIcon from './assets/row-added.svg?no-inline'
+import skipIcon from './assets/row-skipped.svg?no-inline'
+import errorIcon from './assets/row-error.svg?no-inline'
 
 const actionIcons = { success: addIcon, neutral: skipIcon, danger: errorIcon }
 

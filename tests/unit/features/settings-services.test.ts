@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { defineComponent, h, ref } from 'vue'
-import { ServiceFormDialog, useServiceCommands } from '@/features/manage-services'
+import { ServiceFormDialog, useServiceCommands } from '@/features/services/manage-services'
 import {
   createService,
   serviceKeys,

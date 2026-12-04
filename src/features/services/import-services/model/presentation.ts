@@ -20,6 +20,7 @@ export interface ServiceImportPlan {
   counts: ServiceImportCount[]
   rows: ServiceImportRow[]
   canConfirm?: boolean
+  fresh?: boolean
   confirmationCounts?: ServiceImportCount[]
   issue?: { title: string; description: string }
 }
@@ -66,6 +67,7 @@ export type ServiceImportStatusKind =
   | 'connection-lost'
   | 'file-error'
   | 'failed'
+  | 'stale'
   | 'preview-expired'
   | 'result-expired'
   | 'unavailable'

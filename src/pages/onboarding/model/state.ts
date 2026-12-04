@@ -14,7 +14,7 @@ import { hasAccountComparison } from '@/shared/lib'
 import type { Schema } from '@/shared/api'
 import { useSessionStore } from '@/entities/session'
 import type { CreateOrganizationValues } from '@/features/create-organization'
-import type { ServiceValues } from '@/features/manage-services'
+import type { ServiceValues } from '@/features/services/manage-services'
 import { useLocationStep } from './location-step'
 
 function createState() {

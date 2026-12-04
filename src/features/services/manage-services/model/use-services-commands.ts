@@ -3,6 +3,7 @@
  * включение. После каждой перечитываются каталог и статус начала работы.
  */
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { isApiError } from '@/shared/api'
 import { organizationKeys } from '@/entities/organization'
 import {
   createService,
@@ -20,6 +21,17 @@ export type ServiceCommand = { tenantId?: string } & (
   | { kind: 'deactivate'; serviceId: string }
 )
 
+export function importConflictServiceId(error: unknown): string | undefined {
+  if (
+    isApiError(error) &&
+    error.httpStatus === 409 &&
+    error.code === 'CONFLICT' &&
+    error.details.reason === 'SERVICE_IMPORT_CONCURRENT_CREATE' &&
+    typeof error.details.serviceId === 'string'
+  )
+    return error.details.serviceId
+}
+
 export function useServiceCommands(tenantId: () => string) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
@@ -34,6 +46,11 @@ export function useServiceCommands(tenantId: () => string) {
         case 'deactivate':
           await deactivateService(command.tenantId, command.serviceId)
           return null
+      }
+    },
+    onError: async (error, command) => {
+      if (importConflictServiceId(error)) {
+        await queryClient.invalidateQueries({ queryKey: serviceKeys.list(command.tenantId) })
       }
     },
     onSuccess: async (_, command) => {

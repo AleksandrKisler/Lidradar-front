@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from 'vitest'
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
-import { ServiceImportDialog } from '@/features/import-services'
+import { ServiceImportDialog } from '@/features/services/import-services'
 
 const body = new DOMWrapper(document.body)
 const wrappers: { unmount(): void }[] = []

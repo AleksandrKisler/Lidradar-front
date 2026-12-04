@@ -15,19 +15,25 @@ import { isServiceImportPlan, type ServiceImportPresentation } from '../model/pr
 import ServiceImportSummary from './ServiceImportSummary.vue'
 import ServiceImportSelection from './ServiceImportSelection.vue'
 import ServiceImportStatus from './ServiceImportStatus.vue'
-import closeIcon from './assets/close.svg'
-import continueIcon from './assets/continue.svg'
-import downloadLinkIcon from './assets/download-link.svg'
-import downloadPrimaryIcon from './assets/download-primary.svg'
-import uploadLinkIcon from './assets/upload-link.svg'
-import uploadTileIcon from './assets/upload-tile.svg'
-import uploadTilePhoneIcon from './assets/upload-tile-phone.svg'
+import closeIcon from './assets/close.svg?no-inline'
+import continueIcon from './assets/continue.svg?no-inline'
+import downloadLinkIcon from './assets/download-link.svg?no-inline'
+import downloadPrimaryIcon from './assets/download-primary.svg?no-inline'
+import uploadLinkIcon from './assets/upload-link.svg?no-inline'
+import uploadTileIcon from './assets/upload-tile.svg?no-inline'
+import uploadTilePhoneIcon from './assets/upload-tile-phone.svg?no-inline'
 
 const props = defineProps<{
   companyName?: string | undefined
   contextKey: string
   disabled?: boolean
   presentation?: ServiceImportPresentation | undefined
+  banner?: string | undefined
+  copied?: boolean
+  canCopyResult?: boolean
+  canRetryPreview?: boolean
+  canStartNew?: boolean
+  hasReplacement?: boolean
 }>()
 const emit = defineEmits<{
   fileSelected: [file: File]
@@ -35,6 +41,9 @@ const emit = defineEmits<{
   select: [values: Readonly<Record<string, string>>]
   retryPreview: [file: File]
   recover: []
+  copyResultLink: []
+  showReplacement: []
+  startNew: []
   close: []
 }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -113,6 +122,13 @@ function reset() {
   previousFocus = null
 }
 
+function startNew() {
+  const fromResult = plan.value?.kind === 'result'
+  reset()
+  emit('startNew')
+  if (fromResult) void nextTick(() => stageHeading.value?.focus())
+}
+
 function closeImport() {
   open.value = false
   emit('close')
@@ -127,11 +143,12 @@ function requestClose(event?: Event) {
     'recovering',
     'connection-lost',
     'failed',
+    'stale',
     'result',
     'result-expired',
     'unavailable',
   ].some((state) => state === kind)
-  if (kind === 'fresh' || (file.value && !submitted)) {
+  if (plan.value?.fresh || kind === 'fresh' || (file.value && !submitted)) {
     const invoker = event instanceof MouseEvent ? event.currentTarget : document.activeElement
     previousFocus = invoker instanceof HTMLElement ? invoker : null
     confirmingExit.value = true
@@ -237,6 +254,7 @@ function selectFile(event: Event) {
 
         <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div class="import-body">
+            <p v-if="banner" role="alert" class="mb-4 text-[15px]">{{ banner }}</p>
             <template v-if="showingTemplate">
               <h2 ref="stageHeading" class="import-heading" tabindex="-1">Шаблон прайса</h2>
               <p class="import-description">
@@ -305,9 +323,25 @@ function selectFile(event: Event) {
                   <h2 ref="stageHeading" class="import-heading" tabindex="-1">{{ planTitle }}</h2>
                   <p class="import-description">{{ planDescription }}</p>
                 </div>
-                <div v-if="file || plan.source" class="import-source">
-                  <p v-if="file" class="font-medium">{{ file.name }}</p>
-                  <p v-if="plan.source" class="text-[15px] text-[#495b72]">{{ plan.source }}</p>
+                <div
+                  v-if="file || plan.source"
+                  class="import-source"
+                  :class="{
+                    'flex items-center justify-between gap-3 md:justify-end':
+                      file && plan.kind === 'preview',
+                  }"
+                >
+                  <div class="min-w-0">
+                    <p v-if="file" class="font-medium">{{ file.name }}</p>
+                    <p v-if="plan.source" class="text-[15px] text-[#495b72]">{{ plan.source }}</p>
+                  </div>
+                  <UiButton
+                    v-if="file && plan.kind === 'preview'"
+                    variant="plain"
+                    class="shrink-0 text-link!"
+                    @click="requestClose"
+                    >Назад</UiButton
+                  >
                 </div>
               </div>
               <ServiceImportSummary
@@ -316,6 +350,25 @@ function selectFile(event: Event) {
                 :rows="plan.rows"
                 :issue="plan.issue"
               />
+              <div
+                v-if="plan.kind === 'result' && (canCopyResult || canStartNew)"
+                class="mt-4 flex flex-wrap gap-3"
+              >
+                <UiButton
+                  v-if="canCopyResult"
+                  variant="secondary"
+                  class="import-secondary"
+                  @click="emit('copyResultLink')"
+                  >{{ copied ? 'Ссылка скопирована' : 'Скопировать ссылку на итог' }}</UiButton
+                >
+                <UiButton
+                  v-if="canStartNew"
+                  variant="secondary"
+                  class="import-secondary"
+                  @click="startNew"
+                  >Начать новый импорт</UiButton
+                >
+              </div>
             </template>
 
             <div v-else class="import-upload">
@@ -377,6 +430,42 @@ function selectFile(event: Event) {
           @change="selectFile"
         />
         <footer class="import-footer">
+          <UiButton
+            v-if="
+              file &&
+              !showingTemplate &&
+              ((plan?.kind === 'preview' && reviewingConfirmation) ||
+                selection ||
+                status?.kind === 'checking' ||
+                status?.kind === 'file-error' ||
+                status?.kind === 'preview-expired')
+            "
+            variant="secondary"
+            class="import-secondary import-footer-button"
+            @click="requestClose"
+            >Назад</UiButton
+          >
+          <UiButton
+            v-if="canCopyResult && (status?.kind === 'failed' || status?.kind === 'stale')"
+            variant="secondary"
+            class="import-secondary import-footer-button"
+            @click="emit('copyResultLink')"
+            >{{ copied ? 'Ссылка скопирована' : 'Скопировать ссылку на итог' }}</UiButton
+          >
+          <UiButton
+            v-if="
+              canStartNew &&
+              (status?.kind === 'failed' ||
+                status?.kind === 'stale' ||
+                status?.kind === 'connection-lost' ||
+                status?.kind === 'result-expired' ||
+                status?.kind === 'unavailable')
+            "
+            variant="secondary"
+            class="import-secondary import-footer-button"
+            @click="startNew"
+            >Начать новый импорт</UiButton
+          >
           <template v-if="showingTemplate">
             <UiButton
               variant="secondary"
@@ -411,8 +500,14 @@ function selectFile(event: Event) {
             <UiButton
               v-else-if="status.kind === 'file-error'"
               class="import-footer-button ml-auto"
-              @click="input?.click()"
-              >Выбрать другой файл</UiButton
+              @click="canRetryPreview ? repeatPreview() : input?.click()"
+              >{{ canRetryPreview ? 'Повторить проверку' : 'Выбрать другой файл' }}</UiButton
+            >
+            <UiButton
+              v-else-if="status.kind === 'stale' && hasReplacement"
+              class="import-footer-button ml-auto"
+              @click="emit('showReplacement')"
+              >Открыть свежий план</UiButton
             >
             <template v-else-if="status.kind === 'connection-lost'">
               <UiButton
@@ -428,6 +523,7 @@ function selectFile(event: Event) {
             <UiButton
               v-else-if="
                 status.kind === 'failed' ||
+                status.kind === 'stale' ||
                 status.kind === 'result-expired' ||
                 status.kind === 'unavailable'
               "

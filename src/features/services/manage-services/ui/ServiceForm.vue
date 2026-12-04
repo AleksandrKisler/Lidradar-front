@@ -15,11 +15,17 @@ import {
   UiSelect,
   type UiSelectOption,
 } from '@/shared/ui'
-import { UNKNOWN_PRICE, SERVICE_NAME_MAX_LENGTH, type ServiceCatalogItem } from '@/entities/service'
+import {
+  UNKNOWN_PRICE,
+  SERVICE_NAME_MAX_LENGTH,
+  formatPriceRange,
+  useServicesQuery,
+  type ServiceCatalogItem,
+} from '@/entities/service'
 import { CURRENCY_OPTIONS, CURRENCY_CODE_OPTIONS } from '@/entities/organization'
 import type { Location } from '@/entities/location'
 import { serviceSchema, type ServiceValues } from '../model/schema'
-import { useServiceCommands } from '../model/use-services-commands'
+import { importConflictServiceId, useServiceCommands } from '../model/use-services-commands'
 import serviceChevron from './assets/service-chevron.svg?no-inline'
 
 const props = defineProps<{
@@ -103,6 +109,30 @@ const rangeError = computed(() =>
 const errorView = computed(() =>
   commands.error.value ? describeError(commands.error.value) : null,
 )
+const conflictId = computed(() => importConflictServiceId(commands.error.value))
+const catalog = useServicesQuery(() => (conflictId.value ? props.tenantId : null))
+const conflictItem = computed(() =>
+  catalog.data.value?.find((item) => item.id === conflictId.value),
+)
+const viewingConflictItem = ref(false)
+const conflictHeading = useTemplateRef('conflictHeading')
+watch(
+  () => [props.tenantId, props.operationKey, props.service?.id],
+  () => {
+    viewingConflictItem.value = false
+    commands.reset()
+  },
+)
+async function openConflictItem() {
+  viewingConflictItem.value = true
+  await nextTick()
+  conflictHeading.value?.focus()
+}
+async function returnToForm() {
+  viewingConflictItem.value = false
+  commands.reset()
+  await restoreFocus()
+}
 const traceId = computed(() =>
   isApiError(commands.error.value) ? commands.error.value.traceId : '',
 )
@@ -171,6 +201,7 @@ const submit = handleSubmit(async (values) => {
 async function onSubmit(event: Event) {
   if (
     isSubmitting.value ||
+    viewingConflictItem.value ||
     uncertainCreate.value ||
     props.wizardUnavailable ||
     props.wizardContextCurrent?.() === false
@@ -233,7 +264,22 @@ async function clearField(field: (typeof fields)[number]): Promise<void> {
       :aria-labelledby="wizard ? 'new-service-title' : undefined"
     >
       <slot name="wizard-heading" />
-      <slot v-if="wizardUnavailable" name="wizard-placeholder" />
+      <section
+        v-if="viewingConflictItem && conflictItem"
+        class="rounded-card border border-line p-4"
+      >
+        <h3 ref="conflictHeading" class="font-semibold" tabindex="-1">{{ conflictItem.name }}</h3>
+        <p class="mt-2">
+          Все точки ·
+          {{
+            formatPriceRange(conflictItem.priceFrom, conflictItem.priceTo, conflictItem.currency)
+          }}
+        </p>
+        <UiButton type="button" variant="plain" class="mt-3" @click="returnToForm"
+          >Вернуться к форме</UiButton
+        >
+      </section>
+      <slot v-else-if="wizardUnavailable" name="wizard-placeholder" />
       <template v-else>
         <div
           class="grid"
@@ -366,7 +412,7 @@ async function clearField(field: (typeof fields)[number]): Promise<void> {
           }}
         </p>
         <UiAlert
-          v-if="errorView"
+          v-if="errorView && !conflictId"
           tone="danger"
           :title="dialog ? 'Не удалось сохранить услугу' : errorView.title"
           :trace-id="traceId"
@@ -380,6 +426,18 @@ async function clearField(field: (typeof fields)[number]): Promise<void> {
                 : errorView.description
           }}
           <template v-if="dialog" #icon><UiGlyph name="circle-alert" class="size-5" /></template>
+        </UiAlert>
+        <UiAlert v-if="conflictId" tone="danger" title="Услуга уже добавлена импортом">
+          Импорт уже добавил услугу «{{ conflictItem?.name ?? values.name }}». Откройте её или
+          вернитесь к форме.
+          <div class="mt-2 flex flex-wrap gap-2">
+            <UiButton v-if="conflictItem" type="button" variant="plain" @click="openConflictItem"
+              >Открыть услугу</UiButton
+            >
+            <UiButton type="button" variant="plain" @click="returnToForm"
+              >Вернуться к форме</UiButton
+            >
+          </div>
         </UiAlert>
         <div
           v-if="!dialog"

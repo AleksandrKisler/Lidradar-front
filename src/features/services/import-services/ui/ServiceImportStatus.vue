@@ -5,9 +5,9 @@ import type {
   ServiceImportStatusPresentation,
 } from '../model/presentation'
 import ServiceImportSummary from './ServiceImportSummary.vue'
-import spinnerIcon from './assets/status-spinner.svg'
-import errorIcon from './assets/status-error.svg'
-import expiredIcon from './assets/status-expired.svg'
+import spinnerIcon from './assets/status-spinner.svg?no-inline'
+import errorIcon from './assets/status-error.svg?no-inline'
+import expiredIcon from './assets/status-expired.svg?no-inline'
 
 const props = defineProps<{
   view: ServiceImportStatusPresentation
@@ -42,6 +42,11 @@ const copy: Record<
   'file-error': {
     title: 'Не удалось проверить прайс',
     description: '',
+    tone: 'error',
+  },
+  stale: {
+    title: 'Каталог изменился',
+    description: 'Импорт не применён. Проверьте свежий план, если он доступен.',
     tone: 'error',
   },
   failed: {

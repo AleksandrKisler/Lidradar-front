@@ -68,6 +68,13 @@ export default defineConfig(({ mode, command, isPreview }) => {
           codeSplitting: {
             groups: [
               {
+                // Onboarding and settings share the tariff and service import features.
+                // Keep tariff selection separate from the service import chunk.
+                name: 'select-tariff',
+                test: /\/src\/features\/organization\/select-tariff\//,
+                includeDependenciesRecursively: false,
+              },
+              {
                 name: 'business-hours-editor',
                 test: /\/src\/features\/edit-business-hours\//,
                 includeDependenciesRecursively: false,

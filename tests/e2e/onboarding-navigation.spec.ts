@@ -30,6 +30,7 @@ async function backFromPlan(page: Page): Promise<void> {
 async function confirmPlan(
   page: Page,
   name: 'Start' | 'Growth',
+  firstRequired = false,
   tenant = TENANT_ID,
 ): Promise<void> {
   await expect(page).toHaveURL(/\/onboarding\/plan$/)
@@ -40,7 +41,8 @@ async function confirmPlan(
       request.method() === 'POST' &&
       new URL(request.url()).pathname === '/api/v1/organization/tariff',
   )
-  await page.getByRole('button', { name: `Подтвердить ${name}`, exact: true }).click()
+  const label = firstRequired ? 'Подтвердить и продолжить' : `Подтвердить ${name}`
+  await page.getByRole('button', { name: label, exact: true }).click()
   const request = await sent
   expect(request.headers()['idempotency-key']).toBeTruthy()
   expect(request.headers()['x-tenant-id']).toBe(tenant)
@@ -49,7 +51,8 @@ async function confirmPlan(
     termsVersion: '2026-11-18.r8',
     expectedRevision: 0,
   })
-  await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
+  if (!firstRequired)
+    await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
   await expect(page).toHaveURL(/\/onboarding\/location$/)
   await step(page, 3)
 }
@@ -67,7 +70,7 @@ async function capture(page: Page, info: TestInfo, name: string) {
 test.describe('восстановление подтверждённой компании (QA-R1-02)', () => {
   for (const variant of ['consumed', 'open', 'multiple'] as const) {
     test(`confirmed201 → refresh503 → reload (${variant})`, async ({ page }) => {
-      await mockOwner(page)
+      await mockOwner(page, { tariffRequired: true })
       const createdId = '01990000-0000-7000-8000-000000000002'
       let created = 0
       let failureDelivered = false
@@ -141,7 +144,7 @@ test.describe('восстановление подтверждённой ком�
         .getByRole('textbox', { name: 'Название компании' })
         .fill('Отредактирована та же компания')
       await page.getByRole('button', { name: 'Сохранить и продолжить', exact: true }).click()
-      await confirmPlan(page, 'Start', createdId)
+      await confirmPlan(page, 'Start', true, createdId)
       expect(created).toBe(1)
       expect(patches).toEqual([
         { tenant: createdId, body: { name: 'Отредактирована та же компания' } },
@@ -320,7 +323,7 @@ test.describe('возврат в онбординге на существующ�
   test('после создания компании browser Back проходит 4 → 3 → 2 → 1 без повторного создания', async ({
     page,
   }) => {
-    await mockOwner(page)
+    await mockOwner(page, { tariffRequired: true })
     let creations = 0
     let company = {
       id: TENANT_ID,
@@ -360,7 +363,7 @@ test.describe('возврат в онбординге на существующ�
     await page
       .getByRole('button', { name: 'Создать компанию и выбрать тариф', exact: true })
       .dblclick()
-    await confirmPlan(page, 'Start')
+    await confirmPlan(page, 'Start', true)
     await page.getByRole('button', { name: 'Сохранить график', exact: true }).click()
     await page.getByTestId('location-continue').click()
     await step(page, 4)

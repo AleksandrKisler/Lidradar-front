@@ -24,6 +24,7 @@ function createState() {
     body: Schema<'SelectTariff'>
     key: string
     accepted?: true
+    firstAssignment?: Schema<'TariffAssignment'>
   } | null>(null)
   const tariffOrigin = shallowRef<'channel' | null>(null)
   const channelVisited = shallowRef(false)

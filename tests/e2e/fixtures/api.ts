@@ -233,6 +233,8 @@ export interface OwnerMockOptions {
   events?: 'event' | 'unavailable' | 'silent'
   /** Роль в организации: менеджеру доступны только личные разделы. */
   role?: 'OWNER' | 'MANAGER'
+  /** У компании первый тариф обязателен до сохранения назначения. */
+  tariffRequired?: boolean
   /** Настройка остановилась на услугах, пока активная услуга не создана. */
   emptyServiceCatalog?: boolean
   /**
@@ -867,7 +869,9 @@ export async function mockOwner(page: Page, options: OwnerMockOptions = {}): Pro
       )
         return json(route, 409, errorBody('TARIFF_TERMS_CHANGED'))
       tariffAssignment = {
-        tenantId: TENANT_ID,
+        tenantId: options.tariffRequired
+          ? (route.request().headers()['x-tenant-id'] ?? TENANT_ID)
+          : TENANT_ID,
         tariffId: body.tariffId,
         termsVersion: body.termsVersion,
         revision: body.expectedRevision + 1,
@@ -878,7 +882,7 @@ export async function mockOwner(page: Page, options: OwnerMockOptions = {}): Pro
     }
     const plan = tariffCatalog.find((item) => item.id === tariffAssignment?.tariffId)
     return json(route, 200, {
-      required: false,
+      required: options.tariffRequired === true && tariffAssignment === null,
       assignment: tariffAssignment,
       sourceUsed: connections.filter((item) => item.status !== 'DISCONNECTED').length,
       sourceLimit: plan?.sourceLimit ?? null,
@@ -895,19 +899,26 @@ export async function mockOwner(page: Page, options: OwnerMockOptions = {}): Pro
     const activeServices = setup.services.filter((item) => item.active).length
     const locationDone = setup.locations.some((item) => item.active)
     const live = connections.filter((item) => item.status !== 'DISCONNECTED').length
-    const nextStep = !locationDone
-      ? 'LOCATION'
-      : activeServices === 0
-        ? 'SERVICES'
-        : live === 0
-          ? 'CHANNEL'
-          : 'TELEGRAM_LINK'
+    const firstTariffRequired = options.tariffRequired === true && !tariffAssignment
+    const nextStep = firstTariffRequired
+      ? 'TARIFF'
+      : !locationDone
+        ? 'LOCATION'
+        : activeServices === 0
+          ? 'SERVICES'
+          : live === 0
+            ? 'CHANNEL'
+            : 'TELEGRAM_LINK'
     return {
-      complete: live > 0 && locationDone && activeServices > 0,
+      complete: !firstTariffRequired && live > 0 && locationDone && activeServices > 0,
       nextStep,
       steps: [
         { key: 'ORGANIZATION', required: true, done: true },
-        { key: 'TARIFF', required: false, done: tariffAssignment !== null },
+        {
+          key: 'TARIFF',
+          required: options.tariffRequired === true,
+          done: tariffAssignment !== null,
+        },
         { key: 'LOCATION', required: true, done: locationDone },
         { key: 'SERVICES', required: true, done: activeServices > 0 },
         { key: 'CHANNEL', required: true, done: live > 0 },

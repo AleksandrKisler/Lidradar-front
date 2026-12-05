@@ -63,6 +63,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
   let tariffReads: number
   let channelReady: boolean
   let currentRead: (() => Promise<Response>) | null
+  let readinessRead: ((tenant: string | null) => Promise<Response>) | null
   let catalogPlans: typeof plans
   let usage: { sourceUsed: number; locationUsed: number; seatUsed: number }
   beforeEach(async () => {
@@ -84,8 +85,9 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     tariffReads = 0
     channelReady = false
     currentRead = null
+    readinessRead = null
     respond = async () => {
-      assignment = { tariffId: 'GROWTH', termsVersion: 'terms-GROWTH', revision: 1 }
+      assignment = { tenantId: 't1', tariffId: 'GROWTH', termsVersion: 'terms-GROWTH', revision: 1 }
       return json(assignment)
     }
     vi.stubGlobal(
@@ -106,7 +108,7 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
             ? currentRead()
             : json({
                 required,
-                assignment,
+                assignment: request.headers.get('X-Tenant-ID') === 't2' ? null : assignment,
                 sourceLimit: 2,
                 locationLimit: 1,
                 seatLimit: 1,
@@ -116,15 +118,21 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
               })
         }
         if (path.endsWith('/onboarding'))
-          return json({
-            complete: false,
-            nextStep: channelReady ? 'CHANNEL' : 'LOCATION',
-            steps: [
-              { key: 'LOCATION', required: true, done: channelReady },
-              { key: 'CHANNEL', required: true, done: false },
-            ],
-            facts: {},
-          })
+          return (
+            readinessRead?.(request.headers.get('X-Tenant-ID')) ??
+            json({
+              complete: false,
+              nextStep: required && !assignment ? 'TARIFF' : channelReady ? 'CHANNEL' : 'LOCATION',
+              steps: [
+                ...(required || assignment
+                  ? [{ key: 'TARIFF', required: true, done: Boolean(assignment) }]
+                  : []),
+                { key: 'LOCATION', required: true, done: channelReady },
+                { key: 'CHANNEL', required: true, done: false },
+              ],
+              facts: {},
+            })
+          )
         if (path.endsWith('/locations') || path.endsWith('/integrations'))
           return json({ items: [] })
         return json({
@@ -251,12 +259,10 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
     },
   )
   it('двойное подтверждение отправляет одну revision/terms и ведёт на точку', async () => {
-    const { wrapper, router } = await open()
+    const { wrapper, router } = await open('/onboarding/plan', true)
     await wrapper.get('input[value="GROWTH"]').setValue()
-    const confirm = button(wrapper, 'Подтвердить Growth')
+    const confirm = button(wrapper, 'Подтвердить и продолжить')
     await Promise.all([confirm.trigger('click'), confirm.trigger('click')])
-    expect(router.currentRoute.value.name).toBe('onboarding-plan')
-    await advanceAfterAssignment(wrapper)
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
     expect(posts).toHaveLength(1)
     expect(posts[0]!.body).toEqual({
@@ -265,6 +271,91 @@ describe('шаг 2 V2: подтверждение бесплатных усло�
       expectedRevision: 0,
     })
     expect(posts[0]!.key).toEqual(expect.any(String))
+  })
+  it.each(['role', 'tenant'] as const)(
+    'отбрасывает поздний ответ готовности после смены контекста %s',
+    async (changed) => {
+      const { wrapper, router } = await open('/onboarding/plan', true)
+      const ready = () =>
+        json({
+          complete: false,
+          nextStep: 'LOCATION',
+          steps: [
+            { key: 'TARIFF', required: true, done: true },
+            { key: 'LOCATION', required: true, done: false },
+          ],
+          facts: {},
+        })
+      let finish: ((response: Response) => void) | undefined
+      readinessRead = (tenant) =>
+        tenant === 't1' && !finish
+          ? new Promise((resolve) => {
+              finish = resolve
+            })
+          : Promise.resolve(ready())
+
+      await wrapper.get('input[value="GROWTH"]').setValue()
+      await button(wrapper, 'Подтвердить и продолжить').trigger('click')
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+      expect(router.currentRoute.value.name).toBe('onboarding-plan')
+      const session = useSessionStore()
+      if (changed === 'role') {
+        session.memberships[0]!.role = 'MANAGER'
+      } else {
+        session.memberships.push({
+          tenantId: 't2',
+          organizationName: 'Другой tenant',
+          role: 'OWNER',
+        })
+        expect(session.selectTenant('t2')).toBe(true)
+      }
+      finish!(ready())
+      await settle()
+      expect(router.currentRoute.value.name).toBe('onboarding-plan')
+      expect(wrapper.text()).not.toContain('Назначен Growth')
+      expect(button(wrapper, 'К точке и графику')).toBeUndefined()
+      expect(posts).toHaveLength(1)
+    },
+  )
+  it('проверяет роль ещё раз после ожидания асинхронного guard перехода', async () => {
+    const { wrapper, router } = await open('/onboarding/plan', true)
+    let finish: (() => void) | undefined
+    const removeGuard = router.beforeEach((to) => {
+      if (to.name !== 'onboarding-location') return
+      return new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    })
+    await wrapper.get('input[value="GROWTH"]').setValue()
+    await button(wrapper, 'Подтвердить и продолжить').trigger('click')
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    useSessionStore().memberships[0]!.role = 'MANAGER'
+    finish!()
+    await settle()
+    removeGuard()
+
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
+    expect(wrapper.text()).not.toContain('Назначен Growth')
+    expect(posts).toHaveLength(1)
+  })
+  it('после отменённого маршрута сохраняет восстановление принятого POST чтением', async () => {
+    const { wrapper, router } = await open('/onboarding/plan', true)
+    const removeGuard = router.beforeEach((to) => to.name !== 'onboarding-location')
+    await wrapper.get('input[value="GROWTH"]').setValue()
+    await button(wrapper, 'Подтвердить и продолжить').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid=tariff-accepted-read-error]').exists()).toBe(true),
+    )
+    expect(router.currentRoute.value.name).toBe('onboarding-plan')
+    expect(posts).toHaveLength(1)
+
+    removeGuard()
+    const reads = tariffReads
+    await button(wrapper, 'Проверить назначение').trigger('click')
+    await advanceAfterAssignment(wrapper)
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('onboarding-location'))
+    expect(tariffReads).toBeGreaterThan(reads)
+    expect(posts).toHaveLength(1)
   })
   it('потеря ответа блокирует новую запись и сверяет подтверждённый тариф чтением', async () => {
     freeAccess = betaPeriod

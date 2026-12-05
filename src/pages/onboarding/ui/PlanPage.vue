@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import type { Schema } from '@/shared/api'
 import { useRouter, useRoute } from 'vue-router'
+import { isOnboardingStepDone } from '@/entities/organization'
 import { useSessionStore } from '@/entities/session'
 import { TariffSelection } from '@/features/organization/select-tariff'
 import {
@@ -16,6 +17,11 @@ const route = useRoute()
 const state = useOnboardingState()
 const session = useSessionStore()
 const navigation = useOnboardingNavigation()
+const tariffGate = computed(() => {
+  const facts = navigation?.facts.value
+  if (!facts || !needsOnboardingTariff(facts)) return null
+  return facts.tariff.assignment ? 'inconsistent' : 'required'
+})
 const origin = computed(() => {
   if (route.query.from === 'locations') return 'locations'
   if (
@@ -30,7 +36,12 @@ const origin = computed(() => {
 const previousSelection = origin.value ? (state?.tariff.value ?? null) : null
 const command =
   state?.tariffCommand ??
-  ref<{ body: Schema<'SelectTariff'>; key: string; accepted?: true } | null>(null)
+  ref<{
+    body: Schema<'SelectTariff'>
+    key: string
+    accepted?: true
+    firstAssignment?: Schema<'TariffAssignment'>
+  } | null>(null)
 const continuing = ref(false)
 
 function cancel(canContinue: boolean) {
@@ -48,13 +59,61 @@ function cancel(canContinue: boolean) {
   })
 }
 
+const context = computed(() => [session.user?.id, session.tenantId, session.role, route.fullPath])
+
+async function checkFirstSelection(
+  expected: Schema<'TariffAssignment'>,
+  prepareNavigation?: (path: string) => void,
+): Promise<{ tariff: Schema<'OrganizationTariff'>; matched: boolean }> {
+  const scope = context.value
+  const facts = await navigation?.refresh({ inlineError: true })
+  const actual = facts?.tariff.assignment
+  const matched =
+    actual?.tenantId === expected.tenantId &&
+    actual.tariffId === expected.tariffId &&
+    actual.termsVersion === expected.termsVersion &&
+    actual.revision === expected.revision
+  const isCurrent = () =>
+    scope === context.value &&
+    origin.value === null &&
+    session.can('organization.manage') &&
+    session.can('location.manage')
+  if (
+    !isCurrent() ||
+    !facts ||
+    !isOnboardingStepDone(facts.status, 'TARIFF') ||
+    !canVisitOnboardingStep(facts, 'LOCATION') ||
+    !actual ||
+    actual.tenantId !== session.tenantId ||
+    (prepareNavigation && !matched)
+  )
+    throw new Error('Не подтверждены назначение и доступ к шагу «Точка и график»')
+
+  if (prepareNavigation) {
+    const target = { name: 'onboarding-location' }
+    const destination = router.resolve(target).fullPath
+    const removeGuard = router.beforeResolve((to) => to.fullPath !== destination || isCurrent())
+    try {
+      prepareNavigation(destination)
+      const failure = await router.push(target)
+      if (failure || router.currentRoute.value.fullPath !== destination)
+        throw failure ?? new Error('Маршрут «Точка и график» недоступен')
+    } finally {
+      removeGuard()
+    }
+  }
+  return { tariff: facts.tariff, matched }
+}
+
 async function complete() {
   if (continuing.value || !session.can('organization.manage')) return
   const source = origin.value
+  const scope = context.value
   continuing.value = true
   try {
     const facts = await navigation?.refresh()
     if (
+      scope !== context.value ||
       !session.can('organization.manage') ||
       (navigation && (!facts || needsOnboardingTariff(facts))) ||
       source !== origin.value
@@ -79,6 +138,8 @@ async function complete() {
     :continue-label="origin === 'channel' ? 'К источнику сообщений' : undefined"
     :continuing="continuing"
     :refresh-status="navigation?.refresh"
+    :tariff-gate="tariffGate"
+    :check-first-selection="navigation ? checkFirstSelection : undefined"
     @selected="state && (state.tariff.value = $event)"
     @complete="complete"
     @cancel="cancel"

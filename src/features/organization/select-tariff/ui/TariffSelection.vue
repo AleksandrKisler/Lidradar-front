@@ -14,6 +14,7 @@ import { isApiError, isUnknownResult, type Schema } from '@/shared/api'
 import { UiAlert, UiButton, UiErrorState, UiPageIntro, UiSpinner } from '@/shared/ui'
 import { useSessionStore } from '@/entities/session'
 import {
+  onboardingTariffKeys,
   organizationKeys,
   selectOrganizationTariff,
   useOrganizationQuery,
@@ -27,8 +28,15 @@ const props = defineProps<{
   continueLabel?: string | undefined
   previousSelection?: Schema<'TariffId'> | null
   comparisonSource?: string | undefined
-  refreshStatus?: (() => Promise<unknown>) | undefined
+  refreshStatus?: ((options?: { inlineError?: boolean }) => Promise<unknown>) | undefined
+  tariffGate?: 'required' | 'inconsistent' | null
   continuing?: boolean
+  checkFirstSelection?:
+    | ((
+        assignment: Schema<'TariffAssignment'>,
+        prepareNavigation?: (path: string) => void,
+      ) => Promise<{ tariff: Schema<'OrganizationTariff'>; matched: boolean }>)
+    | undefined
 }>()
 const emit = defineEmits<{
   complete: []
@@ -53,12 +61,14 @@ const busy = ref(false)
 const readChecked = ref(false)
 const replayBlocked = ref(false)
 const error = ref<unknown>(null)
-const command = defineModel<{ body: Schema<'SelectTariff'>; key: string; accepted?: true } | null>(
-  'command',
-  {
-    default: null,
-  },
-)
+const checkAfterFailure = ref(false)
+type TariffCommand = {
+  body: Schema<'SelectTariff'>
+  key: string
+  accepted?: true
+  firstAssignment?: Schema<'TariffAssignment'>
+}
+const command = defineModel<TariffCommand | null>('command', { default: null })
 const accepted = computed(() => command.value?.accepted === true)
 const uncertain = computed(() => (accepted.value ? null : command.value))
 const confirmedCurrent = ref(false)
@@ -76,6 +86,9 @@ const recoveryOnly = ref<PendingRead | null>(
       ? 'unknown'
       : null,
 )
+const recovering = computed(
+  () => recoveryOnly.value !== null || (props.tariffGate === 'inconsistent' && !command.value),
+)
 function rememberPending(value: PendingRead | null): void {
   history.replace(route.fullPath, {
     ...history.state,
@@ -84,10 +97,11 @@ function rememberPending(value: PendingRead | null): void {
 }
 let epoch = 0
 let refusalEpoch = 0
+let confirmedDeparture: string | undefined
 onBeforeUnmount(() => {
   epoch++
 })
-onBeforeRouteLeave(() => !busy.value)
+onBeforeRouteLeave((to) => !busy.value || to.fullPath === confirmedDeparture)
 onBeforeRouteUpdate(() => !busy.value)
 watch(
   [binding, () => session.can('organization.manage')],
@@ -98,6 +112,8 @@ watch(
     error.value = null
     busy.value = false
     writeIssued.value = false
+    checkAfterFailure.value = false
+    confirmedDeparture = undefined
     previousOffer.value = null
     conditionsChanged.value = false
     helpOpen.value = false
@@ -205,6 +221,13 @@ const freePriceLabel = computed(() =>
   onboardingFreeAccess.value.activeBeta ? 'В закрытой бете' : 'Бесплатный доступ',
 )
 const activeAssignment = computed(() => current.data.value?.assignment)
+const firstSelection = computed(
+  () =>
+    Boolean(props.checkFirstSelection) &&
+    !props.comparison &&
+    current.data.value?.required === true &&
+    !activeAssignment.value,
+)
 const checkedUnchanged = computed(() => !props.workspace && !!uncertain.value && readChecked.value)
 const canReplay = computed(() => {
   if (props.workspace) return true
@@ -320,6 +343,19 @@ async function restoreRefusalFocus(event: Event) {
 async function retry(): Promise<void> {
   await Promise.all([catalog.refetch(), current.refetch()])
 }
+async function retryRecoveryRead(): Promise<void> {
+  if (!allowed.value || busy.value) return
+  const run = epoch
+  busy.value = true
+  error.value = null
+  try {
+    await Promise.all([current.refetch(), props.refreshStatus?.({ inlineError: true })])
+  } catch (failure) {
+    if (run === epoch) error.value = failure
+  } finally {
+    if (run === epoch) busy.value = false
+  }
+}
 async function complete(run: number): Promise<void> {
   if (run !== epoch || props.continuing || !allowed.value) return
   if (session.tenantId)
@@ -327,7 +363,46 @@ async function complete(run: number): Promise<void> {
   busy.value = false
   if (run === epoch) emit('complete')
 }
-async function readAccepted(run: number, body: Schema<'SelectTariff'>): Promise<void> {
+async function readAccepted(run: number, pending: TariffCommand, advance = false): Promise<void> {
+  const { body, firstAssignment } = pending
+  if (firstAssignment && props.checkFirstSelection) {
+    const tenant = session.tenantId
+    if (
+      !tenant ||
+      (advance &&
+        (firstAssignment.tenantId !== tenant || !matchesAssignment(firstAssignment, body)))
+    )
+      throw new Error('Ответ сервера не подтверждает выбранный тариф')
+
+    try {
+      const { tariff, matched } = await props.checkFirstSelection(
+        firstAssignment,
+        advance
+          ? (path) => {
+              if (run !== epoch) throw new Error('Контекст выбора изменился')
+              confirmedDeparture = path
+              command.value = null
+              rememberPending(null)
+            }
+          : undefined,
+      )
+      if (run !== epoch || advance) return
+      client.setQueryData(onboardingTariffKeys.current(tenant), tariff)
+      await completeFromRead(run, tariff.assignment, body, matched)
+    } catch (failure) {
+      if (run === epoch) {
+        if (!command.value) {
+          command.value = pending
+          rememberPending('accepted')
+        }
+        error.value = failure
+      }
+    } finally {
+      if (run === epoch) confirmedDeparture = undefined
+    }
+    return
+  }
+
   const result = await current.refetch()
   if (run !== epoch) return
   if (result.isError) {
@@ -343,12 +418,34 @@ async function readAccepted(run: number, body: Schema<'SelectTariff'>): Promise<
 }
 async function retryAcceptedRead(): Promise<void> {
   const pending = command.value
-  if (!pending?.accepted || busy.value) return
+  if (!pending?.accepted || busy.value || !allowed.value) return
   const run = epoch
   busy.value = true
   error.value = null
   try {
-    await readAccepted(run, pending.body)
+    await readAccepted(run, pending)
+  } catch (failure) {
+    if (run === epoch) error.value = failure
+  } finally {
+    if (run === epoch) busy.value = false
+  }
+}
+async function checkFailedSelection(): Promise<void> {
+  if (!allowed.value || busy.value || !checkAfterFailure.value) return
+  const run = epoch
+  busy.value = true
+  try {
+    const [result, offers] = await Promise.all([current.refetch(), catalog.refetch()])
+    if (run !== epoch) return
+    if (result.isError || offers.isError) {
+      error.value = result.error ?? offers.error
+      return
+    }
+    const shown = previousOffer.value
+    conditionsChanged.value = Boolean(shown && JSON.stringify(shown) !== JSON.stringify(plan.value))
+    if (result.data?.assignment) selected.value = result.data.assignment.tariffId
+    checkAfterFailure.value = false
+    error.value = null
   } finally {
     if (run === epoch) busy.value = false
   }
@@ -367,12 +464,13 @@ async function completeFromRead(
   run: number,
   assignment: Schema<'TariffAssignment'> | null | undefined,
   body: Schema<'SelectTariff'>,
+  matched = matchesAssignment(assignment, body),
 ): Promise<void> {
   command.value = null
   rememberPending(null)
   if (!props.workspace && assignment) {
     selected.value = assignment.tariffId
-    completed.value = { assignment, matched: matchesAssignment(assignment, body) }
+    completed.value = { assignment, matched }
   } else {
     await complete(run)
   }
@@ -463,7 +561,7 @@ async function replay(): Promise<void> {
     if (run !== epoch) return
     command.value = { ...pending, accepted: true }
     rememberPending('accepted')
-    await readAccepted(run, pending.body)
+    await readAccepted(run, { ...pending, accepted: true })
   } catch (failure) {
     if (run === epoch) {
       error.value = failure
@@ -485,6 +583,7 @@ async function confirm(): Promise<void> {
     busy.value ||
     command.value ||
     completed.value ||
+    checkAfterFailure.value ||
     conditionsChanged.value ||
     blockers.value.length ||
     !plan.value ||
@@ -494,6 +593,7 @@ async function confirm(): Promise<void> {
     return
   const run = epoch
   const tenant = session.tenantId
+  const advance = firstSelection.value
   const body: Schema<'SelectTariff'> = {
     tariffId: plan.value.id,
     termsVersion: plan.value.termsVersion,
@@ -503,8 +603,8 @@ async function confirm(): Promise<void> {
   let submitted = false
   busy.value = true
   error.value = null
+  const shown = { ...plan.value }
   try {
-    const shown = { ...plan.value }
     const refreshed = await Promise.all([catalog.refetch(), current.refetch()])
     if (run !== epoch) return
     if (refreshed.some((item) => item.isError)) throw refreshed.find((item) => item.isError)?.error
@@ -518,15 +618,27 @@ async function confirm(): Promise<void> {
     submitted = true
     rememberPending('unknown')
     writeIssued.value = true
-    await selectOrganizationTariff(tenant, body, key)
+    const firstAssignment = await selectOrganizationTariff(tenant, body, key)
     if (run !== epoch) return
-    command.value = { body, key, accepted: true }
+    const pending: TariffCommand = {
+      body,
+      key,
+      accepted: true,
+      ...(advance ? { firstAssignment } : {}),
+    }
+    command.value = pending
     rememberPending('accepted')
-    await readAccepted(run, body)
+    await readAccepted(run, pending, advance)
   } catch (failure) {
     if (run !== epoch) return
     error.value = failure
     if (accepted.value) return
+    if (advance && !(submitted && isUnknownResult(failure))) {
+      checkAfterFailure.value = true
+      previousOffer.value = shown
+      if (submitted) rememberPending(null)
+      return
+    }
     if (isApiError(failure) && failure.code === 'TARIFF_SELECTION_REQUIRED')
       await props.refreshStatus?.()
     if (run !== epoch) return
@@ -602,40 +714,53 @@ async function confirm(): Promise<void> {
         <UiErrorState
           v-if="error"
           :error="error"
-          title="Тариф сохранён. Не удалось прочитать назначение"
+          :title="
+            command?.firstAssignment
+              ? 'Не удалось подтвердить назначение и доступ к шагу «Точка и график»'
+              : 'Тариф сохранён. Не удалось прочитать назначение'
+          "
+          :retry-label="command?.firstAssignment ? 'Проверить назначение' : undefined"
+          :retryable="allowed"
           data-testid="tariff-accepted-read-error"
           @retry="retryAcceptedRead"
         />
         <div v-else-if="busy" role="status" class="flex justify-center py-16">
           <UiSpinner label="Проверяем назначение" />
         </div>
-        <UiButton v-else @click="retryAcceptedRead">Проверить назначение</UiButton>
+        <UiButton v-else :disabled="!allowed" @click="retryAcceptedRead"
+          >Проверить назначение</UiButton
+        >
       </template>
-      <template v-else-if="recoveryOnly">
+      <template v-else-if="recovering">
         <UiAlert
           class="mb-4"
           tone="warning"
           :title="
             recoveryOnly === 'accepted'
               ? 'Тариф сохранён'
-              : 'Результат предыдущей команды неизвестен'
+              : recoveryOnly === 'unknown'
+                ? 'Результат предыдущей команды неизвестен'
+                : 'Проверка назначения'
           "
         >
-          <template v-if="current.isPending.value || current.isFetching.value">
+          <template v-if="busy || current.isPending.value || current.isFetching.value">
             Проверяем назначение…
           </template>
-          <template v-else-if="current.isError.value"> Не удалось прочитать назначение. </template>
+          <template v-else-if="error || current.isError.value">
+            Не удалось проверить назначение и доступ к следующему шагу.
+          </template>
           <template v-else-if="current.data.value?.assignment">
             Действующий тариф — {{ tariffLabel(current.data.value.assignment.tariffId) }}.
           </template>
           <template v-else>Тариф ещё не назначен.</template>
         </UiAlert>
         <div class="flex flex-wrap justify-end gap-3">
-          <UiButton variant="secondary" @click="cancel">Назад</UiButton>
+          <UiButton variant="secondary" :disabled="busy" @click="cancel">Назад</UiButton>
           <UiButton
-            v-if="current.isError.value"
-            :loading="current.isFetching.value"
-            @click="current.refetch()"
+            v-if="tariffGate || error || current.isError.value"
+            :disabled="!allowed"
+            :loading="busy || current.isFetching.value"
+            @click="retryRecoveryRead"
             >Проверить назначение</UiButton
           >
           <UiButton
@@ -646,6 +771,17 @@ async function confirm(): Promise<void> {
           >
         </div>
       </template>
+      <UiErrorState
+        v-else-if="checkAfterFailure && !busy"
+        :error="error"
+        title="Не удалось подтвердить тариф"
+        retry-label="Проверить назначение"
+        :retryable="allowed"
+        @retry="checkFailedSelection"
+      />
+      <div v-else-if="checkAfterFailure" role="status" class="flex justify-center py-16">
+        <UiSpinner label="Проверяем назначение" />
+      </div>
       <div v-else-if="loading" role="status" class="flex justify-center py-16">
         <UiSpinner label="Загрузка тарифов" />
       </div>
@@ -1036,7 +1172,7 @@ async function confirm(): Promise<void> {
         </UiAlert>
       </template>
       <div
-        v-if="(!accepted || (!workspace && busy)) && !recoveryOnly"
+        v-if="(!accepted || (!workspace && busy)) && !recovering && !checkAfterFailure"
         class="onboarding-actions flex flex-wrap items-center justify-between gap-3"
         :class="workspace ? 'mt-6 md:mt-8 lg:mt-[62px]' : ''"
       >
@@ -1125,7 +1261,9 @@ async function confirm(): Promise<void> {
                 : blockedChange
                   ? 'Переход недоступен'
                   : plan
-                    ? `Подтвердить ${tariffLabel(plan.id)}`
+                    ? firstSelection
+                      ? 'Подтвердить и продолжить'
+                      : `Подтвердить ${tariffLabel(plan.id)}`
                     : 'Подтвердить тариф'
             }}<span
               v-if="plan && !busy && !blockedChange"

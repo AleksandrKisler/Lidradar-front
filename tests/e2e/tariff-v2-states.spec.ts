@@ -63,6 +63,11 @@ async function fixture(
     mode: 'ok',
     posts: [] as { body: Record<string, unknown>; key: string | undefined }[],
     reads: 0,
+    readinessReads: 0,
+    assignmentReadError: false,
+    readinessReadError: false,
+    staleAssignment: false,
+    staleReadiness: false,
     gate: null as Promise<void> | null,
   }
   await page.route('**/api/v1/organization/tariffs', (route) =>
@@ -73,21 +78,30 @@ async function fixture(
       const body = route.request().postDataJSON()
       state.posts.push({ body, key: route.request().headers()['idempotency-key'] })
       if (state.mode === 'lost') return route.abort('failed')
+      if (state.mode === 'rejected')
+        return route.fulfill({ status: 409, json: { error: { code: 'CONFLICT', message: '' } } })
       if (state.gate) await state.gate
       state.assignment = {
         ...assigned(body.tariffId),
         termsVersion: body.termsVersion,
         revision: body.expectedRevision + 1,
       }
+      if (state.mode === 'committed-without-response') return route.abort('failed')
       return route.fulfill({ json: state.assignment })
     }
     state.reads++
+    if (state.assignment && state.assignmentReadError)
+      return route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: '' } } })
+    const assignment =
+      state.assignment && state.staleAssignment
+        ? { ...state.assignment, revision: state.assignment.revision + 1 }
+        : state.assignment
     const plan = state.catalog.find((item) => item.id === state.assignment?.tariffId)
     return route.fulfill({
       json: {
         ...access,
         required: state.assignment === null,
-        assignment: state.assignment,
+        assignment,
         ...state.usage,
         locationLimit: plan?.locationLimit ?? null,
         sourceLimit: plan?.sourceLimit ?? null,
@@ -118,18 +132,22 @@ async function fixture(
     }),
   )
   await page.route('**/api/v1/services**', (route) => route.fulfill({ json: { items: [] } }))
-  await page.route('**/api/v1/organization/onboarding', (route) =>
-    route.fulfill({
+  await page.route('**/api/v1/organization/onboarding', (route) => {
+    state.readinessReads++
+    if (state.assignment && state.readinessReadError)
+      return route.fulfill({ status: 503, json: { error: { code: 'UNAVAILABLE', message: '' } } })
+    const tariffDone = state.assignment !== null && !state.staleReadiness
+    return route.fulfill({
       json: {
         complete: false,
-        nextStep: state.assignment ? 'LOCATION' : 'TARIFF',
+        nextStep: tariffDone ? 'LOCATION' : 'TARIFF',
         steps: ['ORGANIZATION', 'TARIFF', 'LOCATION', 'SERVICES', 'CHANNEL', 'TELEGRAM_LINK'].map(
           (key) => ({
             key,
             required: key !== 'TELEGRAM_LINK',
             done:
               key === 'ORGANIZATION' ||
-              (key === 'TARIFF' && !!state.assignment) ||
+              (key === 'TARIFF' && tariffDone) ||
               (key === 'LOCATION' && state.usage.locationUsed > 0),
           }),
         ),
@@ -143,8 +161,8 @@ async function fixture(
         },
         computedAt: '2026-11-24T18:00:00Z',
       },
-    }),
-  )
+    })
+  })
   return state
 }
 async function capture(page: Page, info: TestInfo, state: string) {
@@ -218,8 +236,8 @@ test.describe('подтверждённая бета компании', () => {
     await page.getByRole('radio', { name: 'Growth', exact: true }).check()
     expect(f.posts).toHaveLength(0)
 
-    await page.getByRole('button', { name: 'Подтвердить Growth', exact: true }).click()
-    await continueToLocation(page)
+    await page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }).click()
+    await expect(page).toHaveURL(/\/onboarding\/location$/)
     expect(f.posts).toHaveLength(1)
   })
 })
@@ -268,8 +286,9 @@ test(`help and pending states`, async ({ page }, info) => {
   f.gate = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.getByRole('button', { name: 'Подтвердить Growth', exact: true }).click()
+  await page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }).dblclick()
   await expect.poll(() => f.posts.length).toBe(1)
+  await page.keyboard.press('Enter')
   await expect(page.getByTestId('tariff-state-panel')).toContainText('Сохраняем Growth')
   await expect(page.getByRole('button', { name: 'Сохраняем…', exact: true })).toBeDisabled()
   await expect(page.getByRole('radio', { name: 'Growth', exact: true })).toBeDisabled()
@@ -297,7 +316,8 @@ test(`help and pending states`, async ({ page }, info) => {
   await expect(page.locator('.onboarding-actions').getByRole('button')).toHaveCount(1)
   await capture(page, info, `first-wait-${width}`)
   release()
-  await continueToLocation(page)
+  await expect(page).toHaveURL(/\/onboarding\/location$/)
+  expect(f.posts).toHaveLength(1)
   expect(f.posts[0]!.body).toMatchObject({
     tariffId: 'GROWTH',
     termsVersion: '2026-11-18.r8',
@@ -312,9 +332,11 @@ test(`unknown read before replay`, async ({ page }, info) => {
   f.mode = 'lost'
   await page.goto('/onboarding/plan')
   await page.getByRole('radio', { name: 'Growth', exact: true }).check()
-  await page.getByRole('button', { name: 'Подтвердить Growth', exact: true }).click()
+  await page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }).click()
   await expect(page.getByTestId('tariff-state-panel')).toContainText('Результат пока неизвестен')
-  await expect(page.getByRole('button', { name: 'Подтвердить Growth', exact: true })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }),
+  ).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Повторить подтверждение', exact: true }),
   ).toHaveCount(0)
@@ -347,6 +369,122 @@ test(`unknown read before replay`, async ({ page }, info) => {
   expect(f.posts).toHaveLength(2)
   expect(f.posts[1]).toEqual(f.posts[0])
 })
+test('потеря ответа после записи оставляет явный переход после сверки', async ({ page }) => {
+  const f = await fixture(page)
+  f.mode = 'committed-without-response'
+  await page.goto('/onboarding/plan')
+  await page.getByRole('radio', { name: 'Growth', exact: true }).check()
+  await page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }).click()
+  const verify = page.getByRole('button', { name: 'Проверить назначение', exact: true })
+  await expect(verify).toBeVisible()
+  await expect(page).toHaveURL(/\/onboarding\/plan$/)
+  const reads = f.reads
+  await verify.click()
+  await expect(page.getByTestId('tariff-state-panel')).toContainText('Назначен Growth')
+  expect(f.reads).toBeGreaterThan(reads)
+  expect(f.posts).toHaveLength(1)
+  await expect(page).toHaveURL(/\/onboarding\/plan$/)
+  await continueToLocation(page)
+  expect(f.posts).toHaveLength(1)
+})
+
+test('однозначный отказ оставляет проверку назначения без POST', async ({ page }) => {
+  const f = await fixture(page)
+  f.mode = 'rejected'
+  await page.goto('/onboarding/plan')
+  await page.getByRole('radio', { name: 'Growth', exact: true }).check()
+  const confirm = page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true })
+  await confirm.click()
+  await expect(page.getByRole('alert')).toContainText('Не удалось подтвердить тариф')
+  await expect(page).toHaveURL(/\/onboarding\/plan$/)
+  const reads = f.reads
+  await page.getByRole('button', { name: 'Проверить назначение', exact: true }).click()
+  await expect(confirm).toBeEnabled()
+  expect(f.reads).toBeGreaterThan(reads)
+  expect(f.posts).toHaveLength(1)
+})
+
+for (const scenario of [
+  'assignmentReadError',
+  'readinessReadError',
+  'staleAssignment',
+  'staleReadiness',
+] as const) {
+  test(`первый тариф: восстановление после ${scenario}`, async ({ page }) => {
+    const f = await fixture(page)
+    f[scenario] = true
+    await page.goto('/onboarding/plan')
+    await page.getByRole('radio', { name: 'Growth', exact: true }).check()
+    await page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }).click()
+    const error = page.getByTestId('tariff-accepted-read-error')
+    await expect(error).toContainText('Не удалось подтвердить назначение')
+    await expect(page).toHaveURL(/\/onboarding\/plan$/)
+    expect(f.posts).toHaveLength(1)
+
+    const verify = error.getByRole('button', { name: 'Проверить назначение', exact: true })
+    if (scenario === 'staleReadiness') {
+      const readinessReads = f.readinessReads
+      await verify.click()
+      await expect.poll(() => f.readinessReads).toBeGreaterThan(readinessReads)
+      await expect(verify).toBeVisible()
+      await expect(page).toHaveURL(/\/onboarding\/plan$/)
+      expect(f.posts).toHaveLength(1)
+    }
+    if (scenario !== 'staleAssignment') f[scenario] = false
+    const { reads, readinessReads } = f
+    await verify.click()
+    const panel = page.getByTestId('tariff-state-panel')
+    if (scenario === 'staleAssignment') {
+      await expect(panel).toContainText('Действует Growth')
+      await expect(panel).not.toContainText('Назначение Growth подтверждено')
+    } else {
+      await expect(panel).toContainText('Назначен Growth')
+    }
+    await expect(page).toHaveURL(/\/onboarding\/plan$/)
+    expect(f.reads).toBeGreaterThan(reads)
+    expect(f.readinessReads).toBeGreaterThan(readinessReads)
+    await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
+    await expect(page).toHaveURL(/\/onboarding\/location$/)
+    expect(f.posts).toHaveLength(1)
+  })
+}
+
+test('незавершённый TARIFF закрывает шаг 3 в степпере и по прямому адресу', async ({ page }) => {
+  const f = await fixture(page)
+  f.staleReadiness = true
+  await page.goto('/onboarding/plan')
+  await page.getByRole('radio', { name: 'Growth', exact: true }).check()
+  await page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }).click()
+  await expect(page.getByTestId('tariff-accepted-read-error')).toBeVisible()
+
+  const progress = page.getByRole('navigation', { name: 'Шаги начала работы' })
+  if ((page.viewportSize()?.width ?? 1440) < 768)
+    await progress.getByRole('button', { name: 'Все шаги', exact: true }).click()
+  await expect(progress.getByRole('button', { name: /^Точка и график/ })).toBeDisabled()
+
+  const verify = page.getByRole('button', { name: 'Проверить назначение', exact: true })
+  await page.reload()
+  await expect(page.getByText('Тариф сохранён', { exact: true })).toBeVisible()
+  await expect(verify).toBeEnabled()
+
+  await page.goto('/onboarding/location')
+  await expect(page).toHaveURL(/\/onboarding\/plan$/)
+  await expect(verify).toBeEnabled()
+  expect(f.posts).toHaveLength(1)
+
+  f.staleReadiness = false
+  const { reads, readinessReads } = f
+  await verify.click()
+  const advance = page.getByRole('button', { name: 'К точке и графику', exact: true })
+  await expect(advance).toBeEnabled()
+  await expect(page).toHaveURL(/\/onboarding\/plan$/)
+  expect(f.reads).toBeGreaterThan(reads)
+  expect(f.readinessReads).toBeGreaterThan(readinessReads)
+  await advance.click()
+  await expect(page).toHaveURL(/\/onboarding\/location$/)
+  expect(f.posts).toHaveLength(1)
+})
+
 for (const cancel of ['onboarding', 'settings']) {
   test(`changed decline retained ${cancel}`, async ({ page }, info) => {
     const [width, height] = test.info().project.use.isMobile ? [390, 844] : [1440, 1100]
@@ -477,7 +615,9 @@ test(`first refusal and valid Growth downgrade`, async ({ page, browserName }, i
   await expect(refusal).toContainText('Тариф ещё не назначен')
   await expect(refusal).toContainText('Подключения: занято 3, на Start доступно 2')
   await expect(refusal).toContainText('Места команды: занято 3, на Start доступно 2')
-  await expect(page.getByRole('button', { name: 'Подтвердить Start', exact: true })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }),
+  ).toHaveCount(0)
   if (width === 1440) await page.setViewportSize({ width: 1440, height: 1016 })
   await capture(page, info, `first-refusal-${width}`)
   if (width === 1440) await page.setViewportSize({ width: 1440, height: 1100 })
@@ -491,7 +631,9 @@ test(`first refusal and valid Growth downgrade`, async ({ page, browserName }, i
   await page.getByRole('button', { name: 'Назад к сравнению', exact: true }).click()
   await expect(refusal).toHaveCount(0)
   await expect(page.getByRole('radio', { name: 'Start', exact: true })).toBeFocused()
-  await expect(page.getByRole('button', { name: 'Подтвердить Start', exact: true })).toBeDisabled()
+  await expect(
+    page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }),
+  ).toBeDisabled()
   expect(f.posts).toHaveLength(0)
   await page.getByRole('radio', { name: 'Growth', exact: true }).check()
   await page.getByRole('radio', { name: 'Start', exact: true }).click()

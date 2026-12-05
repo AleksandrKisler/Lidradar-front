@@ -18,7 +18,11 @@ export type OnboardingViewer = { userId: string; tenantId: string; role: 'OWNER'
 export type OnboardingNavigationRequest = { viewer: OnboardingViewer; route: string }
 
 export function needsOnboardingTariff(facts: OnboardingFacts): boolean {
-  return facts.tariff.required && !facts.tariff.assignment
+  return (
+    (facts.tariff.required && !facts.tariff.assignment) ||
+    facts.status.nextStep === 'TARIFF' ||
+    facts.status.steps.some((step) => step.key === 'TARIFF' && step.required && !step.done)
+  )
 }
 
 export function nextOnboardingStep(facts: OnboardingFacts): OnboardingStepKey | null {
@@ -41,9 +45,11 @@ type ReadScope = {
   controller: AbortController
 }
 
+type RefreshOptions = { inlineError?: boolean }
+
 type Navigation = {
   facts: ComputedRef<OnboardingFacts | null>
-  refresh: () => Promise<OnboardingFacts | null>
+  refresh: (options?: RefreshOptions) => Promise<OnboardingFacts | null>
 }
 
 const navigationKey: InjectionKey<Navigation> = Symbol('onboarding-navigation')
@@ -66,7 +72,7 @@ export function provideOnboardingNavigation(
     () => reading.value !== null && reading.value.request === toValue(request),
   )
 
-  async function refresh(): Promise<OnboardingFacts | null> {
+  async function refresh(options?: RefreshOptions): Promise<OnboardingFacts | null> {
     const target = toValue(request)
     if (!target) return null
 
@@ -91,6 +97,7 @@ export function provideOnboardingNavigation(
     } catch (error) {
       if (current()) {
         scope.controller.abort()
+        if (options?.inlineError) throw error
         snapshot.value = null
         failed.value = { request: target, error }
       }

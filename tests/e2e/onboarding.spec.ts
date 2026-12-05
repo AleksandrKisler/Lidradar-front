@@ -27,7 +27,7 @@ const json = (route: Route, status: number, body: unknown) =>
 
 /** Новый владелец: организации нет, право создать есть; после создания членство появляется в `/auth/me`. */
 async function mockNewOwner(page: Page): Promise<{ created: () => number }> {
-  await mockOwner(page)
+  await mockOwner(page, { tariffRequired: true })
   let created = 0
   await page.route('**/api/v1/auth/me', (route) =>
     json(route, 200, {
@@ -110,7 +110,7 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
         request.method() === 'POST' &&
         new URL(request.url()).pathname === '/api/v1/organization/tariff',
     )
-    await page.getByRole('button', { name: 'Подтвердить Start', exact: true }).click()
+    await page.getByRole('button', { name: 'Подтвердить и продолжить', exact: true }).click()
     const command = await selected
     expect(command.headers()['idempotency-key']).toBeTruthy()
     expect(command.postDataJSON()).toEqual({
@@ -118,8 +118,6 @@ test.describe('шаг 1 «Компания» (US-M02-01)', () => {
       termsVersion: '2026-11-18.r8',
       expectedRevision: 0,
     })
-    await expect(page).toHaveURL(/\/onboarding\/plan$/)
-    await page.getByRole('button', { name: 'К точке и графику', exact: true }).click()
     await expect(page).toHaveURL(/\/onboarding\/location$/)
     expect(state.created()).toBe(1)
     // V2: компания создана один раз, тариф подтверждается отдельной серверной командой.

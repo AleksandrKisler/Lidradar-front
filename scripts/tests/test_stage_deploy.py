@@ -232,6 +232,7 @@ class StageDeployTests(unittest.TestCase):
         self.remote = WEB
         self.is_ancestor = True
         self.backup_ok = True
+        self.backup_failures = 0
         self.live = ['ok']
         self.restart_images = []
         self.archived = []
@@ -309,7 +310,9 @@ class StageDeployTests(unittest.TestCase):
             self.assertEqual(args[1:], (
                 self.services['backup']['container'], 'lidradar-backup', 'status', '--json',
             ))
-            return 0, json.dumps({'ok': self.backup_ok})
+            return 0, json.dumps({
+                'ok': self.backup_ok, 'ageSeconds': 180, 'consecutiveFailures': self.backup_failures,
+            })
         if args[0] == 'info':
             return 0, '/docker-root'
         if args[0] == 'build':
@@ -426,6 +429,13 @@ class StageDeployTests(unittest.TestCase):
             deploy.deploy(REQUEST)
         self.disk.return_value.free = 9 * 1024**3
         self.backup_ok = False
+        with self.assertRaisesRegex(deploy.DeployError, 'backup'):
+            deploy.deploy(REQUEST)
+        self.assertEqual(self.builds, [])
+        self.assert_no_switch()
+
+    def test_two_consecutive_backup_failures_block_release_even_with_a_fresh_copy(self):
+        self.backup_failures = 2
         with self.assertRaisesRegex(deploy.DeployError, 'backup'):
             deploy.deploy(REQUEST)
         self.assertEqual(self.builds, [])

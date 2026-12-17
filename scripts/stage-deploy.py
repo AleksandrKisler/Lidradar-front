@@ -206,9 +206,15 @@ def connect_managed_file(files, previous_image):
 def preflight(before):
     root = command(*DOCKER, 'info', '--format', '{{.DockerRootDir}}')
     require(shutil.disk_usage(root).free >= 5 * 1024**3, 'Staging Docker has less than 5 GiB free')
-    backup = json.loads(command(*DOCKER, 'exec', before['services']['backup']['container'],
+    check_backup(before)
+
+
+def check_backup(state):
+    backup = json.loads(command(*DOCKER, 'exec', state['services']['backup']['container'],
                                 'lidradar-backup', 'status', '--json'))
-    require(backup.get('ok') is True, 'Staging off-host backup is unhealthy')
+    require(backup.get('ok') is True and backup.get('ageSeconds') is not None
+            and backup.get('consecutiveFailures', 0) < 2,
+            'Staging off-host backup is unhealthy or has failed twice consecutively')
 
 
 def image_exists(image):
@@ -269,6 +275,7 @@ def apply_web(compose, image, previous_image, before):
         verify_non_web(before, after)
         require(after['services']['web']['tag'] == image and after['services']['web']['image'] == next_image_id,
                 'New stage web image is not running')
+        check_backup(after)
         smoke_stage()
         return after
     except Exception:

@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { TENANT_ID, mockOwner } from './fixtures/api'
+import { TENANT_ID, keepEventStreamOpen, mockOwner } from './fixtures/api'
 
 /**
  * Мастер «Начало работы», шаг 1 «Компания» (US-M02-01) у нового владельца без организации.
@@ -137,6 +137,8 @@ test.describe('шаг 3 «Точка и график» (US-M02-04)', () => {
     // Сценарий раскладки desktop (карточки точек) — и в проекте mobile.
     await page.setViewportSize({ width: 1440, height: 1000 })
     await mockOwner(page)
+    // Конечный SSE-мок переподключается и может обновить квоту прямо во время клика.
+    await keepEventStreamOpen(page)
     const writes: string[] = []
     page.on('request', (request) => {
       if (
@@ -164,8 +166,9 @@ test.describe('шаг 3 «Точка и график» (US-M02-04)', () => {
     await expect(next).toBeEnabled()
 
     // Плюс → «Добавить точку» → одна новая точка, выбрана, неделя сохранена.
-    await page.getByRole('button', { name: 'Добавить точку' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Добавить точку' })
+    await page.getByRole('button', { name: 'Добавить точку', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Добавить точку', exact: true })
+    await expect(dialog).toBeVisible()
     await dialog.getByLabel('Название точки').fill('Студия на Арбате')
     await dialog.getByRole('button', { name: 'Добавить точку' }).dblclick()
     await expect(dialog).toBeHidden()
@@ -209,14 +212,16 @@ test.describe('шаг 3 «Точка и график» (US-M02-04)', () => {
     page,
   }) => {
     await mockOwner(page)
+    await keepEventStreamOpen(page)
     const posts: string[] = []
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/locations')
         posts.push(request.url())
     })
     await page.goto('/onboarding/location')
-    await page.getByRole('button', { name: 'Добавить точку' }).click()
-    const create = page.getByRole('dialog', { name: 'Добавить точку' })
+    await page.getByRole('button', { name: 'Добавить точку', exact: true }).click()
+    const create = page.getByRole('dialog', { name: 'Добавить точку', exact: true })
+    await expect(create).toBeVisible()
     const submit = create.getByRole('button', { name: 'Добавить точку' })
     const name = create.getByLabel('Название точки')
     // Кнопка доступна и до ввода не выглядит недоступной (не серая и не прозрачная).

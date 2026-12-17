@@ -317,11 +317,25 @@ test('US-M02-06: workspace switch confirms before discarding a dirty week and ca
   await expect(page).toHaveURL(/\/settings\/company$/)
   await expect(page.locator('input[name=opens-1]')).toHaveValue('10:00')
   await workspace.selectOption(tenantB)
+  const radarRequest = page.waitForRequest(
+    (request) =>
+      request.method() === 'GET' &&
+      new URL(request.url()).pathname === '/api/v1/risks' &&
+      request.headers()['x-tenant-id'] === tenantB,
+  )
   await confirm.getByRole('button', { name: 'Продолжить без сохранения', exact: true }).click()
   await expect(page).toHaveURL(/\/radar$/)
-  if (!(await workspace.isVisible()))
+  await radarRequest
+  await expect(page.getByRole('heading', { name: 'Radar', exact: true })).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1440) < 1024)
     await page.getByRole('button', { name: 'Меню', exact: true }).click()
-  await expect(workspace).toHaveValue(tenantB)
+  const radarWorkspace = page.getByRole('combobox', { name: /^Рабочее пространство/ })
+  await expect(radarWorkspace).toContainText('Другая компания')
+  await radarWorkspace.click()
+  await expect(page.getByRole('option', { name: /Другая компания/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
   expect(fixture.writes()).toHaveLength(0)
 })
 
